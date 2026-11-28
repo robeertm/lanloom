@@ -131,4 +131,18 @@ def test_a_neighbour_scrolled_out_of_sight_takes_no_room():
     assert o["withHalf"]["b"] == 4
     assert o["sides"] == {"t": 20, "r": 10, "b": 20, "l": 10}      # left 60..80 -> 20 px gap, right 150 -> 20, above ends at 60 -> 40, below starts at 170 -> 40
     src = read("js", "handy.js")
-    assert "seen: seenPart(r, clipsOf(el, clipCache))" in src and ".map(n => n.seen)" in src, "room() measures against the seen part"
+    assert "seenFrom(n.r, n.clips, el)" in src, "room() measures against the part of a neighbour that this control can see"
+
+
+def test_neighbours_in_one_scroller_keep_their_room_below_the_fold():
+    """1.66.6 gate: "NOAA / BOEM" and "Wikidata", two links of one line in the settings far below the fold of the page scroller, were
+    both counted as hidden, so the lower one grew its invisible area over the upper one (nothing measures again on a scroll). A clipping
+    parent that holds both moves them together and hides neither; only a parent the control is not inside of cuts a neighbour away."""
+    o = run_node("hit_room_test.js")
+    below2 = {"top": 918, "left": 151, "bottom": 933, "right": 202}
+    assert o["sharedScroller"] == below2, "the scroller around both links does not hide the one from the other"
+    assert o["outsideScroller"] is None, "seen from outside the scroller (the header), a row below its end is no neighbour"
+    assert o["sharedGap"]["b"] == 1.5, "the 3 px between the two lines is shared: 1.5 px each"
+    assert o["noClips"] == below2
+    # the 1.66.5 case still holds
+    assert o["hiddenSeen"] is None and o["withHidden"]["b"] == 4

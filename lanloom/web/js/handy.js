@@ -3,7 +3,9 @@
    1. Hit areas. Every control smaller than 44 x 44 px (chips, icon buttons, close crosses, filters, small links) gets an invisible, larger
       hit area on a phone — a pseudo element of the control itself, so nothing looks different. The area never reaches further than half the gap to
       the next control and never through a clipping parent, so two neighbours never fight over the same fingertip. A neighbour counts with the part of it
-      that can be seen: a control scrolled out of its scroller (behind the page header) takes no room from the header's buttons. It is measured again for every
+      that can be seen through the clipping parents it does NOT share with the control: a row scrolled out of the page scroller (behind the page
+      header) takes no room from the header's buttons, but two links of one line far below the fold keep their gap (they scroll into view together,
+      and nothing measures again on a scroll). It is measured again for every
       node that appears later (live redraws, new sheets), and dropped when the window becomes wide. Where the gap is too small for 44 px the
       design has to make room (css/handy.css, the page's own rules); the phone walk of the test bench (shots/phone_usable.py) names those cases.
    2. Keyboard guard. A phone shrinks only the VISUAL viewport when the keyboard opens; a layer that fills the screen keeps the full height and
@@ -46,6 +48,11 @@
     for (const q of clips) { top = Math.max(top, q.top); left = Math.max(left, q.left); bottom = Math.min(bottom, q.bottom); right = Math.min(right, q.right); }
     return bottom - top > 0.5 && right - left > 0.5 ? { top, left, bottom, right } : null;
   }
+  // the part of a neighbour that can be seen from a control: cut by the clipping parents the control is not inside of. A parent that holds both
+  // (the page scroller around two links) moves them together, so it never hides the one from the other.
+  function seenFrom(r, clips, el) {
+    return seenPart(r, clips.filter(c => !c.node.contains(el)).map(c => c.box));
+  }
   // half the gap to the nearest neighbour on each side; a neighbour is the part of it that can be seen (null: hidden, no neighbour at all)
   function gaps(r, others) {
     const o = { t: Infinity, r: Infinity, b: Infinity, l: Infinity };
@@ -71,14 +78,14 @@
         c = { box: cs.overflowX === 'visible' && cs.overflowY === 'visible' ? null : a.getBoundingClientRect(), fixed: cs.position === 'fixed' };
         cache.set(a, c);
       }
-      if (c.box) out.push(c.box);
+      if (c.box) out.push({ box: c.box, node: a });
       if (c.fixed) break;
     }
     return out;
   }
   // the room around a control: half the gap to its neighbours (only the part of them that can be seen), the distance to a clipping parent, the window edge
   function room(el, r, others) {
-    const o = gaps(r, others.filter(n => !(n.el === el || el.contains(n.el) || n.el.contains(el))).map(n => n.seen));
+    const o = gaps(r, others.filter(n => !(n.el === el || el.contains(n.el) || n.el.contains(el))).map(n => (n.whole ? n.r : seenFrom(n.r, n.clips, el))));
     o.l = Math.min(o.l, r.left); o.r = Math.min(o.r, window.innerWidth - r.right);
     for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
       const cs = getComputedStyle(a);
@@ -97,8 +104,9 @@
     const all = [...document.querySelectorAll(SEL)].filter(el => visible(el));
     const clipCache = new Map();
     const rects = all.filter(el => !el.matches('.skip-link')).map(el => {      // the skip link waits above the window: no neighbour
-      const r = el.getBoundingClientRect();
-      return { el, r, seen: seenPart(r, clipsOf(el, clipCache)) };            // scrolled out of its scroller: laid out, but no neighbour
+      const r = el.getBoundingClientRect(), clips = clipsOf(el, clipCache), seen = seenPart(r, clips.map(c => c.box));
+      // whole: nothing of it is cut by any clipping parent, so it is a neighbour with its full box from every control
+      return { el, r, clips, whole: !!seen && seen.top === r.top && seen.left === r.left && seen.bottom === r.bottom && seen.right === r.right };
     });
     const pending = new Set(todo.length ? todo.flatMap(n => n.nodeType === 1 ? [n, ...n.querySelectorAll(SEL)] : []) : all);
     const writes = [];
