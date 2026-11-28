@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.66.7] – 2026-11-28
+
+1.66.5 and 1.66.6 below were not released on their own; they are part of this release.
+
 ### Fixed
 - Phone, fingertips: two links of one line far below the fold of a page (the map sources in the settings) no longer count each other as hidden. A clipping parent that holds both (the page scroller) moves them together and hides neither from the other, so the lower link no longer grows its invisible area over the upper one. Only a neighbour cut away by a parent the control is not inside of (a report row behind the page header) takes no room.
 
