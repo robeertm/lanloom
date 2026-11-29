@@ -161,7 +161,7 @@ class Core:
         self.hitlog = fw_insight.HitLog(store)           # firewall hit counters over time: blocked today, hits of the last hour (S6)
         self._port_open: set = set()       # ports announced as unstable and not yet calm again
         self.port_exact: dict = {}         # physical trace id -> last time its bytes came from the port counters of a switch
-        self.client_seen: dict = {}        # source key -> (time, {client address: (down, up)}): the last client-rate reading (#34)
+        self.client_seen: dict = {}        # source key -> (time, {client address: {counter: (time it last changed, value)}}) (#34)
         self.port_exact_src: dict = {}     # physical trace id -> ("down" | "up", time): parent's port or the child's uplink port
         self._ports_light: dict = {}       # integration id -> last time the light poll carried ports
         self._topo_cache = None            # (key, resolved topology)
@@ -2240,38 +2240,61 @@ class Core:
             self.roamwatch.feed(wireless, now)
 
     CLIENT_WINDOW = (10, 90)       # seconds a client's rate is spread over: the gap between two readings, bounded
+    CLIENT_SPAN_MAX = 180          # seconds a counter's growth is averaged over at most (a controller may refresh it every ~2 min)
+    CLIENT_RATE_MAX = 1e10         # bytes per second: more is not a reading but a broken counter
+
+    @staticmethod
+    def _counter_rate(cur, old, now: float, span_max: float, ceiling: float):
+        """(bytes per second or None, what to remember) for one byte counter of a client. The growth since the counter last
+        changed is spread over the time since then (at least 10 s, at most ``span_max``), so a counter the controller only
+        refreshes every other reading still gives the mean instead of a zero followed by a double value. No earlier value,
+        a counter that started over or a senseless growth give no rate."""
+        if not isinstance(cur, int) or isinstance(cur, bool) or cur < 0:
+            return None, None
+        if not old or cur < old[1]:
+            return None, (now, cur)
+        if cur == old[1]:
+            return 0.0, old
+        per_s = (cur - old[1]) / max(10.0, min(span_max, now - old[0]))
+        return (per_s if per_s < ceiling else None), (now, cur)
 
     def book_client_rates(self, key: str, ev: dict, now: float) -> None:
-        """Live rate of each client from a controller (bytes per second, ``rate``) on every cable between the client and the
-        top of its chain (client -> access point or switch -> ... -> router), so the tile of a wireless client and the dots on its
-        line move although no switch port counts it (#34). The direction comes from the growth of the byte counters
-        (``down`` toward the client, ``up`` from it); without growth the rate counts as download. A cable whose port counters
-        are fresh counts every byte itself and is skipped, and so is this host (its own flows are booked exactly)."""
+        """Live rate of each client from a controller on every cable between the client and the top of its chain
+        (client -> access point or switch -> ... -> router), so the tile of a wireless client and the dots on its line move
+        although no switch port counts it (#34). ``rate`` (bytes per second) is the controller's live rate *toward* the client
+        and is booked as download; the upload is the growth of the ``up`` byte counter between readings, divided by the time
+        between them, because the controller has no live upload rate. Without ``rate`` the growth of the ``down`` counter stands
+        in for the download. A cable whose port counters are fresh counts every byte itself and is skipped, and so is this host
+        (its own flows are booked exactly)."""
         rows = [c for c in ev.get("clients") or [] if isinstance(c, dict) and c.get("mac")]
-        if not any(isinstance(c.get("rate"), int) for c in rows):
+        if not any(any(f in c for f in ("rate", "down", "up")) for c in rows):
             return
         prev_t, prev = self.client_seen.get(key) or (None, {})
         window = self.CLIENT_WINDOW[1] if prev_t is None else int(min(self.CLIENT_WINDOW[1], max(self.CLIENT_WINDOW[0], now - prev_t)))
-        self.client_seen[key] = (now, {c["mac"]: (c.get("down"), c.get("up")) for c in rows if "down" in c or "up" in c})
+        seen_now, rates = {}, {}
+        for c in rows:
+            before, memo, per_s = prev.get(c["mac"]) or {}, {}, {}
+            for field in ("down", "up"):
+                per_s[field], memo[field] = self._counter_rate(c.get(field), before.get(field), now, self.CLIENT_SPAN_MAX,
+                                                               self.CLIENT_RATE_MAX)
+            seen_now[c["mac"]] = {f: v for f, v in memo.items() if v is not None}
+            rate = c.get("rate")
+            down = rate if isinstance(rate, int) and not isinstance(rate, bool) and 0 <= rate < self.CLIENT_RATE_MAX else None
+            if down is None and "rate" not in c:
+                down = per_s["down"]
+            rates[c["mac"]] = (down or 0, per_s["up"] or 0)
+        self.client_seen[key] = (now, {m: v for m, v in seen_now.items() if v})
         links = self.topology()["links"]
         router = self.ip_to_device.get(self.gateway_ip) if self.gateway_ip else None
         own = self._own_id()
         for c in rows:
-            rate = c.get("rate")
-            if not isinstance(rate, int) or isinstance(rate, bool) or rate <= 0:
+            down, up = rates[c["mac"]]
+            b0, b1 = int(round(down * window)), int(round(up * window))     # 0 = toward the client, 1 = from it
+            if b0 + b1 <= 0:
                 continue
             node = classify.device_id({"mac": c["mac"], "ip": c.get("ip")})
             if node not in links or node == own:
                 continue
-            share = 1.0                                   # the part of the rate that travels toward the client
-            before = prev.get(c["mac"]) or (None, None)
-            if all(isinstance(v, int) for v in (before[0], before[1], c.get("down"), c.get("up"))):
-                d_down, d_up = c["down"] - before[0], c["up"] - before[1]
-                if d_down >= 0 and d_up >= 0 and d_down + d_up > 0:
-                    share = d_down / (d_down + d_up)
-            total = rate * window
-            b0 = int(round(total * share))
-            b1 = total - b0
             seen = {node}
             while node in links and len(seen) < 64:
                 parent = links[node]["parent"]

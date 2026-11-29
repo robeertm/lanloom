@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Omada: the upload of a client now shows in the network view. The controller's *activity* value covers only the traffic toward a client, so 1.67.0 split that download rate by the byte counters and an upload-only transfer showed little more than its returning acknowledgements (a steady 94 Mbit/s upload on a wireless device read about 2 Mbit/s). The *activity* value is now the download alone, and the upload is worked out from how much the client's upload byte counter grew between two readings, divided by the time between them, the way switch ports are handled. A client with upload but no download rate is booked too, a counter that the controller refreshes only every other reading still gives the mean, and right after a reconnect or a counter that starts over one reading has no upload. Still read once a minute with the client list that was already requested.
+
 ## [1.67.1] – 2026-11-29
 
 ### Fixed

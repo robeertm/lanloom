@@ -485,8 +485,9 @@ def topology_event(raw: dict, t: float, hints: dict = None) -> dict:
                "ssid": None if wired else name_str(c.get("ssid"))}
         if not wired:
             row["signal"] = wifisignal.clean(c.get("rssi"))        # whole dBm; the percentage ``signalLevel`` is not read
-        # live rate of the client (``activity``, bytes per second) and its byte counters (``trafficDown`` toward the client,
-        # ``trafficUp`` from it): the core books them along the path of the client (#34). A missing or senseless field is left out.
+        # live rate toward the client (``activity``, bytes per second - downlink only, an upload never shows in it) and its byte
+        # counters (``trafficDown`` toward the client, ``trafficUp`` from it): the core books the download from the rate and the
+        # upload from the growth of ``trafficUp`` along the path of the client (#34). A missing or senseless field is left out.
         for field, key, ceiling in (("rate", "activity", RATE_MAX), ("down", "trafficDown", 2.0 ** 63), ("up", "trafficUp", 2.0 ** 63)):
             value = _rate(c.get(key), ceiling)
             if value is not None:

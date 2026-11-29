@@ -329,17 +329,53 @@ def test_a_wireless_client_lights_its_line_and_every_cable_up_to_the_router(clie
     assert "p:d-sw:d-3c005e300001" not in client_core.spread                    # another client's cable stays dark
 
 
-def test_the_window_follows_the_gap_between_readings_and_the_direction_follows_the_counters(client_core):
+def test_the_window_follows_the_gap_and_the_rate_is_the_download_and_the_upload_counter_the_upload(client_core):
     client_core.book_client_rates("k", topo_ev(rate=1000, down=1000, up=1000), T)
+    assert client_core.spread["p:d-ap:d-3c005e300005"] == [90_000, 0, 90]               # first reading: no upload counter to compare yet
     client_core.spread.clear()
-    client_core.book_client_rates("k", topo_ev(rate=1000, down=1000, up=4000), T + 60)       # only the upload grew
+    client_core.book_client_rates("k", topo_ev(rate=1000, down=1000, up=61_000), T + 60)     # the upload counter grew 1000 bytes/s
+    assert client_core.spread["p:d-ap:d-3c005e300005"] == [60_000, 60_000, 60]
+    client_core.spread.clear()
+    client_core.book_client_rates("k", topo_ev(rate=1000, down=2000, up=66_000), T + 70)     # a gap of 10 s: 500 bytes/s upload
+    assert client_core.spread["p:d-ap:d-3c005e300005"] == [10_000, 5000, 10]
+    client_core.spread.clear()
+    client_core.book_client_rates("k", topo_ev(rate=1000, down=0, up=0), T + 100)            # a counter that started over: no upload
+    assert client_core.spread["p:d-ap:d-3c005e300005"] == [30_000, 0, 30]
+
+
+def test_an_upload_only_client_shows_its_upload_although_the_rate_holds_only_the_acks(client_core):
+    # the controller's rate is the download only; during a 94 Mbit/s upload it carries just the returning acknowledgements
+    client_core.book_client_rates("k", topo_ev(rate=90_000, down=10_000_000, up=1_000_000_000), T)
+    client_core.spread.clear()
+    client_core.book_client_rates("k", topo_ev(rate=90_000, down=15_400_000, up=1_705_000_000), T + 60)
+    b0, b1, left = client_core.spread["p:d-ap:d-3c005e300005"]
+    assert left == 60 and b0 == 90_000 * 60 and b1 == 705_000_000                     # 11.75 MB/s up, the whole growth of the counter
+    assert client_core.spread["p:d-gw:d-sw"] == [b0, b1, 60]                          # and on every cable up to the router
+
+
+def test_a_client_without_a_live_rate_is_booked_from_its_counters(client_core):
+    client_core.book_client_rates("k", topo_ev(rate=0, up=5000), T)
+    assert client_core.spread == {}
+    client_core.book_client_rates("k", topo_ev(rate=0, up=605_000), T + 60)            # no download rate, but the upload grew
+    assert client_core.spread["p:d-ap:d-3c005e300005"] == [0, 600_000, 60]
+    client_core.spread.clear()
+    client_core.book_client_rates("j", topo_ev(down=1000, up=0), T)                    # no rate field at all: the download counter stands in
+    client_core.book_client_rates("j", topo_ev(down=31_000, up=0), T + 30)
+    assert client_core.spread["p:d-ap:d-3c005e300005"] == [30_000, 0, 30]
+
+
+def test_a_counter_refreshed_every_other_reading_gives_the_mean_and_nonsense_gives_nothing(client_core):
+    client_core.book_client_rates("k", topo_ev(rate=0, up=0), T)
+    client_core.book_client_rates("k", topo_ev(rate=0, up=0), T + 60)                  # the controller has not refreshed the counter
+    assert client_core.spread == {}
+    client_core.book_client_rates("k", topo_ev(rate=0, up=120_000), T + 120)           # two minutes of growth at once: 1000 bytes/s
     assert client_core.spread["p:d-ap:d-3c005e300005"] == [0, 60_000, 60]
     client_core.spread.clear()
-    client_core.book_client_rates("k", topo_ev(rate=1000, down=2000, up=5000), T + 70)       # a gap of 10 s; both grew by the same amount
-    assert client_core.spread["p:d-ap:d-3c005e300005"] == [5000, 5000, 10]
-    client_core.spread.clear()
-    client_core.book_client_rates("k", topo_ev(rate=1000, down=0, up=0), T + 100)             # a counter that started over: all download
-    assert client_core.spread["p:d-ap:d-3c005e300005"] == [30_000, 0, 30]
+    client_core.book_client_rates("k", topo_ev(rate=0, up=120_000 + 10 ** 15), T + 180)  # a jump no link can carry is not a reading
+    assert client_core.spread == {}
+    client_core.book_client_rates("k", topo_ev(rate=0, up=True), T + 240)
+    client_core.book_client_rates("k", topo_ev(rate=0, up=-5), T + 300)
+    assert client_core.spread == {}
 
 
 def test_a_cable_the_port_counters_cover_is_skipped_and_no_rate_books_nothing(client_core):
@@ -356,9 +392,10 @@ def test_a_cable_the_port_counters_cover_is_skipped_and_no_rate_books_nothing(cl
 
 def test_the_tile_of_a_wireless_client_and_its_line_show_the_rate_in_the_live_frame(client_core):
     client_core.ip_to_device["192.168.50.50"] = "d-3c005e300005"
-    client_core.book_client_rates("k", topo_ev(rate=2_500_000), time.time())             # 20 Mbit/s
+    start = time.time()                                                                  # one clock: a slow machine must not stretch the seconds
+    client_core.book_client_rates("k", topo_ev(rate=2_500_000), start)                   # 20 Mbit/s
     frame = {}
     for second in range(12):
-        frame = client_core.tick(time.time() + second)
+        frame = client_core.tick(start + second)
     assert frame["rates"]["p:d-ap:d-3c005e300005"][0] > 1_000_000            # dots run on the line, toward the client
     assert frame["metrics"]["d-3c005e300005"].startswith("2.5")                        # and the tile names the rate

@@ -45,9 +45,10 @@ in?".
   cable (`↓` received at the device, `↑` sent by it).
 - **Live rate of a client from the controller.** A controller connection that reports the current rate of each client (some
   controller families do, as *activity*) lights the tile of that client and every cable from it up to the router, also the
-  wireless link, which has no switch port to count. The rate is read once a minute and spread over the time between two
-  readings; the direction follows the byte counters of the client. Cables that port counters already measure keep using
-  those, and the host's own traffic is never counted twice.
+  wireless link, which has no switch port to count. That rate covers the traffic *to* the client (download); the upload
+  comes from how much the client's upload byte counter grew between two readings, divided by the time between them. Both
+  are read once a minute and spread over the time between two readings. Cables that port counters already measure keep
+  using those, and the host's own traffic is never counted twice.
 - **Quiet devices.** A network with more than 12 devices folds the ones that idle by nature (smart devices, printers,
   media players) into one tile *N quiet devices*; a click unfolds them (remembered per network). A device that is down or
   interrupted never folds, and a card opened by address or from the search unfolds its network.
