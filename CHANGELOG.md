@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.67.0] – 2026-11-29
+
 ### Added
 - Omada: the live rate of each client (the controller's *activity*, bytes per second) now shows in the network view. A download on a wireless device lights its tile and its line to the access point, and the cables above it (access point, switch, up to the router), the way the uplink already did; wired clients without a port counter do too. The direction follows the growth of the client's byte counters, otherwise the rate counts as download. A cable that switch port counters already measure is skipped, and the host's own traffic is not counted twice. Read once a minute with the client list that was already requested, so the picture trails by up to a minute.
 
