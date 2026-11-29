@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.68.0] – 2026-11-29
+
 ### Added
 - Omada: an optional poll interval for the connection (Settings › Connections, *Poll interval (seconds)*), 30 to 300 s, empty = 60 s as before. The devices report to the controller only about every 30 s, so 30 s is the lowest value; it cuts the worst-case delay of the live picture from about 90 s to about 60 s, at the price of twice as many requests to the controller. The full read (networks, rules, ports) stays at every five minutes.
 
