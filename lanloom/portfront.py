@@ -281,7 +281,7 @@ def fronts(state: dict, watch: PortWatch, roam: RoamWatch, now: float = None, be
             neighbor = eq.get(p.get("lldp_neighbor")) if p.get("lldp_neighbor") else None
             native = nets.get(p.get("native_network"))
             vlan = p.get("native_vlan")
-            rows.append({"id": p["id"], "idx": p.get("idx"), "name": p.get("name") or str(p.get("idx")), "link": bool(p.get("link")),
+            rows.append({"id": p["id"], "idx": p.get("idx"), "name": p.get("name") or str(p.get("idx")), "link": None if p.get("link") is None else bool(p.get("link")),
                          "speed": p.get("speed"), "duplex": p.get("duplex"), "sfp": _sfp(p),
                          "poe": ({"capable": bool((p.get("poe") or {}).get("capable")), "on": bool((p.get("poe") or {}).get("on")),
                                   "watts": (p.get("poe") or {}).get("watts")} if p.get("poe") else None),

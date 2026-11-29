@@ -44,6 +44,7 @@
 .pf-pad.is-down { background: var(--pf-pad-down); color: var(--pf-ink-dim); border-style: dashed; }
 .pf-pad.is-down.is-selected, .pf-pad.is-down:hover { background: var(--pf-pad-sel); }
 .pf-pad.is-up { border-color: var(--pf-ok); }
+.pf-pad.is-unknown { color: var(--pf-ink-dim); border-style: dotted; }   /* no port state from the source: neither up nor down */
 .pf-pad.is-uplink { border-color: var(--pf-accent); border-style: solid; }
 .pf-pad--sfp { border-radius: 4px 4px 12px 12px; }
 .pf-pad--warn { box-shadow: 0 0 0 2px var(--ll-warn); }
@@ -74,6 +75,7 @@
 .pf-lg { display: inline-flex; align-items: center; justify-content: center; line-height: 0; }
 .pf-lg--led { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--ll-text-3); box-sizing: border-box; }
 .pf-lg--led.is-up { background: var(--ll-ok); border-color: var(--ll-ok); }
+.pf-lg--led.is-unknown { border-style: dotted; }
 .pf-lg--poe { color: var(--ll-text-2); }
 .pf-lg--up { color: var(--ll-accent-text); }
 .pf-lg--warn, .pf-lg--bad { min-width: 16px; height: 14px; padding: 0 4px; box-sizing: border-box; border-radius: var(--ll-radius-pill); font-size: 10px; font-weight: var(--ll-fw-bold); line-height: 1; }

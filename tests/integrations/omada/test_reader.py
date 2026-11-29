@@ -79,6 +79,10 @@ def test_read_allow_list_holds_gets_and_the_token_exchange_only():
     ("GET", "/openapi/v1/%s/sites/%s/devices?page=1&pageSize=100&x=1" % (fx.CID, fx.SITE_ID), None),
     ("GET", "/openapi/v1/%s/sites/%s/devices/../x" % (fx.CID, fx.SITE_ID), None),
     ("GET", "/openapi/v1/%s/users" % fx.CID, None),
+    ("POST", "/openapi/v1/%s/sites/%s/devices/uplink-info" % (fx.CID, fx.SITE_ID), {"deviceMacs": []}),   # a query, but a POST
+    ("PATCH", "/openapi/v1/%s/sites/%s/aps/02-00-5E-20-00-04/uplink-config" % (fx.CID, fx.SITE_ID), {}),
+    ("GET", "/openapi/v1/%s/sites/%s/aps/02-00-5E-20-00-04/wired-uplink/x" % (fx.CID, fx.SITE_ID), None),
+    ("GET", "/openapi/v1/%s/sites/%s/switches/02-00-5E-20-00-02/lldp-neighbors?page=1&pageSize=100&searchKey=x" % (fx.CID, fx.SITE_ID), None),
     ("GET", "/openapi/authorize/token?grant_type=client_credentials", None),
     ("POST", "/openapi/authorize/token?grant_type=client_credentials", {"omadacId": "x", "client_id": "y"}),
     ("POST", "/openapi/authorize/token?grant_type=client_credentials", {"omadacId": "x", "client_id": "y", "client_secret": "z", "extra": 1}),
@@ -101,7 +105,8 @@ def test_full_poll_asks_exactly_the_documented_paths_with_one_token(ctl):
     assert top == ["/api/info", "/openapi/authorize/token?grant_type=client_credentials", "/openapi/v1/%s/sites%s" % (fx.CID, q)]
     assert paths(ctl)[2:] == ["devices" + q, "clients" + q, "lan-networks" + q, "lan-profiles" + q, "acls/osg-acls" + q,
                               "acls/osw-acls" + q, "acls/eap-acls" + q, "gateways/%s/wan-status" % fx.GW, "switches/%s" % fx.CORE,
-                              "stat/switches/%s" % fx.CORE, "wireless-network/wlans", "wireless-network/wlans/wl-default/ssids" + q]
+                              "stat/switches/%s" % fx.CORE, "switches/%s/lldp-neighbors" % fx.CORE + q,
+                              "wireless-network/wlans", "wireless-network/wlans/wl-default/ssids" + q]
     assert ctl.exchanges == 1
     data = [r_ for r_ in ctl.requests if r_["path"].startswith("/openapi/v1")]
     assert data and all(r_["auth_scheme"] == "AccessToken" for r_ in data)
@@ -186,7 +191,76 @@ def test_lists_are_read_over_all_pages(ctl):
 def test_test_probe_counts(ctl):
     ok, key, details = asyncio.run(reader(ctl).test())
     assert ok and key == "source.family.ok"
-    assert details == {"version": fx.VERSION, "site": "Default", "devices": 5, "clients": 7, "networks": 3, "ssids": 4, "ports": 8}
+    assert details == {"version": fx.VERSION, "site": "Default", "devices": 5, "clients": 7, "networks": 3, "ssids": 4, "ports": 8,
+                       "port_state": [1, 1], "port_state_reply": None, "lldp": 0, "ap_uplinks": None}
+
+
+def test_test_probe_tells_why_the_port_state_is_missing(ctl):
+    ctl.missing = {"stat/switches"}
+    _, _, details = asyncio.run(reader(ctl).test())
+    assert details["port_state"] == [0, 1] and details["port_state_reply"] == "HTTP 404" and details["ports"] == 8
+    ctl.missing = set()
+    ctl.data["switch_stat"] = {}
+    _, _, details = asyncio.run(reader(ctl).test())
+    assert details["port_state"] == [0, 1] and details["port_state_reply"] == "code -1600"
+    assert "02" not in details["port_state_reply"]                                       # never an address
+
+
+def hall_of(events):
+    return next(d for d in events[0]["devices"] if d["name"] == "Hall AP")["uplink"]
+
+
+def test_without_port_statistics_the_access_point_asks_for_its_own_wired_uplink(ctl):
+    # the case of a real controller (#32): the port statistics do not arrive, the device row of the access point names no uplink
+    ctl.missing = {"stat/switches"}
+    for d in ctl.data["devices"]:
+        if d["mac"] == fx.HALL:
+            d["uplinkDeviceMac"] = ""
+    ctl.data["ap_uplinks"] = {fx.HALL: {"uplinkMac": fx.CORE, "uplinkPort": "3", "linkStatus": 1, "linkSpeed": 3, "name": "Core switch"}}
+    r = reader(ctl)
+    events = asyncio.run(r.poll(light=False))
+    assert "aps/%s/wired-uplink" % fx.HALL in paths(ctl)
+    assert not any(fx.NEWAP in p for p in paths(ctl))                                  # pending access points are not asked
+    assert hall_of(events) == {"mac": "02:00:5e:20:00:02", "port": "3", "own_port": None, "medium": "wired"}
+    ports = {p["idx"]: p for p in events[1]["state"]["ports"]}
+    assert ports[3]["link"] is True and ports[4]["link"] is True and ports[1]["link"] is None
+    ctl.requests.clear()
+    assert hall_of(asyncio.run(r.poll(light=True)))["port"] == "3"                     # the light polls keep the picture
+    assert not any("wired-uplink" in p for p in paths(ctl))
+    _, _, details = asyncio.run(r.test())
+    assert details["ap_uplinks"] == [1, 1] and details["port_state"] == [0, 1]
+
+
+def test_an_access_point_whose_row_names_its_uplink_is_not_asked_again(ctl):
+    reader(ctl).collect()
+    assert not any("wired-uplink" in p for p in paths(ctl))
+
+
+def test_without_port_statistics_the_lldp_neighbours_give_the_cable(ctl):
+    ctl.missing = {"stat/switches"}
+    for d in ctl.data["devices"]:
+        if d["mac"] == fx.HALL:
+            d["uplinkDeviceMac"] = ""
+    ctl.data["switch_lldp"] = {fx.CORE: [{"portId": 3, "standardPort": "1/0/3", "deviceId": fx.HALL, "neighborPortId": fx.HALL, "ttl": 120}]}
+    r = reader(ctl)
+    events = asyncio.run(r.poll(light=False))
+    assert hall_of(events)["port"] == "3"
+    assert next(p for p in events[1]["state"]["ports"] if p["idx"] == 3)["lldp_neighbor"]
+    _, _, details = asyncio.run(r.test())
+    assert details["lldp"] == 1
+
+
+def test_an_odd_lldp_reply_never_fails_the_poll(ctl):
+    ctl.data["switch_lldp"] = {fx.CORE: "nonsense"}
+    raw = reader(ctl).collect()
+    assert "switch_lldp" not in raw and raw["switch_stat"]
+
+
+def test_switches_with_detailed_status_codes_are_asked_for_their_ports(ctl):
+    for d in ctl.data["devices"]:
+        d["status"], d["statusCategory"] = {1: (14, 1), 0: (0, 0), 2: (20, 2)}[d["status"]]
+    raw = reader(ctl).collect()
+    assert fx.CORE.lower().replace("-", ":") in {k.lower() for k in raw["switch_stat"]}
 
 
 def test_test_probe_reports_the_reason(ctl):

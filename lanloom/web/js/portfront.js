@@ -81,9 +81,11 @@
   document.addEventListener('pointerdown', e => { if (!e.target.closest || !e.target.closest('.pf')) focusMem = null; }, true);
 
   function portName(p) { return p.name || t('pf.port', { n: p.idx }); }
+  // link state: up, down, or not reported (the controller sent no port state; null is not "down")
+  function linkText(p) { return p.link == null ? t('pf.link.unknown') : t(p.link ? 'pf.link.up' : 'pf.link.down'); }
 
   function padLabel(p) {
-    const parts = [portName(p), p.link ? t('pf.link.up') : t('pf.link.down')];
+    const parts = [portName(p), linkText(p)];
     if (p.link && p.speed) parts.push(speedFull(p.speed, fmt, t));
     if (p.vlan != null) parts.push(t('pf.vlan', { id: p.vlan }));
     if (p.poe && p.poe.on) parts.push(t('pf.poe.short'));
@@ -95,7 +97,7 @@
 
   function pad(front, p, panelId) {
     const lv = level(p.level), poeOn = !!(p.poe && p.poe.on);
-    const el = h('button', { type: 'button', class: 'pf-pad' + (p.link ? ' is-up' : ' is-down') + (p.sfp ? ' pf-pad--sfp' : '') + (p.uplink ? ' is-uplink' : '') + (p.planned ? ' is-planned' : '') + ' pf-pad--' + lv,
+    const el = h('button', { type: 'button', class: 'pf-pad' + (p.link ? ' is-up' : p.link == null ? ' is-unknown' : ' is-down') + (p.sfp ? ' pf-pad--sfp' : '') + (p.uplink ? ' is-uplink' : '') + (p.planned ? ' is-planned' : '') + ' pf-pad--' + lv,
       'aria-label': padLabel(p), 'aria-pressed': 'false', 'aria-controls': panelId, tabindex: '-1', dataset: { port: p.id } });
     el.append(h('span', { class: 'pf-led', 'aria-hidden': 'true' }));
     const marks = h('span', { class: 'pf-marks', 'aria-hidden': 'true' });
@@ -114,7 +116,7 @@
   function panel(front, p, extra) {
     const lv = level(p.level);
     const rows = [];
-    rows.push(fact(t('pf.f.link'), [p.link ? t('pf.link.up') : t('pf.link.down'), p.link && p.speed ? speedFull(p.speed, fmt, t) : null,
+    rows.push(fact(t('pf.f.link'), [linkText(p), p.link && p.speed ? speedFull(p.speed, fmt, t) : null,
       p.link && p.duplex ? t('pf.duplex.' + (p.duplex === 'half' ? 'half' : 'full')) : null].filter(Boolean).join(' · ')));
     const net = [p.network, p.vlan != null ? t('pf.vlan', { id: p.vlan }) : null].filter(Boolean).join(' · ');
     rows.push(fact(t('pf.f.profile'), p.profile));
@@ -145,12 +147,13 @@
       h('dl', { class: 'pf-facts' }, rows.filter(Boolean).flat())].concat(more);
   }
 
-  function legend() {
+  function legend(unknown) {
     const item = (cls, label, sym) => h('li', {}, h('span', { class: 'pf-lg ' + cls, 'aria-hidden': 'true' }, sym || null), h('span', {}, label));
     const poe = ico('bolt', 'pf-lg pf-lg--poe'), upl = ico('up', 'pf-lg pf-lg--up');
     return h('ul', { class: 'pf-legend', 'aria-label': t('pf.legend') },
       h('li', {}, h('span', { class: 'pf-lg pf-lg--led is-up', 'aria-hidden': 'true' }), h('span', {}, t('pf.link.up'))),
       h('li', {}, h('span', { class: 'pf-lg pf-lg--led', 'aria-hidden': 'true' }), h('span', {}, t('pf.link.down'))),
+      unknown ? h('li', {}, h('span', { class: 'pf-lg pf-lg--led is-unknown', 'aria-hidden': 'true' }), h('span', {}, t('pf.link.unknown'))) : null,
       h('li', {}, poe, h('span', {}, t('pf.poe.short'))),
       h('li', {}, upl, h('span', {}, t('pf.uplink'))),
       item('pf-lg--warn', t('pf.level.warn'), '!'), item('pf-lg--bad', t('pf.level.bad'), '!!'));
@@ -261,7 +264,7 @@
         const b = e.target.closest('.pf-pad'); if (b) { setStop(b); select(b.dataset.port, false); } }, onkeydown: onKey }, h('div', { class: 'pf-bands' }, bands), sfp);
       pads = [...plate.querySelectorAll('.pf-pad')];
       const keep = pads.find(x => x.dataset.port === selected.get(front.id)) || (tabStop && pads.find(x => x.dataset.port === tabStop.dataset.port)) || pads[0];
-      plateBox.replaceChildren(plate, legend());
+      plateBox.replaceChildren(plate, legend(ports.some(p => p.link == null)));
       if (keep) setStop(keep);
       pads.forEach(el => el.addEventListener('focus', () => { focusMem = { front: front.id, port: el.dataset.port }; setStop(el); }));
       refreshPanel();

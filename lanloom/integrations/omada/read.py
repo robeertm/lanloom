@@ -15,9 +15,9 @@ half understands: a refused exchange or token (sign-in problem), a controller ID
 that may not read an area (the area is left out, the others still show), and areas an older release does not have.
 
 Cadence: the light poll (devices and clients) every 60 s, the full poll (networks, port profiles, wireless networks,
-access control rules, gateway internet connections, switch ports) every 5 minutes. The light poll can be set from 30 to
-300 s (setting ``poll_s``); below 30 s nothing is gained, because the devices report to the controller only about every
-30 s. Events:
+access control rules, gateway internet connections, switch ports and LLDP neighbours, the wired uplink of access points
+whose device row names none) every 5 minutes. The light poll can be set from 30 to 300 s (setting ``poll_s``); below
+30 s nothing is gained, because the devices report to the controller only about every 30 s. Events:
 
 * ``{"type": "topology", "source": "controller", ...}`` - same shape as the generic controller source, so the topology
   resolver merges it with manual links, LLDP and address tables;
@@ -52,6 +52,8 @@ POLL_MAX_S = 300.0                 # not slower than the full poll
 PAGE = 100
 MAX_PAGES = 50
 MAX_SWITCHES = 24
+MAX_APS = 24
+LLDP_PAGES = 2
 MAX_GATEWAYS = 2
 MAX_WLANS = 12
 LOGINS_PER_HOUR = 6
@@ -71,6 +73,8 @@ GET_PATHS = (
     _SITE + r"/wireless-network/wlans/%s/ssids%s" % (_ID, _Q),
     _SITE + r"/gateways/%s/wan-status" % _MAC,
     _SITE + r"/(?:switches|stat/switches)/%s" % _MAC,
+    _SITE + r"/switches/%s/lldp-neighbors%s" % (_MAC, _Q),
+    _SITE + r"/aps/%s/wired-uplink" % _MAC,
 )
 ALLOW = read_allowlist(GET_PATHS, login=(re.escape(TOKEN_PATH), ("omadacId", "client_id", "client_secret")))
 
@@ -163,6 +167,8 @@ class OmadaReader:
         self._caps = capabilities.validate(CAPABILITIES, self.family)
         self.last_areas = ()
         self.last_denied = ()
+        self.last_ports = {}                # what the last full poll got of the switch ports (connection test, no addresses)
+        self._why = None                    # why the last data request gave nothing ("HTTP 404", "code -39700", "denied")
 
     def __repr__(self):
         return "OmadaReader(%s)" % self._host
@@ -275,20 +281,27 @@ class OmadaReader:
             if status == 401 or (isinstance(body, dict) and code not in (0, None) and _token_problem(body)):
                 self._forget_token()
                 raise SourceError("source.family.auth_failed", "token refused")
+        self._why = None
         if status == 403:
+            self._why = "denied"
             return DENIED
         if status in (400, 404, 405):
+            self._why = "HTTP %d" % status
             return None
         if not 200 <= status < 300:
             raise SourceError("source.family.protocol", "unexpected status %d" % status)
         if not isinstance(body, dict):
             raise SourceError("source.family.protocol", "unexpected reply shape")
         if code in (0, None):
+            if body.get("result") is None:
+                self._why = "empty"
             return body.get("result") if "result" in body else None
         if code == -7131:
             raise SourceError("source.family.controller_id", "controller ID not known")
         if _perm_problem(code, body):
+            self._why = "denied"
             return DENIED
+        self._why = "code %d" % code if isinstance(code, int) and not isinstance(code, bool) else "code ?"
         return None
 
     def _pages(self, base: str, relogin: list):
@@ -306,6 +319,23 @@ class OmadaReader:
             # a controller may serve fewer rows per page than asked: only the total (or an empty page) ends the list
             if not data or (isinstance(total, int) and not isinstance(total, bool) and len(out) >= total) \
                     or (not isinstance(total, int) and len(data) < PAGE):
+                break
+        return out
+
+    def _optional_pages(self, base: str, relogin: list):
+        """Like ``_pages`` (at most ``LLDP_PAGES`` pages) for an area older releases do not have: an unexpected reply shape
+        gives None instead of failing the whole poll. Sign-in and controller ID problems still raise."""
+        out = []
+        for n in range(1, LLDP_PAGES + 1):
+            res = self._call("%s?page=%d&pageSize=%d" % (base, n, PAGE), relogin)
+            if res is None or res is DENIED:
+                return out if n > 1 else None
+            data = res.get("data") if isinstance(res, dict) else res
+            if not isinstance(data, list):
+                return out if n > 1 else None
+            out += [r for r in data if isinstance(r, dict)]
+            total = res.get("totalRows") if isinstance(res, dict) else None
+            if not data or len(data) < PAGE or (isinstance(total, int) and len(out) >= total):
                 break
         return out
 
@@ -368,18 +398,37 @@ class OmadaReader:
         if answered and "wans" not in denied:
             raw["wans"] = wans
         switches = [d for d in devs if str(d.get("type") or "").lower() == "switch" and norm_mac(d.get("mac"))
-                    and model.num(d.get("status")) == model.ONLINE][:MAX_SWITCHES]
-        info, stat = {}, {}
+                    and model.status_of(d) == model.ONLINE][:MAX_SWITCHES]
+        info, stat, lldp, why = {}, {}, {}, set()
         for s in switches:
             mac = norm_mac(s["mac"])
             for store, rel in ((info, "switches"), (stat, "stat/switches")):
                 res = self._call("%s/%s/%s" % (sb, rel, _mac_path(mac)), relogin)
-                if res is DENIED:
-                    denied.add("ports")
-                elif isinstance(res, dict):
+                if isinstance(res, dict):
                     store[mac] = res
-        if (info or stat) and "ports" not in denied:
+                elif store is stat:
+                    why.add(self._why or "shape")             # the port state of this switch did not arrive
+            rows = self._optional_pages("%s/switches/%s/lldp-neighbors" % (sb, _mac_path(mac)), relogin)
+            if isinstance(rows, list):
+                lldp[mac] = rows
+        if not info and not stat and switches and "denied" in why:
+            denied.add("ports")
+        if info or stat:
             raw["switch_info"], raw["switch_stat"] = info, stat
+        if lldp:
+            raw["switch_lldp"] = lldp
+        known = {norm_mac(d.get("mac")) for d in devs} - {None}
+        aps = [d for d in devs if str(d.get("type") or "").lower() == "ap" and norm_mac(d.get("mac"))
+               and model.status_of(d) == model.ONLINE and norm_mac(d.get("uplinkDeviceMac")) not in known][:MAX_APS]
+        ups = {}
+        for a in aps:
+            res = self._call("%s/aps/%s/wired-uplink" % (sb, _mac_path(a["mac"])), relogin)
+            if isinstance(res, dict):
+                ups[norm_mac(a["mac"])] = res
+        if ups:
+            raw["ap_uplinks"] = ups
+        self.last_ports = {"switches": len(switches), "port_state": len(stat), "port_state_reply": ", ".join(sorted(why))[:60] or None,
+                           "lldp": sum(len(v) for v in lldp.values()), "ap_uplinks": len(model.ap_uplinks(raw)), "ap_asked": len(aps)}
         groups = self._call("%s/wireless-network/wlans" % sb, relogin)
         if groups is DENIED:
             denied.add("ssids")
@@ -446,9 +495,16 @@ class OmadaReader:
         async def probe():
             raw = await asyncio.to_thread(self.collect, False)
             st = model.to_neutral(raw)
+            lp = self.last_ports
+            short = lp.get("port_state", 0) < lp.get("switches", 0)
             return {"version": st["controller"]["version"] or None, "site": st["controller"]["site"],
                     "devices": len(st["equipment"]), "clients": len(st["devices"]), "networks": len(st["networks"]),
-                    "ssids": len(st["ssids"]), "ports": len(st["ports"])}
+                    "ssids": len(st["ssids"]), "ports": len(st["ports"]),
+                    # how much of the port picture arrived: switches with port state of switches asked, and why not
+                    "port_state": [lp["port_state"], lp["switches"]] if lp.get("switches") else None,
+                    "port_state_reply": lp.get("port_state_reply") if short else None,
+                    "lldp": lp.get("lldp") if lp.get("switches") else None,
+                    "ap_uplinks": [lp["ap_uplinks"], lp["ap_asked"]] if lp.get("ap_asked") else None}
 
         return await short_test(MODULE, probe(), self._t.timeout * 30 + 10)
 

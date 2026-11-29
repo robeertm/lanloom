@@ -446,3 +446,14 @@ def test_a_cable_client_alone_on_its_port_still_gets_its_rate(guest_core):
     assert guest_core.spread["p:d-sw:d-3c005e300020"] == [90_000, 0, 90]
     assert guest_core.spread["p:d-gw:d-sw"] == [90_000, 0, 90]           # only the lone client's share reaches the switch's cable
     assert set(guest_core.spread) == {"p:d-sw:d-3c005e300020", "p:d-gw:d-sw"}
+
+
+def test_a_port_without_a_reported_state_stays_unknown_on_the_faceplate():
+    # a controller that sent the port list but no port state (#32): "not reported", never "no link"
+    st = live_sample(1_800_000_000)
+    sw = next(e for e in st["equipment"] if e["name"] == "Switch hall")
+    mine = [p for p in st["ports"] if p["device"] == sw["id"]]
+    mine[0]["link"], mine[1]["link"], mine[2]["link"] = None, False, True
+    plate = next(f for f in portfront.fronts(st, portfront.PortWatch(), portfront.RoamWatch(), 1_800_000_000) if f["name"] == "Switch hall")
+    got = {p["id"]: p["link"] for p in plate["ports"]}
+    assert got[mine[0]["id"]] is None and got[mine[1]["id"]] is False and got[mine[2]["id"]] is True

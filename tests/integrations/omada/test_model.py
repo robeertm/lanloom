@@ -248,6 +248,118 @@ def test_hints_from_a_full_poll_stand_in_for_a_light_poll_without_switch_statist
     assert hall_up(model.topology_event(light, 1.0, {"zz": 1, fx.HALL.lower().replace("-", ":"): "x"})) is None
 
 
+CORE_MAC, HALL_MAC = fx.CORE.lower().replace("-", ":"), fx.HALL.lower().replace("-", ":")
+
+
+def no_port_state(raw):
+    """The reply of a controller whose port statistics did not arrive (#32): port list only, no states, no downlinks."""
+    raw.pop("switch_stat")
+    raw["devices"][3]["uplinkDeviceMac"] = ""
+    return raw
+
+
+def test_the_access_points_own_wired_uplink_gives_the_cable_without_switch_statistics():
+    raw = no_port_state(raw_of())
+    assert hall_up(model.topology_event(raw, 1.0)) is None
+    raw["ap_uplinks"] = {fx.HALL: {"wiredUplink": {"uplinkMac": fx.CORE, "uplinkPort": "3", "linkStatus": 1, "linkSpeed": 3}}}
+    assert hall_up(model.topology_event(raw, 1.0)) == {"mac": CORE_MAC, "port": "3", "own_port": None, "medium": "wired"}
+    st = model.to_neutral(raw)
+    neutral.validate(st)
+    up = by_name(st["equipment"], "Hall AP")["uplink"]
+    assert up["device"] == by_name(st["equipment"], "Core switch")["id"] and up["port"] == 3
+
+
+@pytest.mark.parametrize("uplink", [{"uplinkMac": fx.CORE, "uplinkPort": "3", "linkStatus": 0},        # meshed: wire is down
+                                    {"uplinkMac": "02-00-5E-99-99-99", "uplinkPort": "3"},            # not a device of the site
+                                    {"uplinkMac": fx.HALL, "uplinkPort": "3"},                        # itself
+                                    {"uplinkPort": "3"}, "nonsense"])
+def test_a_wired_uplink_that_names_no_known_device_or_a_down_wire_is_left_out(uplink):
+    raw = no_port_state(raw_of())
+    raw["ap_uplinks"] = {fx.HALL: {"wiredUplink": uplink} if isinstance(uplink, dict) else uplink}
+    assert model.ap_uplinks(raw) == {} and hall_up(model.topology_event(raw, 1.0)) is None
+
+
+@pytest.mark.parametrize("value, expected", [(4, 4), ("4", 4), ("Port 4", 4), ("1/0/4", 4), (" 12 ", 12), (0, None), ("", None),
+                                             (None, None), (True, None), ("Port", None), (-3, None), ("1/0/0", None)])
+def test_port_numbers_from_replies(value, expected):
+    assert model.port_no(value) == expected
+
+
+def test_the_lldp_neighbour_on_a_switch_port_gives_the_cable():
+    raw = no_port_state(raw_of())
+    raw["switch_lldp"] = {fx.CORE: [{"portId": 3, "standardPort": "1/0/3", "deviceId": fx.HALL, "neighborPortId": fx.HALL, "systemName": "Hall AP"},
+                                    {"portId": 5, "standardPort": "1/0/5", "deviceId": fx.GW, "systemName": "Edge gateway"},
+                                    {"portId": 7, "deviceId": "not a hardware address"}]}
+    assert hall_up(model.topology_event(raw, 1.0)) == {"mac": CORE_MAC, "port": "3", "own_port": None, "medium": "wired"}
+    assert model.port_uplinks(raw) == {HALL_MAC: {"mac": CORE_MAC, "port": "3"}}           # the gateway is never hung below a switch
+    raw["switch_lldp"][fx.CORE][0] = {"standardPort": "1/0/3", "deviceId": fx.HALL}       # without portId the standard port counts
+    assert model.port_uplinks(raw) == {HALL_MAC: {"mac": CORE_MAC, "port": "3"}}
+
+
+def test_two_devices_on_one_lldp_port_or_one_device_on_two_ports_are_not_guessed():
+    raw = no_port_state(raw_of())
+    raw["switch_lldp"] = {fx.CORE: [{"portId": 3, "deviceId": fx.HALL}, {"portId": 3, "deviceId": fx.NEWAP}]}
+    assert model.port_uplinks(raw) == {}
+    raw["switch_lldp"] = {fx.CORE: [{"portId": 3, "deviceId": fx.HALL}, {"portId": 4, "deviceId": fx.HALL}]}
+    assert model.port_uplinks(raw) == {}
+
+
+def test_the_wired_uplink_wins_over_switch_statistics_and_lldp():
+    raw = raw_of()
+    raw["devices"][3]["uplinkDeviceMac"] = ""
+    raw["switch_lldp"] = {fx.CORE: [{"portId": 2, "deviceId": fx.HALL}]}                  # disagrees with the statistics (port 3)
+    assert model.port_uplinks(raw) == {}                                                  # two ports: no guess
+    raw["ap_uplinks"] = {fx.HALL: {"wiredUplink": {"uplinkMac": fx.CORE, "uplinkPort": 3}}}
+    assert model.port_uplinks(raw) == {HALL_MAC: {"mac": CORE_MAC, "port": "3"}}
+
+
+def test_two_switches_that_see_each_other_are_left_alone():
+    raw = no_port_state(raw_of())
+    raw["devices"][1]["uplinkDeviceMac"] = ""                                             # the core switch names no uplink either
+    raw["devices"][2]["status"] = 1                                                       # the desk switch is online and names none
+    raw["devices"][2]["uplinkDeviceMac"] = ""
+    raw["switch_lldp"] = {fx.CORE: [{"portId": 8, "deviceId": fx.DESK}], fx.DESK: [{"portId": 1, "deviceId": fx.CORE}]}
+    assert model.port_uplinks(raw) == {}
+    raw["switch_lldp"].pop(fx.DESK)
+    assert model.port_uplinks(raw) == {fx.DESK.lower().replace("-", ":"): {"mac": CORE_MAC, "port": "8"}}
+
+
+def test_without_port_statistics_a_port_is_unknown_unless_something_shows_it_in_use():
+    raw = no_port_state(raw_of())
+    raw["ap_uplinks"] = {fx.HALL: {"wiredUplink": {"uplinkMac": fx.CORE, "uplinkPort": "3", "linkStatus": 1}}}
+    raw["switch_info"][fx.CORE]["portList"][6]["status"] = 0                              # port 7 switched off
+    st = model.to_neutral(raw)
+    neutral.validate(st)
+    ports = {p["idx"]: p for p in st["ports"]}
+    hall = by_name(st["equipment"], "Hall AP")["id"]
+    assert ports[3]["link"] is True and ports[3]["lldp_neighbor"] == hall and ports[3]["infra"]          # the access point's cable
+    assert ports[4]["link"] is True and ports[6]["link"] is True                                         # wired clients on the port
+    assert ports[1]["link"] is None and ports[2]["link"] is None and ports[8]["link"] is None            # nothing known: not "down"
+    assert ports[7]["link"] is False                                                                     # switched off is known
+    assert all(p["speed"] is None for p in ports.values() if p["link"] is None)
+
+
+def test_with_port_statistics_the_states_are_taken_as_reported(st):
+    assert {p["idx"]: p["link"] for p in st["ports"]} == {1: False, 2: False, 3: True, 4: True, 5: True, 6: True, 7: False, 8: False}
+
+
+@pytest.mark.parametrize("row, expected", [({"status": 1}, 1), ({"status": 0}, 0), ({"status": 2}, 2), ({"status": 14}, 1),
+                                           ({"status": 14, "statusCategory": 1}, 1), ({"status": 1, "statusCategory": 0}, 0),
+                                           ({"status": 20}, 2), ({"status": 30}, 3), ({"status": 40}, 4), ({"status": 99}, None),
+                                           ({"status": "1"}, 1), ({}, None), ({"statusCategory": 7, "status": 1}, 1)])
+def test_status_category_from_short_or_detailed_codes(row, expected):
+    assert model.status_of(row) == expected
+
+
+def test_detailed_status_codes_count_as_connected():
+    raw = raw_of()
+    for d in raw["devices"]:
+        d["status"], d["statusCategory"] = {1: (14, 1), 0: (0, 0), 2: (20, 2)}[d["status"]]
+    st = model.to_neutral(raw)
+    assert by_name(st["equipment"], "Core switch")["online"] and not by_name(st["equipment"], "Desk switch")["online"]
+    assert by_name(st["equipment"], "New AP")["pending"]
+
+
 def test_signal_of_wireless_clients_comes_from_the_client_list_in_whole_dbm():
     ev = model.topology_event(raw_of(), 1.0)
     by = {c["name"]: c for c in ev["clients"]}

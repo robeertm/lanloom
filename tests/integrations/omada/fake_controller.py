@@ -133,6 +133,14 @@ class FakeController:
         m = re.fullmatch(r"gateways/([0-9A-Fa-f-]+)/wan-status", rel)
         if m:
             return self._send(h, 200, fx.wrap(self.data["wans"] if m.group(1).upper() == fx.GW else []))
+        m = re.fullmatch(r"switches/([0-9A-Fa-f-]+)/lldp-neighbors", rel)
+        if m:
+            rows = (self.data.get("switch_lldp") or {}).get(m.group(1).upper())
+            return self._send(h, 200, fx.wrap(fx.page(rows, pg, size)) if rows is not None else fx.wrap(None, -39700, "Switch does not exist."))
+        m = re.fullmatch(r"aps/([0-9A-Fa-f-]+)/wired-uplink", rel)
+        if m:
+            up = (self.data.get("ap_uplinks") or {}).get(m.group(1).upper())
+            return self._send(h, 200, fx.wrap({"wiredUplink": up}) if up is not None else fx.wrap(None, -39303, "AP does not exist."))
         m = re.fullmatch(r"(switches|stat/switches)/([0-9A-Fa-f-]+)", rel)
         if m:
             src = self.data["switch_info" if m.group(1) == "switches" else "switch_stat"].get(m.group(2).upper())

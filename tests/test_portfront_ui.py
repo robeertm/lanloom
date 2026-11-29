@@ -93,3 +93,19 @@ def test_signal_block_is_drawn_for_access_points_only_and_reads_without_colour_a
     assert "role: 'img', 'aria-label': label" in pf and "role: 'note'" in pf and "t('pf.sig.stuck'" in pf
     for sel in (".pf-sig__seg--good", ".pf-sig__seg--fair", ".pf-sig__seg--weak", ".pf-sig__stuck"):
         assert sel in css
+
+
+def test_a_port_without_a_reported_state_reads_not_reported_not_no_link():
+    pf, css, fw = read("js", "portfront.js"), read("css", "portfront.css"), read("js", "firewall.js")
+    # one helper speaks the link state for the label, the panel and the legend; null is its own state
+    assert "p.link == null ? t('pf.link.unknown')" in pf
+    assert pf.count("linkText(p)") >= 2 and "t('pf.link.up') : t('pf.link.down')" not in pf
+    assert "p.link == null ? ' is-unknown' : ' is-down'" in pf and ".pf-pad.is-unknown" in css
+    # the legend names the state only when a plate has such a port
+    assert "legend(ports.some(p => p.link == null))" in pf and "unknown ? h('li'" in pf
+    assert "p.link == null ? t('pf.link.unknown') : t('fw.eq.nolink')" in fw
+    import json
+    for lang in ("en", "de", "es", "fr", "it", "nl"):
+        with open(os.path.join(ROOT, "lanloom", "i18n", lang + ".json"), encoding="utf-8") as f:
+            strings = json.load(f)
+        assert strings["pf.link.unknown"] and strings["pf.link.unknown"] != strings["pf.link.down"]
