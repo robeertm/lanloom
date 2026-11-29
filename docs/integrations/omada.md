@@ -40,6 +40,7 @@ The Open API does not tell Lanloom the role of an application, so Lanloom cannot
 | Client secret | its secret; stored encrypted, never shown again |
 | Site | the name of the site; empty = the primary site (or the only one) |
 | Accept a self-signed certificate | needed unless the controller has a certificate your system trusts (a fresh installation uses its own) |
+| Poll interval (seconds) | optional; how often devices and clients are read, 30 to 300 s, empty = 60 s. The devices report to the controller only about every 30 s, so a shorter time would bring nothing; 30 s cuts the worst-case delay of the picture from about 90 s to about 60 s, at the price of twice as many requests to the controller |
 
 ## What Lanloom sends
 
@@ -48,7 +49,7 @@ Exactly one code path sends requests, through an allow-list that is checked befo
 - `POST /openapi/authorize/token?grant_type=client_credentials` with exactly the controller ID, the client ID and the client secret. The access token comes back; it lives two hours, is kept in memory only, and is renewed shortly before it ends. At most 6 exchanges per hour; after a refused exchange Lanloom waits 15 minutes, so a wrong secret cannot lock anything.
 - `GET /api/info` (no sign-in; announces the controller version and ID) and `GET` on the lists of devices, clients, LAN networks, LAN profiles, wireless networks of every wireless group, the three access rule lists, the gateway's internet connections and the port list and port state of each switch. Nothing else can be sent - the paths are in `lanloom/integrations/omada/read.py` (`GET_PATHS`).
 
-Cadence: every minute the devices and clients, every five minutes everything. At most 24 switches and 2 gateways are asked per poll.
+Cadence: every minute the devices and clients (or at the poll interval you set, 30 to 300 s), every five minutes everything. At most 24 switches and 2 gateways are asked per poll.
 
 ## Releases
 

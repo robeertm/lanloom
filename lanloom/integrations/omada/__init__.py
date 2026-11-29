@@ -37,6 +37,7 @@ FORM = (
     {"k": "client_secret", "secret": True, "type": "password", "req": True},
     {"k": "site", "ph": "Default"},
     {"k": "allow_self_signed", "type": "checkbox"},
+    {"k": "poll_s", "type": "number", "ph": "60", "min": 30, "max": 300},
 )
 
 MANIFEST = IntegrationManifest(
@@ -45,7 +46,7 @@ MANIFEST = IntegrationManifest(
     capabilities=CAPABILITIES,
     read="lanloom.integrations.omada.read:OmadaReader",
     docs="docs/integrations/omada.md",
-    config_fields=("url", "controller_id", "client_id", "site", "allow_self_signed"),
+    config_fields=("url", "controller_id", "client_id", "site", "allow_self_signed", "poll_s"),
     secret_fields=("client_secret",),
     form=FORM,
     report="lanloom.integrations.omada.report:night_section",

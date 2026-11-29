@@ -29,7 +29,7 @@ from . import capabilities as caps_mod
 INTEGRATION_API = 1           # contract level of the adapter halves; app and executor show a mismatch
 FAMILY_RE = re.compile(r"\A[a-z][a-z0-9_]{1,31}\Z")
 _EXECUTOR = {"on": False}     # set by lanloom.executor.main() only
-FORM_KEYS = {"k", "type", "ph", "req", "secret"}
+FORM_KEYS = {"k", "type", "ph", "req", "secret", "min", "max"}
 FORM_TYPES = ("text", "url", "password", "checkbox", "number")
 DETECT_KEYS = {"port", "title", "mdns", "ssdp"}
 
@@ -94,6 +94,10 @@ class IntegrationManifest:
                     or bool(f.get("secret")) != (f.get("k") in self.secret_fields) \
                     or f.get("type", "text") not in FORM_TYPES:
                 raise ManifestError("form field %r" % (f.get("k") if isinstance(f, dict) else f))
+            bounds = [f[b] for b in ("min", "max") if b in f]       # only a number field has bounds, and they are numbers
+            if bounds and (f.get("type") != "number" or any(isinstance(b, bool) or not isinstance(b, (int, float)) for b in bounds)
+                           or ("min" in f and "max" in f and f["min"] > f["max"])):
+                raise ManifestError("form field %r bounds" % f.get("k"))
         if self.form and {f["k"] for f in self.form} != known:
             raise ManifestError("form must name every setting and credential once")
         for d in self.detect:

@@ -351,6 +351,7 @@
         el = h('input', { type: f.type || 'text', placeholder: f.secret && existing && existing.secrets[f.k] ? t('integ.secret_set') : (f.ph || ''),
           autocomplete: f.secret ? 'new-password' : 'off', spellcheck: 'false',
           value: !f.secret && existing && existing.config[f.k] != null ? existing.config[f.k] : (!f.secret && pre[f.k] != null ? String(pre[f.k]) : '') });
+        if (f.type === 'number') { el.inputMode = 'numeric'; if (f.min != null) el.min = String(f.min); if (f.max != null) el.max = String(f.max); }
       }
       inputs[f.k] = el;
       const wrap = LL.field(t('integ.field.' + f.k) + (f.req ? '' : ' ' + t('integ.optional')), el, t(hintKey(f.k)) === hintKey(f.k) ? null : t(hintKey(f.k)));

@@ -93,6 +93,25 @@ def test_manifest_validation(change):
         integrations.IntegrationManifest(**fields).validate()
 
 
+@pytest.mark.parametrize("bounds, ok", [
+    ({"type": "number", "min": 30, "max": 300}, True), ({"type": "number", "min": 1}, True),
+    ({"type": "text", "min": 30}, False), ({"type": "number", "min": "30"}, False), ({"type": "number", "max": True}, False),
+    ({"type": "number", "min": 300, "max": 30}, False),
+])
+def test_form_bounds_belong_to_number_fields_only(bounds, ok):
+    base = next(m for m in integrations.BUILTIN if any(f.get("type") == "number" and "min" in f for f in m.form))
+    key = next(f["k"] for f in base.form if f.get("type") == "number" and "min" in f)
+    fields = {k: getattr(base, k) for k in base.__dataclass_fields__}
+    plain = lambda f: {k: v for k, v in f.items() if k not in ("type", "min", "max")}     # noqa: E731
+    fields["form"] = tuple(dict(plain(f), **bounds) if f["k"] == key else f for f in base.form)
+    m = integrations.IntegrationManifest(**fields)
+    if ok:
+        m.validate()
+    else:
+        with pytest.raises(integrations.ManifestError):
+            m.validate()
+
+
 def test_read_half_loads_in_the_app_write_half_only_in_the_executor(monkeypatch):
     reader = integrations.load_read("simulation")
     assert reader.read()["devices"] and reader.capabilities()["write"] == SIM_WRITE

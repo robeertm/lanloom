@@ -15,7 +15,9 @@ half understands: a refused exchange or token (sign-in problem), a controller ID
 that may not read an area (the area is left out, the others still show), and areas an older release does not have.
 
 Cadence: the light poll (devices and clients) every 60 s, the full poll (networks, port profiles, wireless networks,
-access control rules, gateway internet connections, switch ports) every 5 minutes. Events:
+access control rules, gateway internet connections, switch ports) every 5 minutes. The light poll can be set from 30 to
+300 s (setting ``poll_s``); below 30 s nothing is gained, because the devices report to the controller only about every
+30 s. Events:
 
 * ``{"type": "topology", "source": "controller", ...}`` - same shape as the generic controller source, so the topology
   resolver merges it with manual links, LLDP and address tables;
@@ -45,6 +47,8 @@ ID_RE = re.compile(r"\A[A-Za-z0-9_-]{1,64}\Z")
 CLIENT_ID_RE = re.compile(r"\A[A-Za-z0-9_.-]{1,128}\Z")
 LIGHT_S = 60.0
 FULL_S = 300.0
+POLL_MIN_S = 30.0                  # the devices report to the controller about every 30 s; faster reads gain nothing
+POLL_MAX_S = 300.0                 # not slower than the full poll
 PAGE = 100
 MAX_PAGES = 50
 MAX_SWITCHES = 24
@@ -94,6 +98,20 @@ def _reset_for_tests() -> None:
         _LEDGER.clear()
 
 
+def poll_seconds(value) -> float:
+    """Seconds between two light polls from the connection setting ``poll_s``: empty or unreadable = the default
+    (60 s), otherwise held between POLL_MIN_S and POLL_MAX_S."""
+    if value is None or isinstance(value, bool):
+        return LIGHT_S
+    try:
+        seconds = float(str(value).strip())
+    except ValueError:
+        return LIGHT_S
+    if seconds != seconds or seconds in (float("inf"), float("-inf")):
+        return LIGHT_S
+    return min(POLL_MAX_S, max(POLL_MIN_S, seconds))
+
+
 def _mac_path(mac) -> str:
     return norm_mac(mac).upper().replace(":", "-")
 
@@ -113,7 +131,7 @@ class OmadaReader:
     name = SOURCE
 
     def __init__(self, url=None, controller_id=None, client_id=None, client_secret=None, site=None,
-                 allow_self_signed=False, interval=LIGHT_S, full_interval=FULL_S, timeout=15.0):
+                 allow_self_signed=False, poll_s=None, interval=LIGHT_S, full_interval=FULL_S, timeout=15.0):
         m = URL_RE.match(str(url or "").strip())
         if not m:
             raise SourceError("source.family.config", "address missing or invalid")
@@ -135,6 +153,8 @@ class OmadaReader:
         self._site = None
         self._t = Transport(self._base, ALLOW, allow_self_signed=bool(allow_self_signed), timeout=timeout)
         self._tkey = _key(self._host, self._client_id, self._secret.reveal())
+        if poll_s not in (None, ""):        # the connection setting; ``interval`` stays for tests and internal use
+            interval = poll_seconds(poll_s)
         self.interval = max(5.0, float(interval))
         self.full_interval = max(self.interval, float(full_interval))
         self._info = None

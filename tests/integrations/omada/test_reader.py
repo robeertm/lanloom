@@ -2,6 +2,7 @@
 import asyncio
 import json
 import re
+from types import SimpleNamespace
 
 import pytest
 
@@ -332,3 +333,36 @@ def test_areas_an_older_release_does_not_have_are_marked_missing(ctl):
 
 def test_account_scope_is_unknown(ctl):
     assert asyncio.run(reader(ctl).account_scope()) == "unknown"
+
+
+# ---------------------------------------------------------------------------- poll interval (lanloom#37)
+@pytest.mark.parametrize("value, seconds", [(None, 60.0), ("", 60.0), ("60", 60.0), ("30", 30.0), (30, 30.0), ("45", 45.0),
+                                            (" 90 ", 90.0), ("5", 30.0), (0, 30.0), (-10, 30.0), ("3600", 300.0),
+                                            ("abc", 60.0), ("nan", 60.0), ("inf", 60.0), (True, 60.0)])
+def test_poll_interval_setting_is_held_between_30_and_300_seconds(value, seconds):
+    r = read.OmadaReader(url="https://192.0.2.1:8043", client_id=fx.CLIENT_ID, client_secret=fx.CLIENT_SECRET, poll_s=value)
+    assert r.interval == seconds
+    assert r.full_interval == read.FULL_S          # the full read stays at five minutes
+
+
+def test_without_the_setting_the_reader_keeps_its_default_cadence():
+    r = read.OmadaReader(url="https://192.0.2.1:8043", client_id=fx.CLIENT_ID, client_secret=fx.CLIENT_SECRET)
+    assert (r.interval, r.full_interval) == (read.LIGHT_S, read.FULL_S) == (60.0, 300.0)
+
+
+def test_the_run_loop_sleeps_the_set_interval(ctl, monkeypatch):
+    r = reader(ctl, poll_s="30")
+    slept = []
+
+    async def fake_sleep(s):
+        slept.append(s)
+        if len(slept) >= 2:
+            raise asyncio.CancelledError
+
+    async def emit(ev):
+        pass
+
+    monkeypatch.setattr(read, "asyncio", SimpleNamespace(sleep=fake_sleep, to_thread=asyncio.to_thread))
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(asyncio.wait_for(r.run(emit), 30))
+    assert slept == [30.0, 30.0]
