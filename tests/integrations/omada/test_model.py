@@ -254,3 +254,30 @@ def test_signal_of_wireless_clients_comes_from_the_client_list_in_whole_dbm():
     assert by["Phone"]["signal"] == -58                       # ``rssi`` in dBm; the percentage ``signalLevel`` is never used
     assert by["Guest laptop"]["signal"] is None                # -104 is no plausible reading and is dropped
     assert "signal" not in by["NAS"]                           # a wired client has none
+
+
+def test_clients_carry_their_live_rate_and_byte_counters_when_the_controller_names_them():
+    raw = raw_of()
+    phone = next(c for c in raw["clients"] if c.get("name") == "Phone")
+    nas = next(c for c in raw["clients"] if c.get("name") == "NAS")
+    phone.update(activity=22_120_000, trafficDown=900, trafficUp=100)          # bytes per second; bytes toward / from the client
+    nas.update(activity="1500", trafficDown=7)
+    by = {c["name"]: c for c in model.topology_event(raw, 1.0)["clients"]}
+    assert (by["Phone"]["rate"], by["Phone"]["down"], by["Phone"]["up"]) == (22_120_000, 900, 100)      # wireless
+    assert by["NAS"]["rate"] == 1500 and by["NAS"]["down"] == 7 and "up" not in by["NAS"]                # wired, text number
+    assert all("rate" not in c for c in model.topology_event(raw_of(), 1.0)["clients"])                  # no field, no key
+
+
+@pytest.mark.parametrize("value", [-5, "fast", True, None, [], {}, float("nan")])
+def test_a_senseless_rate_is_left_out(value):
+    raw = raw_of()
+    next(c for c in raw["clients"] if c.get("name") == "Phone").update(activity=value, trafficDown=value, trafficUp=value)
+    row = next(c for c in model.topology_event(raw, 1.0)["clients"] if c["name"] == "Phone")
+    assert not {"rate", "down", "up"} & set(row)
+
+
+def test_a_rate_beyond_any_link_is_left_out_but_a_big_byte_counter_is_kept():
+    raw = raw_of()
+    next(c for c in raw["clients"] if c.get("name") == "Phone").update(activity=1e12, trafficDown=3_000_000_000_000)
+    row = next(c for c in model.topology_event(raw, 1.0)["clients"] if c["name"] == "Phone")
+    assert "rate" not in row and row["down"] == 3_000_000_000_000

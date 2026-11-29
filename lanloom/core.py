@@ -152,6 +152,7 @@ class Core:
         self.hitlog = fw_insight.HitLog(store)           # firewall hit counters over time: blocked today, hits of the last hour (S6)
         self._port_open: set = set()       # ports announced as unstable and not yet calm again
         self.port_exact: dict = {}         # physical trace id -> last time its bytes came from the port counters of a switch
+        self.client_seen: dict = {}        # source key -> (time, {client address: (down, up)}): the last client-rate reading (#34)
         self.port_exact_src: dict = {}     # physical trace id -> ("down" | "up", time): parent's port or the child's uplink port
         self._ports_light: dict = {}       # integration id -> last time the light poll carried ports
         self._topo_cache = None            # (key, resolved topology)
@@ -2014,6 +2015,7 @@ class Core:
                     self._ports_light[integ_id] = now
                     self.book_ports(ev.get("ports"), ev.get("equipment"), now)
                 self.book_roaming(ev, now)
+                self.book_client_rates(key, ev, now)
             except Exception:
                 log.exception("booking ports failed")
             try:
@@ -2214,6 +2216,52 @@ class Core:
                 if c.get("medium") == "radio" and c.get("mac") and c.get("parent_mac")]
         if wireless or any(c.get("medium") == "radio" for c in ev.get("clients") or []):
             self.roamwatch.feed(wireless, now)
+
+    CLIENT_WINDOW = (10, 90)       # seconds a client's rate is spread over: the gap between two readings, bounded
+
+    def book_client_rates(self, key: str, ev: dict, now: float) -> None:
+        """Live rate of each client from a controller (bytes per second, ``rate``) on every cable between the client and the
+        top of its chain (client -> access point or switch -> ... -> router), so the tile of a wireless client and the dots on its
+        line move although no switch port counts it (#34). The direction comes from the growth of the byte counters
+        (``down`` toward the client, ``up`` from it); without growth the rate counts as download. A cable whose port counters
+        are fresh counts every byte itself and is skipped, and so is this host (its own flows are booked exactly)."""
+        rows = [c for c in ev.get("clients") or [] if isinstance(c, dict) and c.get("mac")]
+        if not any(isinstance(c.get("rate"), int) for c in rows):
+            return
+        prev_t, prev = self.client_seen.get(key) or (None, {})
+        window = self.CLIENT_WINDOW[1] if prev_t is None else int(min(self.CLIENT_WINDOW[1], max(self.CLIENT_WINDOW[0], now - prev_t)))
+        self.client_seen[key] = (now, {c["mac"]: (c.get("down"), c.get("up")) for c in rows if "down" in c or "up" in c})
+        links = self.topology()["links"]
+        router = self.ip_to_device.get(self.gateway_ip) if self.gateway_ip else None
+        own = self._own_id()
+        for c in rows:
+            rate = c.get("rate")
+            if not isinstance(rate, int) or isinstance(rate, bool) or rate <= 0:
+                continue
+            node = classify.device_id({"mac": c["mac"], "ip": c.get("ip")})
+            if node not in links or node == own:
+                continue
+            share = 1.0                                   # the part of the rate that travels toward the client
+            before = prev.get(c["mac"]) or (None, None)
+            if all(isinstance(v, int) for v in (before[0], before[1], c.get("down"), c.get("up"))):
+                d_down, d_up = c["down"] - before[0], c["up"] - before[1]
+                if d_down >= 0 and d_up >= 0 and d_down + d_up > 0:
+                    share = d_down / (d_down + d_up)
+            total = rate * window
+            b0 = int(round(total * share))
+            b1 = total - b0
+            seen = {node}
+            while node in links and len(seen) < 64:
+                parent = links[node]["parent"]
+                trace = "p:%s:%s" % (parent, node)
+                if now - self.port_exact.get(trace, 0) >= 180:
+                    old = self.spread.get(trace)
+                    carry0, carry1 = (old[0], old[1]) if old else (0, 0)
+                    self.spread[trace] = [carry0 + b0, carry1 + b1, window]
+                if parent == router or parent in seen:
+                    break
+                seen.add(parent)
+                node = parent
 
     def ap_names(self) -> dict:
         """{access point key (hardware address): name} of the access points this site's controller adapters read and

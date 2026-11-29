@@ -440,6 +440,19 @@ def to_neutral(raw: dict) -> dict:
     return state
 
 
+RATE_MAX = 1e10                    # bytes per second: 80 Gbit/s, more is not a reading but a broken field
+
+
+def _rate(value, ceiling=RATE_MAX):
+    """A non-negative whole number below ``ceiling`` (a rate or a byte counter), else None. Text and booleans never count."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    n = num(value)
+    if n is None or n != n or n < 0 or n >= ceiling:
+        return None
+    return int(n)
+
+
 def topology_event(raw: dict, t: float, hints: dict = None) -> dict:
     """The topology observation for the core: same shape as the generic controller source (so the resolver ranks
     it as ``controller`` and merges it with manual links, LLDP and address tables)."""
@@ -472,6 +485,12 @@ def topology_event(raw: dict, t: float, hints: dict = None) -> dict:
                "ssid": None if wired else name_str(c.get("ssid"))}
         if not wired:
             row["signal"] = wifisignal.clean(c.get("rssi"))        # whole dBm; the percentage ``signalLevel`` is not read
+        # live rate of the client (``activity``, bytes per second) and its byte counters (``trafficDown`` toward the client,
+        # ``trafficUp`` from it): the core books them along the path of the client (#34). A missing or senseless field is left out.
+        for field, key, ceiling in (("rate", "activity", RATE_MAX), ("down", "trafficDown", 2.0 ** 63), ("up", "trafficUp", 2.0 ** 63)):
+            value = _rate(c.get(key), ceiling)
+            if value is not None:
+                row[field] = value
         clients.append(row)
     return {"type": "topology", "source": "controller", "t": t, "devices": _unique(devices, 1000),
             "clients": _unique(clients, MAX_ITEMS)}

@@ -296,3 +296,69 @@ def test_nothing_folds_in_a_small_network_or_for_busy_kinds_and_a_device_with_a_
     mixed = [comp(i, "computer") for i in range(12)] + [comp(30, "iot", status="down"), comp(31, "iot", grade="interrupted"), comp(32, "iot"), comp(33, "iot"), comp(34, "printer")]
     mapmodel.collapse_quiet(mixed)
     assert {c["id"] for c in mixed if c.get("fold")} == {"d32", "d33", "d34"}        # a device that is down or interrupted stays on the board
+
+
+# ---------------------------------------------------------------------- the live rate of a client (#34)
+@pytest.fixture()
+def client_core(monkeypatch):
+    c = core.Core(SimpleNamespace(data_dir=Path("/nonexistent/lanloom-test"), probe=True, demo=False), Store(":memory:"), None)
+    lnk = lambda parent, child, medium="wired": {"parent": parent, "child": child, "port": None, "own_port": None, "medium": medium,
+                                                  "band": None, "ssid": None, "source": "controller"}
+    topo = {"nodes": {}, "links": {"d-ap": lnk("d-sw", "d-ap"), "d-sw": lnk("d-gw", "d-sw"),
+                                   "d-3c005e300005": lnk("d-ap", "d-3c005e300005", "radio"),
+                                   "d-3c005e300001": lnk("d-sw", "d-3c005e300001")}}
+    monkeypatch.setattr(c, "topology", lambda: topo)
+    c.ip_to_device = {"192.168.50.1": "d-gw"}
+    c.gateway_ip = "192.168.50.1"
+    return c
+
+
+T = 1_800_000_000.0
+
+
+def topo_ev(rate=None, down=None, up=None, mac="3c:00:5e:30:00:05", medium="radio"):
+    row = {"mac": mac, "ip": "192.168.50.50", "name": "x", "medium": medium, "parent_mac": "02:00:00:00:00:02"}
+    row.update({k: v for k, v in (("rate", rate), ("down", down), ("up", up)) if v is not None})
+    return {"type": "topology", "source": "controller", "t": 1.0, "devices": [], "clients": [row]}
+
+
+def test_a_wireless_client_lights_its_line_and_every_cable_up_to_the_router(client_core):
+    client_core.book_client_rates("k", topo_ev(rate=1000), T)
+    assert client_core.spread["p:d-ap:d-3c005e300005"] == [90_000, 0, 90]       # first reading: the whole bounded window, all download
+    assert client_core.spread["p:d-sw:d-ap"] == [90_000, 0, 90] and client_core.spread["p:d-gw:d-sw"] == [90_000, 0, 90]
+    assert "p:d-sw:d-3c005e300001" not in client_core.spread                    # another client's cable stays dark
+
+
+def test_the_window_follows_the_gap_between_readings_and_the_direction_follows_the_counters(client_core):
+    client_core.book_client_rates("k", topo_ev(rate=1000, down=1000, up=1000), T)
+    client_core.spread.clear()
+    client_core.book_client_rates("k", topo_ev(rate=1000, down=1000, up=4000), T + 60)       # only the upload grew
+    assert client_core.spread["p:d-ap:d-3c005e300005"] == [0, 60_000, 60]
+    client_core.spread.clear()
+    client_core.book_client_rates("k", topo_ev(rate=1000, down=2000, up=5000), T + 70)       # a gap of 10 s; both grew by the same amount
+    assert client_core.spread["p:d-ap:d-3c005e300005"] == [5000, 5000, 10]
+    client_core.spread.clear()
+    client_core.book_client_rates("k", topo_ev(rate=1000, down=0, up=0), T + 100)             # a counter that started over: all download
+    assert client_core.spread["p:d-ap:d-3c005e300005"] == [30_000, 0, 30]
+
+
+def test_a_cable_the_port_counters_cover_is_skipped_and_no_rate_books_nothing(client_core):
+    client_core.port_exact["p:d-sw:d-3c005e300001"] = time.time()
+    client_core.port_exact["p:d-gw:d-sw"] = time.time()
+    client_core.book_client_rates("k", topo_ev(rate=500, mac="3c:00:5e:30:00:01", medium="wired"), time.time())
+    assert client_core.spread == {}                                              # the switch port counts both cables itself
+    client_core.book_client_rates("k", topo_ev(rate=0), T)
+    client_core.book_client_rates("k", topo_ev(), T)
+    client_core.book_client_rates("k", topo_ev(rate=True), T)
+    assert client_core.spread == {}
+
+
+
+def test_the_tile_of_a_wireless_client_and_its_line_show_the_rate_in_the_live_frame(client_core):
+    client_core.ip_to_device["192.168.50.50"] = "d-3c005e300005"
+    client_core.book_client_rates("k", topo_ev(rate=2_500_000), time.time())             # 20 Mbit/s
+    frame = {}
+    for second in range(12):
+        frame = client_core.tick(time.time() + second)
+    assert frame["rates"]["p:d-ap:d-3c005e300005"][0] > 1_000_000            # dots run on the line, toward the client
+    assert frame["metrics"]["d-3c005e300005"].startswith("2.5")                        # and the tile names the rate
