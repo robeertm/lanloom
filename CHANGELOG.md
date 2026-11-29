@@ -4,11 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Omada: an access point whose device row names no uplink is no longer drawn as an unmeasured line to the gateway. The switch port that reports the device behind it (the *downlink* of the port statistics) now gives the cable: the line goes to that switch and port. The device list still wins when it names an uplink, a device seen behind two ports (or behind the switch's own uplink port) is left alone, and the picture of the last full poll stands in for the light polls in between. No new request; the line stays dashed until the controller reports traffic for the port.
+
 ## [1.66.8] – 2026-11-29
 
 ### Fixed
 - Network board, bus layout: a switch or access point stays in **Switches and access points**, whatever it hangs on. Before, a device with a known parent (for example an access point set with *Connected via*) moved into *LAN on …* between the wired clients, while a switch without a known parent stayed on the bank. The boxes of what hangs on them still lie in the rows below, with one line each.
-- Omada: an access point whose device row names no uplink is no longer drawn as an unmeasured line to the gateway. The switch port that reports the device behind it (the *downlink* of the port statistics) now gives the cable: the line goes to that switch and port. The device list still wins when it names an uplink, a device seen behind two ports (or behind the switch's own uplink port) is left alone, and the picture of the last full poll stands in for the light polls in between. No new request; the line stays dashed until the controller reports traffic for the port.
 
 ## [1.66.7] – 2026-11-28
 
