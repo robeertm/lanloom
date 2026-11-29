@@ -12,6 +12,8 @@ The adapter cannot widen the list at run time (lists are frozen when the transpo
   (service, action) pairs it may call and, for each, the exact argument names with a mandatory value check - the
   transport itself builds the envelope from that checked table row, the adapter never hands over XML. Anything else
   in a read list is a programming error and raises at import time.
+  The sign-in can also be an *xml login* (``xml_login``): the transport builds a small XML document from exactly
+  the three declared fields.
 * ``write_allowlist(...)`` - for write halves (executor only): every rule names the method, the path pattern, the
   exact body fields it may carry and a check for each value. A write rule without a body specification is invalid.
 
@@ -38,6 +40,15 @@ SOAP_NAME = re.compile(r"\A[A-Za-z][A-Za-z0-9:_.-]{0,95}\Z")
 SOAP_READ_ACTION = re.compile(r"\A(?:X_[A-Za-z]{1,8}-[A-Za-z]{1,8}_)?Get[A-Za-z0-9]{0,64}\Z")      # Get..., or a vendor extension Get action (X_<VENDOR>_Get...)
 
 
+XML_LOGIN_FIELDS = frozenset(("Username", "Password", "password_type"))
+XML_LOGIN_ORDER = ("Username", "Password", "password_type")
+
+
+def _xml_text_ok(value) -> bool:
+    """A value of the XML sign-in: text without control characters (they cannot be written into an XML document)."""
+    return isinstance(value, str) and len(value) <= 1024 and all(c >= " " and c != "\x7f" for c in value)
+
+
 class Forbidden(Exception):
     """A request outside the allow-list was about to be sent - refused, nothing was sent."""
 
@@ -49,10 +60,10 @@ class TransportError(Exception):
 
 
 class Rule:
-    __slots__ = ("method", "path", "fields", "values", "login", "nonempty", "query", "form", "exact", "soap")
+    __slots__ = ("method", "path", "fields", "values", "login", "nonempty", "query", "form", "exact", "soap", "xml")
 
     def __init__(self, method: str, path: str, *, fields=None, values=None, login: bool = False, nonempty: bool = False,
-                 query: bool = False, form: bool = False, exact: bool = False, soap=None):
+                 query: bool = False, form: bool = False, exact: bool = False, soap=None, xml: bool = False):
         self.method = method.upper()
         self.path = re.compile(r"\A(?:%s)\Z" % path)
         self.fields = None if fields is None else frozenset(fields)
@@ -62,6 +73,9 @@ class Rule:
         self.query = query                       # read query: every field present and checked (see read_allowlist)
         self.form = form                         # body sent as application/x-www-form-urlencoded instead of JSON
         self.exact = exact                       # the body carries every field (a complete, checked object)
+        self.xml = xml                           # the sign-in body is sent as a small XML document built by the transport
+        if xml and (self.method != "POST" or not login or frozenset(fields or ()) != XML_LOGIN_FIELDS):
+            raise ValueError("an xml rule is a POST sign-in with exactly the fields %s" % ", ".join(XML_LOGIN_FIELDS))
         self.soap = None if soap is None else {k: dict(v) for k, v in dict(soap).items()}   # (service, action) -> {argument: check}
         if self.soap is not None:
             if self.method != "POST" or fields is not None or not self.soap:
@@ -144,13 +158,15 @@ def _strict(check):
     return run
 
 
-def read_allowlist(get_paths, *, login=None, logout=None, query=None, json_query=None, soap=None) -> AllowList:
+def read_allowlist(get_paths, *, login=None, logout=None, query=None, json_query=None, soap=None, xml_login=None) -> AllowList:
     """``get_paths``: regex patterns; ``login``: (path, credential fields); ``logout``: path (POST without body);
     ``query``: (path, {field: check}) - a form-encoded POST for read APIs that take a query document; ``json_query``:
     the same with the document sent as a JSON object; ``check(value)`` must return True only for a document that reads
     (anything else, or an exception, refuses the request). Every field of a query is present and checked.
     ``soap``: [(control path pattern, {(service, action): {argument: check}})]; the call must be a table row and every
-    argument of the row present and checked; the transport builds the envelope and answers a digest challenge."""
+    argument of the row present and checked; the transport builds the envelope and answers a digest challenge.
+    ``xml_login``: (path, fields) - a sign-in POST whose body is a small XML document; the fields must be exactly
+    ``Username``, ``Password`` and ``password_type`` (with the value ``4``), the transport builds the document."""
     rules = [Rule("GET", p) for p in get_paths]
     for spec, form in ((query, True), (json_query, False)):
         if spec:
@@ -160,6 +176,9 @@ def read_allowlist(get_paths, *, login=None, logout=None, query=None, json_query
         rules.append(Rule("POST", path, soap={k: {a: _strict(c) for a, c in v.items()} for k, v in dict(table).items()}))
     if login:
         rules.append(Rule("POST", login[0], fields=login[1], login=True))
+    if xml_login:
+        rules.append(Rule("POST", xml_login[0], fields=xml_login[1], login=True, xml=True,
+                          values={"Username": _xml_text_ok, "Password": _xml_text_ok, "password_type": lambda v: v == "4"}))
     if logout:
         rules.append(Rule("POST", logout, fields=()))
     return AllowList(rules, write=False)
@@ -167,6 +186,12 @@ def read_allowlist(get_paths, *, login=None, logout=None, query=None, json_query
 
 def write_allowlist(rules) -> AllowList:
     return AllowList(rules, write=True)
+
+
+def _xml_login_document(body: dict) -> bytes:
+    """The sign-in document of one checked body (field names are fixed here, values are escaped)."""
+    inner = "".join("<%s>%s</%s>" % (k, _xml_escape(body[k]), k) for k in XML_LOGIN_ORDER)
+    return ('<?xml version="1.0" encoding="UTF-8"?><request>%s</request>' % inner).encode("utf-8")
 
 
 def _soap_envelope(service: str, action: str, args: dict) -> bytes:
@@ -262,6 +287,9 @@ class Transport:
             payload = _soap_envelope(body["service"], body["action"], body["args"])
             heads.update({"Content-Type": 'text/xml; charset="utf-8"', "SOAPACTION": '"%s#%s"' % (body["service"], body["action"]),
                           "Accept": "text/xml, application/xml"})
+        elif rule.xml:
+            payload = _xml_login_document(body)
+            heads.update({"Content-Type": "text/xml; charset=UTF-8", "Accept": "text/xml, application/xml"})
         elif body is not None and rule.form:
             heads["Content-Type"] = "application/x-www-form-urlencoded"
             payload = urlencode(body).encode("utf-8")

@@ -16,6 +16,7 @@
   {"id": "container_host", "source": "catalog", "status": "planned", "topic": "host-agent", "mode": "read", "benefit": 70, "steps": 4,
    "detect": [{"port": 2375}, {"port": 2376}], "device_kinds": []},
   {"id": "dns_filter", "source": "family", "guide": "dns", "mode": "read", "benefit": 65, "status": "available", "steps": 4},
+  {"id": "mobile_modem", "source": "family", "guide": "family", "mode": "read", "benefit": 50, "status": "available", "steps": 4},
   {"id": "nas", "source": "catalog", "status": "available", "kind": "snmp", "mode": "read", "benefit": 50, "steps": 4,
    "detect": [{"mdns": "_smb._tcp"}, {"mdns": "_afpovertcp._tcp"}, {"mdns": "_nfs._tcp"}], "device_kinds": ["nas"]},
   {"id": "mobile_router", "source": "catalog", "status": "available", "kind": "snmp", "mode": "read", "benefit": 45, "steps": 4,

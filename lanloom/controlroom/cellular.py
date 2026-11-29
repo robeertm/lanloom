@@ -12,7 +12,8 @@ The card shows the worst measure (a good RSRP with a bad SINR is a bad link). Fa
 bad ``danger``; an idle reserve line is never worse than ``warn``.
 
 **Bearer table** ``BANDS``: band name -> (duplex, centre MHz, role). Low bands carry coverage, high bands capacity.
-Cell id, tracking area and position are admin data: they are in the answer only when the caller is an administrator.
+Adapters of the mobile-WAN class (``lanloom/integrations/_mobile``) add the full ``cellular/1`` record as ``detail``; the card carries it as
+``cell`` (carriers, 5G anchor, traffic, cell changes; see docs/MOBILE-WAN.md). Cell id, tracking area and position are admin data: they are in the answer only when the caller is an administrator.
 """
 from __future__ import annotations
 
@@ -103,6 +104,9 @@ def _card(base: dict, now: float, admin: bool) -> dict:
             "age_s": None if age is None else round(age, 1), "fresh": freshness(age), "source": base.get("source") or ""}
     if admin:
         card["admin"] = {k: str(base.get(k))[:64] for k in ("cell_id", "tac", "location") if base.get(k) not in (None, "")}
+    if isinstance(base.get("detail"), dict) and base["detail"].get("schema") == "cellular/1":
+        from ..integrations._mobile import schema
+        card["cell"] = schema.public(base["detail"], admin)         # carriers, 5G anchor, traffic, cell changes (an administrator also gets the cell identity)
     return card
 
 

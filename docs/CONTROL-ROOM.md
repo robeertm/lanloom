@@ -30,6 +30,8 @@ shown as 24 hours of blocks, availability over 7 days, and a log of changes. A g
 (`wan_events` in the neutral state) is merged into the log.
 
 **Reserve line.** A line with `role: backup` (for example a mobile router) is the reserve; `active` says which line carries traffic.
+
+**Mobile router.** The mobile-router card also reads the families of the mobile-WAN class (fixed-wireless routers, routers with a modem manager, industrial mobile routers, mobile sticks; the list is in [COMPATIBILITY.md](COMPATIBILITY.md)): they publish one record per modem (`cellular/1`, see [MOBILE-WAN.md](MOBILE-WAN.md)) with the technology, the serving cell, the aggregated carriers, the 5G anchor, the signal levels and the list of cell changes. Cell identity, tracking area, physical cell id and channel number are in the answer for administrators only.
 Switching to it is a point in the nightly report; so is a night on it.
 
 ### Mobile-router card

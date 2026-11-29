@@ -175,6 +175,7 @@ The adapters of device families (controller, hypervisor, firewall; the list is i
 | Devices are missing on the map | only devices that are also in Lanloom's device list are placed; run a scan and include the device's network |
 | Rules show a zone "?" | the account may not read zones; rules still show, zone names are missing |
 | A change through the executor is refused | by design: guests that keep the network running, wired clients (their network follows the switch port) and accounts that cannot write are refused; see the *Firewall* manual page |
+| The device reports no modem / Not a cellular router | a mobile-router family reads the cellular pages of a device that has no modem, or the address is another device; check the address and the device class ([MOBILE-WAN.md](MOBILE-WAN.md)) |
 
 ## DNS filter
 
