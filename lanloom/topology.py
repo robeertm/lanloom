@@ -12,6 +12,9 @@ Sources and their fixed order of precedence (the first one that knows a device w
 4. ``lldp``        - LLDP neighbours read over SNMP (links between switches, access points, routers);
 5. ``fdb``         - the forwarding database of a switch over SNMP (which hardware address was learned on which port).
 
+A gateway that a controller lists as a wired client of a switch port is turned around: the gateway is the root, so the
+switch hangs on the gateway and that port is the switch's own port (the same reading as the forwarding-database case).
+
 Within one source the more specific observation wins: a port with one address beats a port shared by many, a
 real port beats the "towards the gateway" inference; then the newer observation.
 Every other observation of a device stays visible: ``also`` (sources that agree) and ``conflicts`` (sources that
@@ -179,6 +182,11 @@ def _from_controller(ix, ev, t, cands):
             continue
         parent = ix.find(mac=pmac) or ix.virtual("ctl", pmac.replace(":", ""), "ap" if c.get("medium") == "radio" else "switch",
                                                   None, mac=pmac, source="controller")
+        if child == ix.gateway and parent != child and c.get("medium") != "radio":
+            # a gateway the controller does not manage shows up as a wired client of the switch port that faces it: the
+            # gateway stays the root, the switch hangs on it and that port is the switch's own uplink port
+            cands.append(_Cand(parent, child, "controller", t, own_port=c.get("port"), medium=c.get("medium") or "wired"))
+            continue
         cands.append(_Cand(child, parent, "controller", t, port=c.get("port"), medium=c.get("medium"),
                            band=c.get("band"), ssid=c.get("ssid")))
 

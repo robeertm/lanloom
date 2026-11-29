@@ -266,6 +266,7 @@ def build(core, view: str = "overview") -> dict:
         except Exception:      # a broken adapter state never breaks the map
             zinfo = {}
         phys = _physical(core, devices, router)
+        up_of_router = (phys["links"].get(router["id"]) or {}).get("parent") if router else None
         # physical links that carry measured bytes: the port counters of a switch (exact) and this host's flows and internet traffic
         carried = {tid for tid, t in core.port_exact.items() if now - t < 180}
         if self_dev and host_ok:
@@ -311,7 +312,9 @@ def build(core, view: str = "overview") -> dict:
             if link:
                 tid = _phys_trace_id(link)
                 add_trace(tid, link["parent"], dev["id"], _phys_kind(link), tid in carried, phys=_phys_fact(link, phys))
-            if router and not dev["is_gateway"] and (not link or (dev["is_self"] and not core.phys_path(dev["id"], router["id"]))):
+            # no "behind the gateway" guess for the device the gateway itself hangs on: that cable is drawn already
+            if (router and not dev["is_gateway"] and up_of_router != dev["id"]
+                    and (not link or (dev["is_self"] and not core.phys_path(dev["id"], router["id"])))):
                 measured = host_ok and dev["is_self"]
                 add_trace(lan_trace(router["id"], dev["id"]), router["id"], dev["id"], "lan", measured)
             comps.append(comp)
@@ -327,7 +330,7 @@ def build(core, view: str = "overview") -> dict:
             if link:
                 tid = _phys_trace_id(link)
                 add_trace(tid, link["parent"], vid, _phys_kind(link), tid in carried, phys=_phys_fact(link, phys))
-            elif router:
+            elif router and up_of_router != vid:
                 add_trace(lan_trace(router["id"], vid), router["id"], vid, "lan", False)
         _radio_network(core, special, merge, comps, zone, add_trace)
         _containers(core, comps, zones, zone, add_trace)

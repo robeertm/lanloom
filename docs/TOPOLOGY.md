@@ -48,6 +48,8 @@ What Lanloom sends: one sign-in request with the user name and password, then on
 
 A device-family adapter that reads a controller (see [COMPATIBILITY.md](COMPATIBILITY.md)) reports clients and devices in exactly the same form and with the same rank as the switch controller above. Its observations merge with manual entries, LLDP and the address table by the same rules. When the adapter only has an API key and no view-only account, it knows the access point or switch a client uses but not the port number; the card then shows the device without a port.
 
+A controller that does not manage your gateway (a router or firewall of another make) often lists it as a wired client of the switch port it is plugged into. Lanloom does not hang the gateway below that switch: the gateway is the root of the tree, so the switch hangs on the gateway and that port is the switch's own uplink port. There is one cable line between the two (measured by that port's counters), and no "behind the gateway" guess.
+
 ### Hypervisors
 
 A hypervisor adapter reads the nodes and the network cards of every guest from the hypervisor's own API. A guest found in the device list (by the hardware address of a network card, or by an address the guest reports) hangs below its node with the link type *virtual*; the card says which bridge and VLAN it uses. This beats what a switch learns on the node's port (all guests share that port), and it is never "refined" by the shared-port rules below. A node that is not in the device list gets a server tile of its own in the Network view. Together with a controller adapter that reads switch-port settings, a guest VLAN that the node's switch port does not carry becomes a finding.

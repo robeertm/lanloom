@@ -206,9 +206,14 @@ class Failure:
         for child, l in links.items():
             a, b = alias.get(child, child), alias.get(l["parent"], l["parent"])
             why = {"radio": "radio", "virtual": "virtual"}.get(l.get("medium"), "port")
-            g.edge(a, b, why, SURE, port=l.get("port") or "")
+            # the parent's port, else the child's own port (a switch whose uplink port faces the gateway, #36)
+            g.edge(a, b, why, SURE, port=l.get("port") or l.get("own_port") or "")
         if gw:
+            gw_up = (links.get(gw) or {}).get("parent")      # the gateway hangs on it: that cable is known, no guess back
+            gw_up = alias.get(gw_up, gw_up)
             for nid, info in g.nodes.items():
+                if gw_up and nid == gw_up:
+                    continue
                 if info["kind"] in ("device", "node") and nid != gw and nid not in links and not (info["kind"] == "device" and alias.get(nid)):
                     g.edge(nid, gw, "gateway", SURE)
         # containers on their hosts

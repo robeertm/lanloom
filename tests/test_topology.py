@@ -293,6 +293,30 @@ def test_router_role_maps_to_gateway_and_its_uplink_is_ignored():
     assert (r["links"]["h"]["parent"], r["links"]["h"]["port"]) == ("gw", "4")
 
 
+def test_gateway_listed_as_a_wired_client_of_a_switch_is_turned_around():
+    # a controller that does not manage the gateway lists it as a wired client of the switch port facing it (#36)
+    o = obs(ctl([cdev(mac(2), role="switch")], [cl(mac(1), mac(2), "1"), cl(mac(10), mac(2), "4")]))
+    r = run(base(), o)
+    assert "gw" not in r["links"]
+    sw = r["links"]["sw"]
+    assert (sw["parent"], sw["own_port"], sw["port"], sw["source"], sw["medium"]) == ("gw", "1", None, "controller", "wired")
+    assert (r["links"]["h"]["parent"], r["links"]["h"]["port"]) == ("sw", "4")
+
+
+def test_a_device_uplink_of_the_switch_beats_the_turned_gateway_client():
+    devices = base() + [dev("core", mac(60), "switch")]
+    o = obs(ctl([cdev(mac(2), role="switch", up=up(mac(60), "7")), cdev(mac(60), role="switch")], [cl(mac(1), mac(2), "1")]))
+    r = run(devices, o)
+    assert (r["links"]["sw"]["parent"], r["links"]["sw"]["port"]) == ("core", "7")
+    assert "gw" not in r["links"]
+
+
+def test_gateway_as_a_radio_client_is_not_turned_around():
+    o = obs(ctl([cdev(mac(2), role="ap")], [cl(mac(1), mac(2), None, medium="radio")]))
+    r = run(base(), o)
+    assert r["links"]["gw"]["parent"] == "sw" and "sw" not in r["links"]
+
+
 def test_infrastructure_outside_the_inventory_gets_a_ctl_node():
     spare = mac(77)
     o = obs(ctl([cdev(spare, up=up(mac(1), "3", "1"), name="Spare switch")], [cl(mac(10), spare, "2")]))
@@ -618,6 +642,16 @@ def test_lan_trace_only_for_devices_without_a_physical_link(core):
     linked = {t["b"] for t in view["traces"] if t["id"].startswith("p:")}
     assert not lan_targets & linked - {SELF}
     assert STORAGE not in lan_targets and STORAGE in linked
+
+
+def test_no_lan_guess_back_to_the_device_the_gateway_hangs_on(core):
+    # "connected via" of the gateway set by hand to the switch: one cable between them, no dashed guess on top (#36)
+    _no_physical(core)
+    core.set_manual_link(GATEWAY, {"parent": SWITCH})
+    view = mapmodel.build(core, "network")
+    pair = {GATEWAY, SWITCH}
+    assert not [t for t in view["traces"] if t["kind"] == "lan" and {t["a"], t["b"]} == pair]
+    assert [t["id"] for t in view["traces"] if {t["a"], t["b"]} == pair] == ["p:%s:%s" % (SWITCH, GATEWAY)]
 
 
 def test_component_detail_physical_section(core):
