@@ -399,3 +399,50 @@ def test_the_tile_of_a_wireless_client_and_its_line_show_the_rate_in_the_live_fr
         frame = client_core.tick(start + second)
     assert frame["rates"]["p:d-ap:d-3c005e300005"][0] > 1_000_000            # dots run on the line, toward the client
     assert frame["metrics"]["d-3c005e300005"].startswith("2.5")                        # and the tile names the rate
+
+
+# ---------------------------------------------------------------------- devices behind one switch port (#40)
+@pytest.fixture()
+def guest_core(monkeypatch):
+    """A switch port with a hypervisor node behind it, two guests on the node (this host and a DNS server) and a
+    cable client alone on another port of the same switch."""
+    c = core.Core(SimpleNamespace(data_dir=Path("/nonexistent/lanloom-test"), probe=True, demo=False), Store(":memory:"), None)
+    lnk = lambda parent, child, medium="wired", source="controller": {"parent": parent, "child": child, "port": None, "own_port": None,
+                                                                        "medium": medium, "band": None, "ssid": None, "source": source}
+    topo = {"nodes": {}, "links": {"d-sw": lnk("d-gw", "d-sw"),
+                                   "d-3c005e300010": lnk("d-sw", "d-3c005e300010"),                              # the node
+                                   "d-bc2411000108": lnk("d-3c005e300010", "d-bc2411000108", "virtual", "hypervisor"),  # this host
+                                   "d-bc2411000101": lnk("d-3c005e300010", "d-bc2411000101", "virtual", "hypervisor"),  # the DNS guest
+                                   "d-3c005e300020": lnk("d-sw", "d-3c005e300020")}}                             # alone on port 5
+    monkeypatch.setattr(c, "topology", lambda: topo)
+    monkeypatch.setattr(c, "_own_id", lambda: "d-bc2411000108")
+    c.ip_to_device = {"192.168.50.1": "d-gw"}
+    c.gateway_ip = "192.168.50.1"
+    return c
+
+
+def port_ev(rows):
+    return {"type": "topology", "source": "controller", "t": 1.0, "devices": [],
+            "clients": [{"mac": mac, "ip": None, "name": "x", "medium": "wired", "parent_mac": "02:00:00:00:00:02", "port": port,
+                         "rate": rate} for mac, port, rate in rows]}
+
+
+def test_the_port_rate_of_a_hypervisor_is_not_booked_on_its_guests_or_its_node(guest_core):
+    # a download in this host: the controller reports the port's 21 MB/s for every hardware address it learned there
+    rate = 21_000_000
+    guest_core.book_client_rates("k", port_ev([("3c:00:5e:30:00:10", "4", rate), ("bc:24:11:00:01:08", "4", rate),
+                                               ("bc:24:11:00:01:01", "4", rate)]), T)
+    assert guest_core.spread == {}                       # the DNS guest stays dark, and the node's cable is not counted twice
+
+
+def test_a_guest_gets_nothing_even_when_the_controller_lists_it_alone_on_the_port(guest_core):
+    guest_core.book_client_rates("k", port_ev([("bc:24:11:00:01:01", "4", 21_000_000)]), T)
+    assert guest_core.spread == {}
+
+
+def test_a_cable_client_alone_on_its_port_still_gets_its_rate(guest_core):
+    guest_core.book_client_rates("k", port_ev([("3c:00:5e:30:00:10", "4", 5000), ("bc:24:11:00:01:01", "4", 5000),
+                                               ("3c:00:5e:30:00:20", "5", 1000)]), T)
+    assert guest_core.spread["p:d-sw:d-3c005e300020"] == [90_000, 0, 90]
+    assert guest_core.spread["p:d-gw:d-sw"] == [90_000, 0, 90]           # only the lone client's share reaches the switch's cable
+    assert set(guest_core.spread) == {"p:d-sw:d-3c005e300020", "p:d-gw:d-sw"}

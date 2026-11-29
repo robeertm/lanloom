@@ -2266,10 +2266,20 @@ class Core:
         and is booked as download; the upload is the growth of the ``up`` byte counter between readings, divided by the time
         between them, because the controller has no live upload rate. Without ``rate`` the growth of the ``down`` counter stands
         in for the download. A cable whose port counters are fresh counts every byte itself and is skipped, and so is this host
-        (its own flows are booked exactly)."""
+        (its own flows are booked exactly).
+
+        A switch cannot tell apart the devices behind one of its ports: the figures a controller gives for a cable client are
+        the figures of its port. They only belong to the client when it is the only cable client the controller lists on that
+        port, and never to a guest of a hypervisor (link ``virtual``): every guest of a host would carry the traffic of all
+        guests and of the host itself (#40). Such clients get nothing from the controller."""
         rows = [c for c in ev.get("clients") or [] if isinstance(c, dict) and c.get("mac")]
         if not any(any(f in c for f in ("rate", "down", "up")) for c in rows):
             return
+        on_port = {}
+        for c in rows:
+            if c.get("medium") != "radio":
+                spot = (c.get("parent_mac"), c.get("port"))
+                on_port[spot] = on_port.get(spot, 0) + 1
         prev_t, prev = self.client_seen.get(key) or (None, {})
         window = self.CLIENT_WINDOW[1] if prev_t is None else int(min(self.CLIENT_WINDOW[1], max(self.CLIENT_WINDOW[0], now - prev_t)))
         seen_now, rates = {}, {}
@@ -2296,6 +2306,10 @@ class Core:
             node = classify.device_id({"mac": c["mac"], "ip": c.get("ip")})
             if node not in links or node == own:
                 continue
+            if links[node].get("medium") == "virtual" or links[node].get("source") == "hypervisor":
+                continue                                    # a guest: the controller only sees its host's port
+            if c.get("medium") != "radio" and on_port.get((c.get("parent_mac"), c.get("port")), 0) != 1:
+                continue                                    # several devices on one switch port: the figures are the port's
             seen = {node}
             while node in links and len(seen) < 64:
                 parent = links[node]["parent"]

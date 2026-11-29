@@ -48,7 +48,10 @@ in?".
   wireless link, which has no switch port to count. That rate covers the traffic *to* the client (download); the upload
   comes from how much the client's upload byte counter grew between two readings, divided by the time between them. Both
   are read once a minute and spread over the time between two readings. Cables that port counters already measure keep
-  using those, and the host's own traffic is never counted twice.
+  using those, and the host's own traffic is never counted twice. A switch cannot tell apart the devices behind one of its
+  ports, so the controller's figures for a wired client are those of its port: they are only used when the client is the
+  only wired client the controller lists on that port, and never for a guest of a virtual machine host (every guest would
+  otherwise show the traffic of all guests and of the host).
 - **Quiet devices.** A network with more than 12 devices folds the ones that idle by nature (smart devices, printers,
   media players) into one tile *N quiet devices*; a click unfolds them (remembered per network). A device that is down or
   interrupted never folds, and a card opened by address or from the search unfolds its network.
