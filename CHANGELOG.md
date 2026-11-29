@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Overview: the cards of one row (*Early warnings* next to *Control room* and so on) end on the same edge when they are open instead of leaving a blank area under the shorter one; a folded card still stays a slim bar.
+- Settings › Storage: the scan history is drawn hatched in the bar and in the table, so it is no longer mistaken for the reports' plain blue.
+
 ## [1.67.0] – 2026-11-29
 
 ### Added

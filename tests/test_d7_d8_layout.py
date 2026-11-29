@@ -135,3 +135,12 @@ def test_whats_new_dot_sits_at_the_text_of_a_44px_link():
     app = read("css", "app.css")
     dot = rule(app, ".ver-foot__link .wn-dot")
     assert "top: calc(50% - .75em)" in dot and "top: 1px" not in dot
+
+
+def test_open_overview_cards_share_the_row_edge_and_scan_history_has_its_own_pattern():
+    ov = read("css", "overview.css")
+    assert "align-items: stretch" in rule(ov, ".ov-cards")
+    assert "align-self: start" in rule(ov, ".ov-cards > .ov-card:not(:has(details[open]))")
+    st = read("css", "storage.css")
+    assert "repeating-linear-gradient" in rule(st, ".st-c--scans")
+    assert "repeating-linear-gradient" not in rule(st, ".st-c--reports")

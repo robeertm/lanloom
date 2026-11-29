@@ -154,7 +154,8 @@ a.change__link:hover { background: var(--ll-surface-2); }
 .ov-kpi--danger .ov-kpi__value, .ov-kpi--danger .ov-kpi__sub { color: var(--ll-danger-text); }
 .ov-kpi--info .ov-kpi__sub { color: var(--ll-accent-text); }
 
-.ov-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.ov-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.ov-cards > .ov-card:not(:has(details[open])) { align-self: start; }      /* open cards of one row end on the same edge; a folded one stays a bar */
 .ov-card { padding: 4px 18px; min-width: 0; }
 .ov-card--notes { grid-column: 1 / -1; }
 .ov-card > details > summary { min-height: 48px; font-weight: var(--ll-fw-semibold); }

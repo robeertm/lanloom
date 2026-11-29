@@ -8,7 +8,7 @@
 .st-c--availability { background: var(--ll-pcb-trace-uplink); }
 .st-c--reports { background: var(--ll-pcb-trace-service); }
 .st-c--audit { background: var(--ll-pcb-trace-integration); }
-.st-c--scans { background: var(--ll-pcb-trace-radio); }
+.st-c--scans { background: repeating-linear-gradient(135deg, var(--ll-pcb-trace-radio) 0 3px, color-mix(in srgb, var(--ll-pcb-trace-radio) 38%, var(--ll-surface)) 3px 6px); }   /* a hatched pattern, so it is told apart from the plain blue of the reports even for the colour-blind */
 .st-c--accounts { background: var(--ll-text-3); }
 .st-table-wrap { min-width: 0; overflow-x: auto; margin-bottom: var(--ll-space-3); }
 .st-table th[scope="row"] { font-size: var(--ll-fs-sm); color: var(--ll-text); font-weight: var(--ll-fw-medium); border-bottom: 1px solid var(--ll-border); padding: 6px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
