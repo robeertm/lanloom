@@ -36,7 +36,8 @@ future, a warranty cannot end before the purchase).
 | **Decommissioned** | retired by a person, with a date, a note and the device that replaced it; hidden from the map, kept here as history |
 
 A *sign of life* is a scan that found the device, an answer to the gentle presence check, or traffic seen from it; signs
-of life are remembered across restarts. **Nothing is judged** while Lanloom has not looked at the network for two days
+of life are remembered across restarts. An answer under an address only counts while the hardware address behind it is still the
+device's own; when another device took the address over, the old entry loses it and its remembered signs of life. **Nothing is judged** while Lanloom has not looked at the network for two days
 (a stopped scan schedule would otherwise turn the whole list "missing"); the page says so.
 
 ### Why "probably gone"

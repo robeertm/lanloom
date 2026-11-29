@@ -89,6 +89,12 @@ lists the interface with the reasons. Between 30 % and 60 % the card shows a sug
 nothing is deleted. Name-based evidence counts only while both devices are current, so a replaced device is not
 mistaken for its successor. Private (random) addresses never count as neighbours.
 
+An IP address belongs to the device that answers under it. When a scan finds another hardware address behind an
+address (a replaced device that got the old fixed address, a phone with a new private address), the older entry gives
+the address up: it keeps its hardware address, its history and its inventory data, and turns *Offline*. The gentle
+presence check also compares the hardware address in the neighbour table first, so an answer from another device is no
+sign of life for the old entry. An address a wireless repeater rewrote (see below) is not a takeover.
+
 Many wireless repeaters replace the first three bytes of a client's hardware address with a private prefix and keep the
 last three. The device then shows up as a new entry next to its old one. Lanloom offers *Same device* for such a pair
 when a second fact fits (the same IP address, or the original address inside the device's host or mDNS name); when both

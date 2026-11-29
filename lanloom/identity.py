@@ -197,7 +197,7 @@ def _mac_hex(mac: str) -> str:
     return mac.replace(":", "") if mac else ""
 
 
-def _translated(ma: str, mb: str) -> bool:
+def translated(ma: str, mb: str) -> bool:
     """Two hardware addresses that differ only in the first three bytes, one of them locally administered: the
     pattern of a wireless repeater that rewrites the address of its clients (it keeps the last three bytes)."""
     return bool(ma and mb and ma != mb and ma[9:] == mb[9:] and ma[:8] != mb[:8]
@@ -245,7 +245,7 @@ def pair_evidence(ka: dict, kb: dict) -> tuple:
                 conf, why = _combine(conf, 0.2), why + ["first_seen_together"]
     # a repeater rewrote the address: only with a second fact (same address on the network, or the other hardware
     # address inside an announced name); one fact stays a suggestion (at most 0.5), both facts together are sure
-    if _translated(ma, mb):
+    if translated(ma, mb):
         same_ip = bool(ka["ip"]) and ka["ip"] == kb["ip"]
         in_name = _mac_hex(ma) in kb["names"] or _mac_hex(mb) in ka["names"]
         if same_ip or in_name:

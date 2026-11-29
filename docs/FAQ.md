@@ -107,6 +107,9 @@ Yes. Set `LANLOOM_TRUSTED_ORIGINS` and `LANLOOM_TRUSTED_PROXIES`, and `LANLOOM_B
 ### How do I remove a device that is gone?
 Open its card (hidden devices: tick *Show hidden* in the device list) and choose *Forget device* (operators; only for hidden or offline devices, after a confirmation). Or see the *Probably gone* rows of the [inventory](manual/inventory.md), which can be decommissioned and kept as history. Devices without a sign of life for a while are marked automatically.
 
+### I replaced a device and gave the new one the same IP address
+The new device gets its own entry, because Lanloom identifies a device by its hardware address. With the next scan the old entry gives the address up and turns *Offline*; a decommissioned entry stays decommissioned. Decommission it in the [inventory](manual/inventory.md) to keep it as history, or forget it on its card. Run *Scan now* after swapping hardware to hand the address over right away. Host names are read fresh with every scan from what the network answers (reverse DNS, mDNS, NetBIOS, the client list of a controller): an old name next to a new device comes from the DNS or the address assignment of your router, which still holds the old name for that address.
+
 ### A device appears twice behind a wireless repeater
 Many repeaters rewrite the hardware address of their clients: the first three bytes are replaced by a private prefix, the last three stay. Lanloom identifies a device by that address, so it shows a second entry. When the IP address is the same, or the device's host or mDNS name still contains its original address, the card offers *Same device*; when both fit, the two are drawn as one device on their own, and the Devices list shows one row (the other address is searchable there and listed on the card). Otherwise join the two there, or decommission the old entry in the inventory, or forget it on its card. If the name contains the original address, the maker is taken from it.
 

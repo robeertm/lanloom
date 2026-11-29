@@ -152,6 +152,11 @@ class Inventory:
         self.store.execute("DELETE FROM inventory WHERE device_id=?", (device_id,))
         self.store.execute("DELETE FROM device_alive WHERE device_id=?", (device_id,))
 
+    def forget_alive(self, device_id: str) -> None:
+        """Signs of life of a device that lost its address to another device: the answers came from whoever holds the
+        address now. The inventory entry stays; the last sign of life falls back to the last scan that found it."""
+        self.store.execute("DELETE FROM device_alive WHERE device_id=?", (device_id,))
+
     def people(self) -> list:
         return [r["username"] for r in self.store.query("SELECT username FROM users WHERE disabled=0 ORDER BY username COLLATE NOCASE")]
 

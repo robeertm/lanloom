@@ -15,7 +15,7 @@ from . import adapter_inventory, availability as availability_mod, services as s
 from .agents import AgentHub
 from .crypto import Vault
 from .firewall import insight as fw_insight
-from .scan import protect as protect_mod
+from .scan import neighbors as neighbors_mod, protect as protect_mod
 from .store import Store
 
 log = logging.getLogger("lanloom")
@@ -87,6 +87,15 @@ def _is_private(ip: str) -> bool:
     except ValueError:
         return False
     return addr.is_private and not addr.is_loopback and not addr.is_link_local
+
+
+def address_taken_over(dev_mac, neigh_mac) -> bool:
+    """True when a different hardware address stands behind a device's IP address: the address belongs to another
+    device now (lanloom#31: a replaced access point, a phone with a new private address), so an answer from it is no
+    sign of life for this device. An unknown address on either side never counts as a takeover, and an address a
+    wireless repeater rewrote (same last three bytes) is still the same device (see identity.translated)."""
+    a, b = oui_mod.norm_mac(dev_mac), oui_mod.norm_mac(neigh_mac)
+    return bool(a and b and a != b and not identity.translated(a, b))
 
 
 _LAN_NETS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")]
@@ -1289,7 +1298,26 @@ class Core:
                                   "kind": verdict["kind"], "confidence": verdict["confidence"],
                                   "title": verdict["title"]}, scan_id)
         self.presence[dev_id] = time.time()
+        self._release_address(dev_id, host)
         return change
+
+    def _release_address(self, dev_id: str, host: dict) -> None:
+        """An address belongs to the device that answers under it (lanloom#31). When the neighbour table showed this
+        host's hardware address behind its IP address, every other entry with that address and another hardware
+        address gives the address up: its hardware address, history and inventory entry stay, its signs of life go
+        (they came from the new holder). Entries without a hardware address are left to the address-row merge above;
+        a pair a wireless repeater rewrote stays one device."""
+        ip, mac = host.get("ip"), host.get("mac")
+        if not ip or not mac or dev_id.startswith("d-ip-") or "arp" not in (host.get("sources") or []):
+            return
+        for row in self.store.query("SELECT id, mac FROM devices WHERE ip=? AND id<>?", (ip, dev_id)):
+            if not address_taken_over(row["mac"], mac):
+                continue
+            self.store.execute("UPDATE devices SET ip='' WHERE id=?", (row["id"],))
+            self.presence.pop(row["id"], None)
+            self.flow_seen.pop(row["id"], None)
+            self.inventory.forget_alive(row["id"])
+            log.info("address %s moved to %s, the older entry %s gave it up", ip, dev_id, row["id"])
 
     async def _rescan_loop(self) -> None:
         while True:
@@ -1324,15 +1352,7 @@ class Core:
             await asyncio.sleep(PRESENCE_INTERVAL - 15)
 
     async def _presence_round(self) -> None:
-        neighbours = {}
-        try:
-            with open("/proc/net/arp", encoding="ascii") as fh:
-                for line in fh.read().splitlines()[1:]:
-                    parts = line.split()
-                    if len(parts) >= 4 and parts[2] == "0x2":
-                        neighbours[parts[0]] = True
-        except OSError:
-            pass
+        neighbours = neighbors_mod.read_arp() or {}      # {ip: {"mac", "iface"}}, complete entries only
         sem = asyncio.Semaphore(8)
 
         marks = self.protect_marks()
@@ -1345,6 +1365,8 @@ class Core:
             if dev["data"].get("is_self"):
                 self.presence[dev["id"]] = time.time()
                 return
+            if address_taken_over(dev.get("mac"), (neighbours.get(dev["ip"]) or {}).get("mac")):
+                return           # another device answers under this address now: no sign of life for this one
             if ports:
                 async with sem:
                     try:
@@ -2374,6 +2396,12 @@ class Core:
             self._refresh_index()
         return len(gone)
 
+    def _address_held_by_other(self, ip: str, dev_id: str, mac) -> bool:
+        """Another entry with another hardware address holds this address: an adapter's record (a controller that still
+        lists a replaced device with its old address) does not hand it back to an entry that gave it up (lanloom#31)."""
+        return any(address_taken_over(r["mac"], mac)
+                   for r in self.store.query("SELECT mac FROM devices WHERE ip=? AND id<>?", (ip, dev_id)))
+
     def ingest_adapter(self, recs: list, now: Optional[float] = None) -> int:
         """Put adapter records into the inventory. A device a scan already knows only gets the adapter's facts added
         (and an address it did not have); a new device is classified like a scanned one. Returns the number of new
@@ -2398,7 +2426,7 @@ class Core:
                 changed = data.get("adapter") != host["adapter"]
                 data["adapter"] = host["adapter"]
                 ip = row["ip"]
-                if not ip and rec.get("ip"):
+                if not ip and rec.get("ip") and not self._address_held_by_other(rec["ip"], did, rec["mac"]):
                     ip, changed = rec["ip"], True
                     data["ip"] = ip
                 if rec.get("name") and rec["name"] not in (data.get("hostnames") or []) and len(data.get("hostnames") or []) < 8:
