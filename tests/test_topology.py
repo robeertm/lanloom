@@ -23,9 +23,10 @@ def vmac(n: int) -> str:
     return "52:54:00:00:00:%02x" % n
 
 
-def dev(did, m=None, kind="unknown", gw=False, ip=None):
+def dev(did, m=None, kind="unknown", gw=False, ip=None, aliases=None, merged_into=None):
     return {"id": did, "ip": ip or "192.168.50.%d" % (sum(map(ord, did)) % 200 + 20), "mac": m, "kind": kind,
-            "title": did, "hostnames": [], "is_gateway": gw}
+            "title": did, "hostnames": [], "is_gateway": gw, "aliases": [{"mac": a} for a in aliases or []],
+            "merged_into": {"id": merged_into} if merged_into else None}
 
 
 def base():
@@ -337,6 +338,127 @@ def test_radio_client_keeps_band_and_ssid_and_bad_band_is_dropped():
     assert (r["links"]["p1"]["medium"], r["links"]["p1"]["band"], r["links"]["p1"]["ssid"], r["links"]["p1"]["port"]) == ("radio", "5ghz", "Home", None)
     assert r["links"]["p2"]["band"] is None and r["links"]["p2"]["medium"] == "radio"
     assert r["links"]["ap"]["parent"] == "sw"
+
+
+# ---------------------------------------------------------------------------------------------- 6b repeater rewrite
+REP = "a8:11:22:00:00:07"          # registered address of the repeater -> rewrite prefix aa:11:22
+AP_MAC = "a8:99:99:00:00:01"
+PLUG_SEEN = "aa:11:22:33:44:55"    # what the controller sees: prefix of the repeater, last three bytes of the plug
+PLUG_REAL = "b0:33:44:33:44:55"    # the plug's own registered address (known from a hub)
+
+
+def _repeater_net(rep_mac=REP, plug_aliases=(PLUG_REAL,), extra=()):
+    devices = base() + [dev("ap", AP_MAC, "ap"), dev("rep", rep_mac, "ap"), dev("plug", PLUG_SEEN, aliases=plug_aliases)]
+    devices += list(extra)
+    o = obs(ctl(clients=[cl(rep_mac, AP_MAC, medium="radio"), cl(PLUG_SEEN, AP_MAC, medium="radio")]))
+    return devices, o
+
+
+def test_rewritten_client_hangs_on_the_repeater_not_on_the_reported_access_point():
+    devices, o = _repeater_net()
+    r = run(devices, o)
+    link = r["links"]["plug"]
+    assert (link["parent"], link["port"], link["medium"]) == ("rep", None, "radio")
+    assert link["reason"] == "topo.reason.repeater" and link["vars"] == {"via": "rep"}
+    assert r["links"]["rep"]["parent"] == "ap"
+    assert r["children"]["rep"] == ["plug"]
+
+
+def test_repeater_whose_own_address_already_carries_the_prefix_is_learned_too():
+    devices, o = _repeater_net(rep_mac="aa:11:22:00:00:07")
+    link = run(devices, o)["links"]["plug"]
+    assert (link["parent"], link["reason"]) == ("rep", "topo.reason.repeater")
+
+
+def test_without_the_real_address_in_the_group_the_reported_access_point_stays():
+    devices, o = _repeater_net(plug_aliases=())
+    link = run(devices, o)["links"]["plug"]
+    assert link["parent"] == "ap" and link["reason"] != "topo.reason.repeater"
+
+
+def test_a_real_address_with_other_last_bytes_proves_nothing():
+    devices, o = _repeater_net(plug_aliases=("b0:33:44:99:99:99",))
+    assert run(devices, o)["links"]["plug"]["parent"] == "ap"
+
+
+def test_two_infrastructure_devices_with_the_same_prefix_change_nothing():
+    devices, o = _repeater_net(extra=[dev("rep2", "a8:11:22:00:00:08", "ap")])
+    link = run(devices, o)["links"]["plug"]
+    assert link["parent"] == "ap" and link["reason"] != "topo.reason.repeater"
+
+
+def test_reported_access_point_with_the_same_prefix_does_not_count_as_a_second_candidate():
+    devices, o = _repeater_net()
+    devices = [dict(d, mac="a8:11:22:00:00:01") if d["id"] == "ap" else d for d in devices]
+    o = obs(ctl(clients=[cl(REP, "a8:11:22:00:00:01", medium="radio"), cl(PLUG_SEEN, "a8:11:22:00:00:01", medium="radio")]))
+    assert run(devices, o)["links"]["plug"]["parent"] == "rep"
+
+
+def test_a_device_that_is_not_infrastructure_is_never_taken_as_the_repeater():
+    devices, o = _repeater_net()
+    devices = [dict(d, kind="unknown") if d["id"] == "rep" else d for d in devices]
+    assert run(devices, o)["links"]["plug"]["parent"] == "ap"
+
+
+def test_a_manual_entry_is_never_moved_to_the_repeater():
+    devices, o = _repeater_net()
+    r = run(devices, o, manual={"plug": {"parent": "ap", "port": None, "medium": "radio", "t": NOW}})
+    assert (r["links"]["plug"]["source"], r["links"]["plug"]["parent"]) == ("manual", "ap")
+
+
+def test_a_manual_entry_pointing_at_the_repeater_makes_it_learnable_for_other_clients():
+    devices, o = _repeater_net()
+    devices = [dict(d, kind="unknown") if d["id"] == "rep" else d for d in devices]
+    devices.append(dev("cam", "aa:11:22:66:77:88", aliases=["c0:11:11:66:77:88"]))
+    o = obs(ctl(clients=[cl(REP, AP_MAC, medium="radio"), cl(PLUG_SEEN, AP_MAC, medium="radio"),
+                         cl("aa:11:22:66:77:88", AP_MAC, medium="radio")]))
+    r = run(devices, o, manual={"plug": {"parent": "rep", "port": None, "medium": "radio", "t": NOW}})
+    assert r["links"]["plug"]["source"] == "manual"
+    assert (r["links"]["cam"]["parent"], r["links"]["cam"]["reason"]) == ("rep", "topo.reason.repeater")
+
+
+def test_rewritten_second_entry_passes_its_link_to_its_device():
+    # the visible entry carries the real address, the rewritten one is a second entry inside it (never drawn on its
+    # own): without the move the device had no link at all, because the real address never reaches the controller
+    devices = base() + [dev("ap", AP_MAC, "ap"), dev("rep", REP, "ap"), dev("plug", PLUG_REAL),
+                        dev("plug2", PLUG_SEEN, merged_into="plug")]
+    o = obs(ctl(clients=[cl(REP, AP_MAC, medium="radio"), cl(PLUG_SEEN, AP_MAC, medium="radio")]))
+    r = run(devices, o)
+    assert "plug2" not in r["links"]
+    assert (r["links"]["plug"]["parent"], r["links"]["plug"]["child"]) == ("rep", "plug")
+    assert r["links"]["plug"]["reason"] == "topo.reason.repeater"
+
+
+def test_rewritten_second_entry_keeps_its_link_when_its_device_has_one():
+    devices = base() + [dev("ap", AP_MAC, "ap"), dev("rep", REP, "ap"), dev("plug", PLUG_REAL),
+                        dev("plug2", PLUG_SEEN, merged_into="plug")]
+    o = obs(ctl(clients=[cl(REP, AP_MAC, medium="radio"), cl(PLUG_SEEN, AP_MAC, medium="radio"),
+                         cl(PLUG_REAL, mac(2), "4")]))
+    r = run(devices, o)
+    assert (r["links"]["plug"]["parent"], r["links"]["plug"]["port"]) == ("sw", "4")
+    assert r["links"]["plug2"]["parent"] == "rep"
+
+
+def test_repeater_known_only_by_a_private_sibling_address_in_its_group_is_learned():
+    # the repeater's visible entry carries another vendor block; its group holds its own private addresses
+    devices, o = _repeater_net(rep_mac="c4:00:00:00:00:07")
+    devices = [dict(d, aliases=[{"mac": "aa:11:22:00:00:0a"}]) if d["id"] == "rep" else d for d in devices]
+    o = obs(ctl(clients=[cl("c4:00:00:00:00:07", AP_MAC, medium="radio"), cl(PLUG_SEEN, AP_MAC, medium="radio")]))
+    link = run(devices, o)["links"]["plug"]
+    assert (link["parent"], link["reason"]) == ("rep", "topo.reason.repeater")
+
+
+def test_input_without_group_fields_keeps_the_old_behaviour():
+    devices, o = _repeater_net()
+    devices = [{k: v for k, v in d.items() if k not in ("aliases", "merged_into")} for d in devices]
+    assert run(devices, o)["links"]["plug"]["parent"] == "ap"
+
+
+def test_local_prefix_helper_sets_the_locally_administered_bit():
+    assert topology._local_prefix("a8:11:22:33:44:55") == "aa:11:22"
+    assert topology._local_prefix("aa:11:22:33:44:55") == "aa:11:22"
+    assert topology._local_prefix("nonsense") == ""
+    assert topology._is_local_mac("aa:11:22:33:44:55") and not topology._is_local_mac("a8:11:22:33:44:55")
 
 
 # ---------------------------------------------------------------------------------------------- 7 loops

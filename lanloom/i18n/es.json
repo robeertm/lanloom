@@ -5569,6 +5569,7 @@
  "topo.reason.behind_ap": "Comparte el puerto {port} con {via}, un punto de acceso, así que está detrás de ese dispositivo y se muestra como inalámbrico. Defínelo a mano para cambiarlo.",
  "topo.reason.guest": "Una tarjeta de red virtual detrás del puerto {port}, el mismo puerto que {via}: un invitado de ese host.",
  "topo.reason.hypervisor": "El hipervisor lo informa como invitado de este host, tarjeta de red en {port}.",
+ "topo.reason.repeater": "{via} reescribió la dirección de hardware de este dispositivo, por eso cuelga de ese repetidor y no del punto de acceso que informa la fuente. Configúralo a mano para cambiarlo.",
  "topo.reason.shared": "Comparte el puerto {port} con {n, plural, one {# otro dispositivo} other {# otros dispositivos}}, quizá a través de un switch simple.",
  "topo.rule": "Orden de prioridad: entrada manual, hipervisor, controlador de switch, LLDP, tabla de direcciones del switch.",
  "topo.source": "Fuente",

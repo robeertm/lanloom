@@ -5569,6 +5569,7 @@
  "topo.reason.behind_ap": "Il partage le port {port} avec {via}, un point d'accès, il se trouve donc derrière cet appareil et est affiché comme sans fil. Réglez-le à la main pour changer cela.",
  "topo.reason.guest": "Une carte réseau virtuelle derrière le port {port}, le même que {via} : un invité sur cet hôte.",
  "topo.reason.hypervisor": "L'hyperviseur le signale comme invité de cet hôte, carte réseau sur {port}.",
+ "topo.reason.repeater": "{via} a réécrit l'adresse matérielle de cet appareil, il est donc rattaché à ce répéteur et non au point d'accès que signale la source. Définissez-le à la main pour changer cela.",
  "topo.reason.shared": "Il partage le port {port} avec {n, plural, one {# autre appareil} other {# autres appareils}}, peut-être via un commutateur simple.",
  "topo.rule": "Ordre de priorité : saisie manuelle, hyperviseur, contrôleur de commutateurs, LLDP, table d'adresses du commutateur.",
  "topo.source": "Source",

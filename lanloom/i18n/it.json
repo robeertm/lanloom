@@ -5569,6 +5569,7 @@
  "topo.reason.behind_ap": "Condivide la porta {port} con {via}, un access point, quindi si trova dietro quel dispositivo e viene mostrato come wireless. Impostalo a mano per cambiarlo.",
  "topo.reason.guest": "Una scheda di rete virtuale dietro la porta {port}, la stessa porta di {via}: un guest su quell'host.",
  "topo.reason.hypervisor": "L'hypervisor lo segnala come guest di questo host, scheda di rete su {port}.",
+ "topo.reason.repeater": "{via} ha riscritto l'indirizzo hardware di questo dispositivo, quindi è collegato a quel ripetitore e non all'access point segnalato dalla fonte. Impostalo a mano per cambiarlo.",
  "topo.reason.shared": "Condivide la porta {port} con {n, plural, one {# altro dispositivo} other {# altri dispositivi}}, forse tramite uno switch semplice.",
  "topo.rule": "Ordine di precedenza: voce manuale, hypervisor, controller dello switch, LLDP, tabella degli indirizzi dello switch.",
  "topo.source": "Sorgente",

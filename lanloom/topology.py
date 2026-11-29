@@ -26,7 +26,13 @@ After the winners are chosen:
   access point) the others are "behind" it; when the others carry hardware addresses of virtual network cards and
   exactly one does not, they are guests of that host (medium ``virtual``); a port with very many addresses and no
   infrastructure on it is a trunk and is not assigned from the forwarding database. Links reported by a hypervisor
-  are never refined: the hypervisor knows its guests.
+  are never refined: the hypervisor knows its guests;
+* a device whose hardware address a wireless repeater rewrote (locally administered, and the device's own group of
+  addresses - ``aliases`` / ``merged_into`` - holds a registered address with the same last three bytes) hangs on that
+  repeater: the repeater is the one infrastructure device whose address, with the locally administered bit set,
+  starts with the same three bytes (the source still reports the access point the repeater is attached to). When the
+  rewritten address belongs to a second entry of a device and the device itself has no link, the link moves to the
+  device. A manual entry and a hypervisor link are never moved; more than one candidate repeater changes nothing.
 
 Core module (stage 2, see docs/ARCHITECTURE-CORE.md): standard library only, no imports from this package, so a downstream
 application can vendor the file unchanged. Stable API = 1: resolve(), subtree(), norm_mac(), is_virtual_mac(), clean_port(),
@@ -64,6 +70,18 @@ def norm_mac(value) -> str:
 def is_virtual_mac(mac: str) -> bool:
     mac = norm_mac(mac)
     return bool(mac) and mac.startswith(VIRTUAL_PREFIXES)
+
+
+def _is_local_mac(mac: str) -> bool:
+    """Locally administered hardware address (bit 0x02 of the first byte), the kind a repeater hands out."""
+    mac = norm_mac(mac)
+    return bool(mac) and bool(int(mac[:2], 16) & 0x02)
+
+
+def _local_prefix(mac: str) -> str:
+    """First three bytes of an address with the locally administered bit set ('a8:11:22:..' -> 'aa:11:22')."""
+    mac = norm_mac(mac)
+    return "%02x%s" % (int(mac[:2], 16) | 0x02, mac[2:8]) if mac else ""
 
 
 def clean_port(value):
@@ -119,6 +137,25 @@ class _Index:
                 if n:
                     self.by_name.setdefault(n, d["id"])
         self.gateway = next((d["id"] for d in devices if d.get("is_gateway")), None)
+        # every hardware address of one physical device (optional fields: aliases on the main entry, merged_into on a
+        # second entry); without them a device only has its own address
+        self.primary = {}
+        own = {i: norm_mac(d.get("mac")) for i, d in self.devices.items()}
+        self.group = {i: {m} if m else set() for i, m in own.items()}
+        for i, d in self.devices.items():
+            for a in d.get("aliases") or []:
+                m = norm_mac(a.get("mac")) if isinstance(a, dict) else ""
+                if m:
+                    self.group[i].add(m)
+                if isinstance(a, dict) and a.get("id") in own and own[a["id"]]:
+                    self.group[i].add(own[a["id"]])
+        for i, d in self.devices.items():
+            p = (d.get("merged_into") or {}).get("id") if isinstance(d.get("merged_into"), dict) else None
+            if p in self.devices and p != i:
+                self.primary[i] = p
+                self.group[p] |= self.group[i]
+        for i, p in self.primary.items():
+            self.group[i] = self.group[p]
         self.nodes = {}        # virtual id -> node
         self.infra = {i for i, d in self.devices.items() if d.get("kind") in INFRA_KINDS}
 
@@ -326,7 +363,9 @@ def _orient(ix, edges, cands, t_now):
 
 # ---------------------------------------------------------------------------------------------- resolution
 def resolve(devices, manual=None, observations=None, now=None) -> dict:
-    """devices: inventory rows (id, ip, mac, kind, title, hostnames, is_gateway); manual: {child: {parent, port, medium, t}};
+    """devices: inventory rows (id, ip, mac, kind, title, hostnames, is_gateway; optional aliases [{id, mac}] and
+    merged_into {id}: the addresses of one physical device, used to recognise a repeater's rewrite; without them the
+    old behaviour stays); manual: {child: {parent, port, medium, t}};
     observations: {key: {"integ": id, "ev": topology event}}. Returns links, virtual nodes, children, trunks."""
     now = time.time() if now is None else now
     ix = _Index(devices)
@@ -389,6 +428,7 @@ def resolve(devices, manual=None, observations=None, now=None) -> dict:
                     c.band, c.ssid = c.band or o.band, c.ssid or o.ssid
 
     _refine_shared(ix, chosen, parent_of, trunks)
+    _behind_repeater(ix, chosen, parent_of, by_child)
     _default_radio(ix, chosen)
 
     links = {}
@@ -474,6 +514,71 @@ def _refine_shared(ix, chosen, parent_of, trunks):
             c = chosen[m]
             if not c.reason:
                 c.reason, c.vars = "topo.reason.shared", {"n": len(members) - 1, "port": port}
+
+
+def _rewritten(ix, child) -> str:
+    """The rewritten address of a device (locally administered, and its group holds a registered address with the
+    same last three bytes), else ''."""
+    mac = norm_mac((ix.devices.get(child) or {}).get("mac"))
+    if not mac or not _is_local_mac(mac) or is_virtual_mac(mac):
+        return ""
+    real = [m for m in ix.group.get(child, ()) if m != mac and m[9:] == mac[9:] and not _is_local_mac(m)]
+    return mac if real else ""
+
+
+def _behind_repeater(ix, chosen, parent_of, by_child):
+    """A device whose hardware address a wireless repeater rewrote hangs on that repeater. The source (a controller)
+    only sees the rewritten address and reports the access point the repeater is attached to. The repeater is learned
+    from its own address: the infrastructure device whose address, with the locally administered bit set, starts with
+    the three bytes the repeater put in front (that also covers a repeater whose own address is already locally
+    administered). The gateway and the reported parent are never the repeater; more than one candidate changes
+    nothing. A rewritten second entry passes its link on to its device when the device has no link of its own (the
+    real address never reaches the source). Manual entries and hypervisor links are never moved."""
+    owners = {}
+    for node in sorted(ix.infra):
+        if node == ix.gateway:
+            continue
+        own = norm_mac((ix.devices.get(node) or ix.nodes.get(node) or {}).get("mac"))
+        for m in (ix.group.get(node) or ({own} if own else set())):   # a repeater may answer with several addresses
+            prefix = _local_prefix(m)
+            if prefix:
+                owners.setdefault(prefix, set()).add(ix.primary.get(node, node))
+
+    def loops(child, parent):
+        node, guard = parent, 0
+        while node is not None and guard < 10000:
+            if node == child:
+                return True
+            node, guard = parent_of.get(node), guard + 1
+        return False
+
+    for child in sorted(chosen):
+        c = chosen.get(child)
+        if c is None or c.source in ("manual", "hypervisor"):
+            continue
+        mac = _rewritten(ix, child)
+        if not mac:
+            continue
+        head, c_id = ix.primary.get(child), child
+        if head and head not in chosen and head not in by_child and not loops(head, c.parent):
+            del chosen[child]                                    # the second entry is drawn as part of its device
+            parent_of.pop(child, None)
+            c.child, child = head, head
+            chosen[head], parent_of[head] = c, c.parent
+            by_child[head] = by_child.pop(c_id, [])
+        if not owners:
+            continue
+        group = ix.group.get(child, set())
+        cands = {n for n in owners.get(mac[:8], ()) if n not in (child, c.parent, ix.primary.get(child))
+                 and not (ix.group.get(n) or {norm_mac((ix.nodes.get(n) or {}).get("mac"))}) & group}
+        if len(cands) != 1:
+            continue
+        rid = cands.pop()
+        if loops(child, rid):
+            continue
+        c.parent, c.port, c.own_port, c.medium, c.band, c.ssid = rid, None, None, "radio", None, None
+        c.reason, c.vars = "topo.reason.repeater", {"via": rid}
+        parent_of[child] = rid
 
 
 def _default_radio(ix, chosen):

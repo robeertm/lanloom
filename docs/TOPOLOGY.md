@@ -78,6 +78,17 @@ A switch port often has more than one device behind it:
 - **Very many addresses and no switch among them** (12 or more, address table only): this is a trunk to somewhere else. Nothing is assigned from it.
 - Otherwise every device on the port is kept there, with a note that the port is shared.
 
+## Devices behind a wireless repeater
+
+Many wireless repeaters replace the first three bytes of each client's hardware address with a locally administered prefix of their own and keep the last three. A switch controller then only sees the rewritten address and reports the device as a direct wireless client of the access point the repeater is attached to.
+
+Lanloom puts such a device under the repeater on its own when both halves are known:
+
+- the device's card groups the rewritten address with its real, registered one (same last three bytes; see *One device, several interfaces* in [DISCOVERY.md](DISCOVERY.md#one-device-several-interfaces)), and
+- exactly one access point, switch or router in the network owns that prefix: one of its own addresses with the locally administered bit set starts with it (a repeater that answers with several private addresses of its own counts with all of them, once they are grouped).
+
+The link is then shown as **wireless** to the repeater, and the card says why. The access point the controller reports never counts as the repeater, the gateway neither; with two possible repeaters nothing changes. A manual entry always keeps priority. A repeater counts as infrastructure when its type is access point (set it on its card if the scan did not) or a manual entry points at it. When the rewritten address belongs to the second entry inside a grouped device and the device itself has no link, the link moves to the device.
+
 ## Live traffic along the cabling
 
 This host's measured traffic now also travels along the physical links in the Network view: traffic to the storage server, for example, runs up from this host to the switch and down to the storage server, and internet traffic runs up to the router. Where no cabling is known, the old direct traces stay. Where a switch controller reports the counters of its ports and exactly one device sits behind a port, the cable to that device is **measured exactly**: its dots follow the port counters (what the switch sent leaves towards the device) and this host's own flows are no longer added to that link.

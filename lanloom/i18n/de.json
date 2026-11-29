@@ -5569,6 +5569,7 @@
  "topo.reason.behind_ap": "Es teilt Port {port} mit {via}, einem Access Point, hängt deshalb hinter diesem Gerät und wird als Funk gezeigt. Von Hand lässt sich das ändern.",
  "topo.reason.guest": "Eine virtuelle Netzwerkkarte hinter Port {port}, demselben Port wie {via}: ein Gast auf diesem Host.",
  "topo.reason.hypervisor": "Der Hypervisor meldet es als Gast dieses Hosts, Netzwerkkarte an {port}.",
+ "topo.reason.repeater": "{via} hat die Hardware-Adresse dieses Geräts umgeschrieben, darum hängt es an diesem Repeater und nicht am Access Point, den die Quelle meldet. Von Hand setzen, um das zu ändern.",
  "topo.reason.shared": "Es teilt Port {port} mit {n, plural, one {# weiteren Gerät} other {# weiteren Geräten}}, vielleicht über einen einfachen Switch.",
  "topo.rule": "Reihenfolge: manuelle Angabe, Hypervisor, Switch-Controller, LLDP, Adresstabelle des Switches.",
  "topo.source": "Quelle",

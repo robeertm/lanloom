@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Network view: a device behind a wireless repeater that rewrites hardware addresses now hangs on that repeater on its own. Such a repeater puts a locally administered prefix of its own in front of the last three bytes of each client's address, so a switch controller only sees the rewritten address and lists the device as a direct wireless client of the access point. When the device's card already groups the rewritten address with its real one (same last three bytes) and exactly one known access point, switch or router owns that prefix (one of its own addresses, with the locally administered bit set, starts with it), the link goes to that repeater (wireless) and the card says why. The reported access point never counts as the repeater, two candidate repeaters change nothing, and a manual *Connected via* keeps priority. When the rewritten address belongs to the second entry inside a grouped device and the device itself has no link, the link now moves to the device, so it is no longer left without a line. A repeater counts once it is typed as an access point or a manual entry points at it.
+
 ## [1.68.0] – 2026-11-29
 
 ### Added

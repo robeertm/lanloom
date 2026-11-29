@@ -5569,6 +5569,7 @@
  "topo.reason.behind_ap": "Het deelt poort {port} met {via}, een accesspoint, dus het zit achter dat apparaat en wordt als draadloos getoond. Stel het handmatig in om dat te wijzigen.",
  "topo.reason.guest": "Een virtuele netwerkkaart achter poort {port}, dezelfde poort als {via}: een gast op die host.",
  "topo.reason.hypervisor": "De hypervisor meldt het als gast van deze host, netwerkkaart op {port}.",
+ "topo.reason.repeater": "{via} heeft het hardware-adres van dit apparaat herschreven, daarom hangt het aan die repeater en niet aan het access point dat de bron meldt. Stel het handmatig in om dat te veranderen.",
  "topo.reason.shared": "Het deelt poort {port} met {n, plural, one {# ander apparaat} other {# andere apparaten}}, misschien via een eenvoudige switch.",
  "topo.rule": "Volgorde van voorrang: handmatige invoer, hypervisor, switchcontroller, LLDP, adrestabel van de switch.",
  "topo.source": "Bron",

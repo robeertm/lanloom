@@ -5569,6 +5569,7 @@
  "topo.reason.behind_ap": "It shares port {port} with {via}, an access point, so it sits behind that device and is shown as wireless. Set it by hand to change that.",
  "topo.reason.guest": "A virtual network card behind port {port}, the same port as {via}: a guest on that host.",
  "topo.reason.hypervisor": "The hypervisor reports it as a guest of this host, network card on {port}.",
+ "topo.reason.repeater": "{via} rewrote the hardware address of this device, so it hangs on that repeater and not on the access point the source reports. Set it by hand to change that.",
  "topo.reason.shared": "It shares port {port} with {n, plural, one {# other device} other {# other devices}}, maybe through a simple switch.",
  "topo.rule": "Order of precedence: manual entry, hypervisor, switch controller, LLDP, switch address table.",
  "topo.source": "Source",
