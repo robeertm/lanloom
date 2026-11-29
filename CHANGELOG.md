@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- Settings › Connections, *Test*: the result line of a working connection no longer shows raw keys such as `integ.detail.site`, `integ.detail.ssids` or `integ.detail.ports`. Every figure an adapter reports (site, wireless networks, switch ports, port forwards, model, network devices, mesh, hosts, guests, bridges, storage pools, firewall rules, MQTT messages and retained topics, host mode and connections) now has a label in all six languages, yes/no figures read as words instead of `true`/`false`, and a figure of a newer adapter without a label of its own shows as plain words. A test reads the figures each adapter's connection test sends and asks for a label in every language.
 - Omada: an access point whose device row names no uplink is no longer drawn as an unmeasured line to the gateway. The switch port that reports the device behind it (the *downlink* of the port statistics) now gives the cable: the line goes to that switch and port. The device list still wins when it names an uplink, a device seen behind two ports (or behind the switch's own uplink port) is left alone, and the picture of the last full poll stands in for the light polls in between. No new request; the line stays dashed until the controller reports traffic for the port.
 
 ## [1.66.8] – 2026-11-29

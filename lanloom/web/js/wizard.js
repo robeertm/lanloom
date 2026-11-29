@@ -64,6 +64,13 @@
     LL.state = await api('/api/state');
     LL.go(on ? '#/map' : (LL.state.setup_done ? '#/map' : '#/setup'));
   };
+  // One figure of a connection test ("— site: Default, devices: 2"). A name without a text of its own (a newer adapter)
+  // shows as plain words instead of the raw key; yes/no and lists read as words, not as true/false or a,b.
+  function detailLabel(k) { const key = 'integ.detail.' + k, s = t(key); return s === key ? String(k).replace(/_/g, ' ') : s; }
+  function detailValue(v) {
+    if (v === true || v === false) return t(v ? 'integ.flag.yes' : 'integ.flag.no');
+    return Array.isArray(v) ? v.join(' / ') : v;
+  }
   function fmtDuration(sec) { sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
   LL.fmtSetupDuration = fmtDuration;
 
@@ -374,7 +381,7 @@
       try {
         const r = await api('/api/integrations/test', { method: 'POST', body: collect() });
         const det = r.details || {};
-        const extra = Object.keys(det).length ? ' — ' + Object.entries(det).filter(([, v]) => v != null && v !== '').map(([k, v]) => t('integ.detail.' + k) + ': ' + v).join(', ') : '';
+        const extra = Object.keys(det).length ? ' — ' + Object.entries(det).filter(([, v]) => v != null && v !== '').map(([k, v]) => detailLabel(k) + ': ' + detailValue(v)).join(', ') : '';
         const fix = !r.ok && r.category ? ' ' + t('setup.fix.' + r.category) : '';
         LL.msg(msg, (r.ok ? t('integ.test_ok') : t(r.key || 'integ.test_failed')) + (r.ok ? extra : fix), r.ok ? 'ok' : 'error');
       } catch (e) { LL.msg(msg, LL.errText(e), 'error'); }
