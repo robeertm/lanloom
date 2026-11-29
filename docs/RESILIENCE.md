@@ -26,7 +26,7 @@ Each axis gives a weakness from 0 (good) to 1, or *unknown*, with its reasons.
 
 | Axis | Weakness |
 |---|---|
-| Impact | weighted number of parts that fail with it (device, infrastructure, container, connection, hub device, automation 1; script 0.5; entity 0.05): `a = log(1 + n) / log(1 + 80)`, at most 1 |
+| Impact | weighted number of parts that fail with it (device, infrastructure, container, connection, hub device, automation 1; script 0.5; entity 0.05): `a = log(1 + n) / log(1 + 80)`, at most 1. A part's own entry in the hub (the hub device merged with it and that device's entities) is the part itself and does not count; what hangs on that entry from outside (an automation started by one of its entities, the devices behind a merged radio coordinator) does |
 | Spare | own field: second unit takes over 0, spare on the shelf 0.35, partly covered 0.5, none 1; nothing depends on it 0; the internet with a reserve line 0; not noted: unknown |
 | Backup | covering chain (the devices a chain names, or the host of an agent timer; directly or through its host): ok with a restore tried in the last 90 days 0, ok or running 0.25, late or unknown 0.5, failed 0.9; a part that keeps data (storage, server, hub, broker, container, Lanloom's host, a host with guests) without a chain 1; network gear without a chain: unknown; anything else does not count |
 | Power | UPS 0.1 (0.35 when the UPS asks for a new battery), own battery 0.15, mains only 1, unknown. PoE follows the switch it hangs on; guests, containers and connections follow their host; the device a UPS reports through is taken as on the UPS (derived, the card says so) |
@@ -45,7 +45,7 @@ or more), worded per case with an effort of small, medium or large.
 ## Score and grade
 
 The score rates the parts that matter: infrastructure (router, switch, access point, storage, server, hub, broker, Lanloom's
-host, topology nodes) and every part something depends on. `mix = 0.6 × impact-weighted mean of the risks + 0.4 × mean of the
+host, topology nodes) and every part something else depends on (its own hub device and entities do not make it one). `mix = 0.6 × impact-weighted mean of the risks + 0.4 × mean of the
 three highest`, `score = 100 − mix`. Grades: A from 85, B from 72, C from 60, D from 48, E from 36, below F. One value per day
 (the last of the day) is kept for 90 days (`resilience_history`).
 

@@ -70,6 +70,52 @@ def test_impact_leads_with_the_devices_and_lists_the_rest():
     assert all(r["key"] != "impact_sure" for r in big["why"] + small["why"])
 
 
+def _leaf_graph():
+    """A hub, a printer and a plug, each one component with its own hub device; an automation is started by the plug's switch."""
+    from lanloom import failure
+    g = failure.Graph()
+    g.node("int:1", kind="hub")
+    for dev, n in (("d-printer", 3), ("d-plug", 11)):
+        g.node(dev, kind="device", dev_kind="printer" if dev == "d-printer" else "plug")
+        twin = "hd:1:" + dev
+        g.node(twin, kind="hub_device")
+        g.edge(twin, "int:1", "hub", failure.SURE)
+        g.edge(twin, dev, "same", failure.SURE)
+        for i in range(n):
+            g.node("he:1:%s.e%d" % (dev, i), kind="entity")
+            g.edge("he:1:%s.e%d" % (dev, i), twin, "entity", failure.SURE)
+    g.node("he:1:automation.laundry", kind="automation")
+    g.edge("he:1:automation.laundry", "int:1", "auto_hub", failure.SURE)
+    g.edge("he:1:automation.laundry", "he:1:d-plug.e0", "trigger", failure.SURE)
+    g.node("hd:1:coordinator", kind="hub_device")             # a radio coordinator merged with the plug: its radio devices are others
+    g.edge("hd:1:coordinator", "d-plug", "same", failure.SURE)
+    g.node("hd:1:sensor", kind="hub_device")
+    g.edge("hd:1:sensor", "hd:1:coordinator", "via", failure.SURE)
+    g.index()
+    return g
+
+
+def test_a_leaf_device_is_not_counted_as_others_depending_on_it_by_its_own_hub_entry():
+    """lanloom#38: a printer (and a plug) came up as a part that matters with "Put it on the battery backup", because its own
+    hub device and entities counted as others that depend on it; the Why? panel said both "others depend on it" and "no other
+    device fails with it"."""
+    from lanloom import failure
+    g = _leaf_graph()
+    found = failure.Failure.search(g, ["d-printer"], "down")
+    assert rs.group_counts(g, found)["sure"] == {"hub_device": 1, "entity": 3}      # the failure chain still shows them
+    own = rs.own_hub_side(g, "d-printer")
+    assert own == {"hd:1:d-printer"} | {"he:1:d-printer.e%d" % i for i in range(3)}
+    z = rs.group_counts(g, found, own)
+    assert z == {"sure": {}, "likely": 0}
+    assert rs.axis_impact(z)["value"] == "none" and rs.axis_impact(z)["weak"] == 0
+    assert rs.axis_spare(None, bool(z["sure"]))["value"] == "not_needed"
+    # the plug: the automation its switch starts and the radio devices behind the merged coordinator really depend on it
+    plug = rs.group_counts(g, failure.Failure.search(g, ["d-plug"], "down"), rs.own_hub_side(g, "d-plug"))
+    assert plug["sure"] == {"automation": 1, "hub_device": 1}
+    assert rs.axis_impact(plug)["value"] == "parts"
+    assert rs.own_hub_side(g, "hd:1:d-plug") == set() and rs.own_hub_side(g, "int:1") == set()
+
+
 def test_risk_counts_unknown_as_half_and_skips_what_does_not_count():
     axes = {k: {"weak": 0.0} for k in rs.WEIGHT}
     assert rs.risk_of(axes, 1.0)[0] == 0
@@ -241,6 +287,23 @@ def test_demo_has_a_score_weak_spots_and_reasons(demo):
     # the virtualization host is on the mains and carries the hub: it is a top weak spot with a reason
     top = {w["id"] for w in d["weak_spots"][:4]}
     assert ip(app, 15) in top
+
+
+def test_a_merged_leaf_device_of_the_demo_is_no_part_that_matters(demo):
+    """lanloom#38 on the whole computation: the washer plug of the demo is one component with its hub device (two entities),
+    nothing else hangs on it - it stays out of the weak spots and its card says nothing hangs on it, spare not needed."""
+    app, as_ = demo
+    c = as_("viewer")
+    washer = "d-024c4c00003c"
+    g = app.state.ll.core.failure.graph()
+    assert any(e[2] == "same" and e[1] == washer for e in g.edges)        # the precondition: it is merged with its hub device
+    d = c.get("/api/resilience").json()
+    assert washer not in {w["id"] for w in d["weak_spots"]}
+    part = c.get("/api/resilience/part/" + washer).json()
+    axes = {a["axis"]: a for a in part["axes"]}
+    assert axes["impact"]["value"] == "none" and axes["impact"]["weak"] == 0
+    assert axes["spare"]["value"] == "not_needed"
+    assert not part.get("rec") or part["rec"]["key"] != "power"
 
 
 def test_power_follows_poe_and_guests(demo):

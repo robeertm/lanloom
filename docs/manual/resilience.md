@@ -74,7 +74,8 @@ internet going down*; on a device hit the action *Risk and resilience*. An incid
 - Which local services need the internet cannot be seen from outside; it is what you note by hand.
 - The UPS runtime is the UPS's own estimate at today's load; a battery that aged since its last test may hold less.
 - The score rates the parts that matter (infrastructure and everything others depend on); a phone that nobody depends on
-  is not part of it.
+  is not part of it. Neither is a printer or a smart plug whose only "dependants" are its own device and entities in the
+  hub: they go offline with it (the failure chain shows that), but they are the device itself.
 
 ## Privacy
 

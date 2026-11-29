@@ -257,6 +257,38 @@ def axis_spare(field: Optional[str], has_dependants: bool, reserve_line: Optiona
     return {"axis": "spare", "weak": None, "value": "unknown", "why": [R("spare_unknown")]}
 
 
+def own_hub_side(g, nid: str) -> set:
+    """The part's own entry in the hub: the hub devices that are one component with it (edge ``same``, lanloom/hubmerge.py) and
+    their entities. They go unavailable with it - the failure chain shows that - but they are the part itself, nothing that
+    depends on it from outside (lanloom#38: a printer counted as a part that matters because the hub reads its own entities).
+    What hangs on them from outside (an automation started by one of the entities, the hub devices reached through a merged
+    radio coordinator, a manual entry) is not part of it and still counts."""
+    own = set()
+    for i in g.down.get(nid, ()):
+        if g.edges[i][2] != "same":
+            continue
+        twin = g.edges[i][0]
+        own.add(twin)
+        for j in g.down.get(twin, ()):
+            if g.edges[j][2] == "entity":
+                own.add(g.edges[j][0])
+    return own
+
+
+def group_counts(g, found: dict, skip=()) -> dict:
+    """A failure search result -> {"sure": {kind: n}, "likely": n}, leaving out the nodes in ``skip``."""
+    sure, likely = {}, 0
+    for n, rec in found.items():
+        if n in skip:
+            continue
+        if rec[1] == "sure":
+            k = g.nodes[n]["kind"]
+            sure[k] = sure.get(k, 0) + 1
+        else:
+            likely += 1
+    return {"sure": sure, "likely": likely}
+
+
 def cover_by_device(chains: list) -> dict:
     """Backup chain rows by the devices they cover: a chain may name several (``devices``), the older single ``device`` still counts.
     A chain that names none does not appear; the order of the chains is kept."""
@@ -578,14 +610,7 @@ class Resilience:
         c = memo.get(nid)
         if c is None:
             found = self.core.failure.search(g, [nid], "down", DEPTH)
-            sure, likely = {}, 0
-            for n, rec in found.items():
-                if rec[1] == "sure":
-                    k = g.nodes[n]["kind"]
-                    sure[k] = sure.get(k, 0) + 1
-                else:
-                    likely += 1
-            c = memo[nid] = {"sure": sure, "likely": likely}
+            c = memo[nid] = group_counts(g, found, own_hub_side(g, nid))
         return c
 
     # ----------------------------------------------------------------- the whole computation
