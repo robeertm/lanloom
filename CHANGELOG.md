@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Network board, bus layout: a switch or access point stays in **Switches and access points**, whatever it hangs on. Before, a device with a known parent (for example an access point set with *Connected via*) moved into *LAN on …* between the wired clients, while a switch without a known parent stayed on the bank. The boxes of what hangs on them still lie in the rows below, with one line each.
+
 ## [1.66.7] – 2026-11-28
 
 1.66.5 and 1.66.6 below were not released on their own; they are part of this release.

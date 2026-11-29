@@ -17,10 +17,11 @@ def _out():
 def test_children_of_one_parent_share_one_box_per_medium():
     out = _out()
     zone_of = out["zone_of"]
-    assert {zone_of[i] for i in ("sw2", "ap", "nas", "vh", "pc1", "pc2", "tv")} == {"bus:sw1:cable"}
+    assert {zone_of[i] for i in ("nas", "vh", "pc1", "pc2", "tv")} == {"bus:sw1:cable"}
+    # switches and access points stay on their bank, whatever they hang on (lanloom#33)
+    assert {zone_of[i] for i in ("sw1", "sw2", "ap")} == {"cabling"}
     assert {zone_of[i] for i in ("pc3", "pc4", "cam1")} == {"bus:sw2:cable"}
     assert {zone_of[i] for i in ("ph1", "ph2", "tab", "iot1", "iot2", "iot3")} == {"bus:ap:radio"}
-    assert zone_of["sw1"] == "bus:gw:cable"
     # a device without a known parent stays in its network box; nothing is guessed
     assert zone_of["lone"] == "net:192.168.50.0/24"
     # guests and containers keep their boxes
@@ -33,12 +34,13 @@ def test_boxes_are_named_by_parent_and_medium_and_sorted_by_depth():
     assert zones["bus:ap:radio"]["title_key"] == "zone.bus_wireless" and zones["bus:ap:radio"]["host"] == "Access point"
     assert zones["edge"]["span"] == "full" and zones["edge"]["order"] == 0
     ids = [z["id"] for z in _out()["zones"]]
-    assert ids[:3] == ["edge", "bus:gw:cable", "bus:sw1:cable"]
+    assert ids[:3] == ["edge", "cabling", "bus:sw1:cable"]
     assert ids.index("bus:sw2:cable") < ids.index("bus:ap:radio") < ids.index("guests:vh") < ids.index("net:192.168.50.0/24")
     assert ids[-1] == "net:192.168.50.0/24"
     # the order inside a box is the order of the server (switch port first); devices with children of their own go to the end,
     # so they stand in the last row with nothing below them
-    assert zones["bus:sw1:cable"]["items"] == ["pc1", "pc2", "tv", "sw2", "ap", "nas", "vh"]
+    assert zones["bus:sw1:cable"]["items"] == ["pc1", "pc2", "tv", "nas", "vh"]
+    assert zones["cabling"]["items"] == ["sw1", "sw2", "ap"] and zones["cabling"]["span"] == "full"
 
 
 def test_regroup_is_pure_and_dissolves_the_quiet_fold_only():
@@ -61,10 +63,10 @@ def test_children_of_a_switch_hang_on_one_bus_line():
     out = _out()
     bus = out["bus"]
     assert bus["issues"] == [], bus
-    assert bus["on_bus"] == bus["kids"] == 7
+    assert bus["on_bus"] == bus["kids"] == 5   # the switch and the access point below it stay on their bank
     assert bus["ways"] == 1                # one way out of the switch for all its children
-    assert bus["rows"] == 2 and bus["members"] == [7]
-    assert bus["guests"] == 2 and bus["untouched"] and bus["others"] == 2
+    assert bus["rows"] == 1 and bus["members"] == [5]
+    assert bus["guests"] == 2 and bus["untouched"] and bus["others"] == 5
     assert bus["phone"] is True            # phones keep their rails
     # without the bus line the router alone brings fewer children onto a trunk
     assert out["trunk_bus"]["on"] >= out["trunk_plain"]["on"]

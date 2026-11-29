@@ -9,8 +9,10 @@
 
    regroup(view, opts) → new view
      opts = { name(component) → text for the box title (default: title, subtitle or id) }
-     - a child whose box is a network ("net:*") or the cabling bank moves into "bus:<parent>:cable" or "bus:<parent>:radio"
+     - a child whose box is a network ("net:*") moves into "bus:<parent>:cable" or "bus:<parent>:radio"
        (title_key zone.bus_lan / zone.bus_wireless, vars.host); virtual links keep their "guests:<host>" box
+     - switches and access points stay on the cabling bank ("Switches and access points"), whatever they hang on, so they are
+       found in the same place with and without the layout; the boxes of what hangs on them lie in the rows below
      - guests, containers and the radio networks of a hub keep their boxes, sorted behind their host's depth
      - a device without a known parent stays in its network box; those boxes come last (nothing is guessed)
      - the "+N quiet devices" fold belongs to the network boxes, so it is dissolved: every device is shown
@@ -27,7 +29,9 @@
   const REST = 1000;                 // network boxes of devices without a known parent come last
   const RADIO_NETS = 900;            // radio networks of a hub (keep their own order among themselves)
 
-  const movable = zone => zone === 'cabling' || String(zone || '').startsWith('net:');
+  // a switch or access point stays on the cabling bank ("Switches and access points") whatever it hangs on: only the devices of
+  // the network boxes move under their parent
+  const movable = zone => String(zone || '').startsWith('net:');
   const defaultName = c => String((c && (c.title || c.subtitle || c.id)) || '');
 
   function regroup(view, opts) {
@@ -91,7 +95,7 @@
       const nz = Object.assign({}, z);
       const o = Number.isFinite(+z.order) ? +z.order : i;
       if (zid === 'edge') { nz.order = 0; nz.tier = 0; }
-      else if (zid === 'cabling') { nz.order = 0.05; nz.tier = 0.5; }      // switches without a known parent stay on their bank
+      else if (zid === 'cabling') { nz.order = 0.05; nz.tier = 0.5; }      // the bank of switches and access points, right under the gateway
       else if (zid.startsWith('guests:')) { const d = depthOf(hostZone('guests:', zid)); nz.order = 10 * d + 0.6; nz.tier = d + 1; nz.parent = hostZone('guests:', zid); }
       else if (zid.startsWith('containers:')) { const d = depthOf(hostZone('containers:', zid)); nz.order = 10 * d + 0.65; nz.tier = d + 1; nz.parent = hostZone('containers:', zid); }
       else if (zid.startsWith('radio:') || zid.startsWith('radios:')) { nz.order = RADIO_NETS + o; nz.tier = RADIO_NETS; }

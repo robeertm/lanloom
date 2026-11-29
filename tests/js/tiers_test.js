@@ -107,7 +107,9 @@ out.trunk_bus = bundledAt(r, 'sw1');
   const shaped = T.busRoutes(bundled, ly, r);
   const issues = [];
   if (JSON.stringify(bundled) !== frozen) issues.push('input changed');
-  const kids = r.traces.filter(t => t.a === 'sw1' && t.kind === 'cable').map(t => t.id);
+  // the switch and the access point below switch A stay on the cabling bank (no bus box), so only the others hang on its line
+  const zoneOfId = id => (r.components.find(x => x.id === id) || {}).zone;
+  const kids = r.traces.filter(t => t.a === 'sw1' && t.kind === 'cable' && zoneOfId(t.b) === 'bus:sw1:cable').map(t => t.id);
   const mine = shaped.filter(x => kids.includes(x.id));
   // one way out of the parent: all children start with the same stretch, down to the bus line of the box
   const box = ly.zones.find(z => z.id === 'bus:sw1:cable');
