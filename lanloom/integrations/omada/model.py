@@ -185,6 +185,34 @@ def _mark_management(networks: list, infra_ips: list) -> None:
 
 
 # ---------------------------------------------------------------------------- equipment and ports
+HINT_MAX_S = 1800.0        # how long a full poll's switch-port picture may stand in for the light polls (``topology.STALE_S``)
+
+
+def port_uplinks(raw) -> dict:
+    """{device mac: {"mac": switch mac, "port": "4"}} from the switch statistics: the device a switch reports behind one of
+    its ports (``downlink``). Fallback for devices whose own list row names no uplink (access points often do not).
+    A device seen behind two ports, behind the port that is its switch's own uplink, or that is that switch's uplink
+    is left out: the picture of a cable must not be a guess."""
+    devs = {norm_mac(d["mac"]) for d in _first_by_mac(items(raw, "devices"))}
+    seen, out = {}, {}
+    for mac, st in sorted(_mac_map(raw, "switch_stat").items()):
+        if mac not in devs:
+            continue
+        up = _d(st.get("uplink"))
+        for p in st.get("ports") or []:
+            if not isinstance(p, dict):
+                continue
+            idx = num(p.get("port"))
+            child = norm_mac(_d(p.get("downlink")).get("mac"))
+            if idx is None or not child or child == mac or child not in devs:
+                continue
+            seen[child] = seen.get(child, 0) + 1
+            if idx == num(up.get("port")) or child == norm_mac(up.get("mac")):
+                seen[child] += 1                       # counts as ambiguous
+            out[child] = {"mac": mac, "port": str(idx)}
+    return {c: u for c, u in out.items() if seen[c] == 1}
+
+
 def _equipment(raw) -> tuple:
     """(equipment, mac -> equipment id)."""
     devs = _first_by_mac(items(raw, "devices"))
@@ -197,11 +225,14 @@ def _equipment(raw) -> tuple:
                 per_parent[m] = per_parent.get(m, 0) + 1
                 break
     out = []
+    behind = port_uplinks(raw)
     for d in devs:
         mac = norm_mac(d["mac"])
         umac = norm_mac(d.get("uplinkDeviceMac"))
         status = num(d.get("status"))
         port = text(d.get("uplinkDevicePort"), 32)
+        if not (umac and umac in by_mac) and mac in behind:        # the list row names no uplink: the switch port behind it does
+            umac, port = behind[mac]["mac"], behind[mac]["port"]
         out.append({"id": by_mac[mac], "name": text(d.get("name")) or text(d.get("modelName")) or text(d.get("model")) or "?",
                     "kind": KINDS.get(str(d.get("type") or "").lower(), "other"),
                     "model": text(d.get("modelName") or d.get("model"), 32), "firmware": text(d.get("firmwareVersion"), 32),
@@ -409,19 +440,25 @@ def to_neutral(raw: dict) -> dict:
     return state
 
 
-def topology_event(raw: dict, t: float) -> dict:
+def topology_event(raw: dict, t: float, hints: dict = None) -> dict:
     """The topology observation for the core: same shape as the generic controller source (so the resolver ranks
     it as ``controller`` and merges it with manual links, LLDP and address tables)."""
     raw = raw if isinstance(raw, dict) else {}
     devs = _first_by_mac(items(raw, "devices"))
     known = {norm_mac(d["mac"]) for d in devs}
+    behind = port_uplinks(raw) if "switch_stat" in raw else (hints if isinstance(hints, dict) else {})
     devices = []
     for d in devs:
+        mac = norm_mac(d["mac"])
         umac = norm_mac(d.get("uplinkDeviceMac"))
         port = text(d.get("uplinkDevicePort"), 32)
-        devices.append({"mac": norm_mac(d["mac"]), "ip": _ip(d.get("ip")), "name": name_str(d.get("name")),
+        uplink = {"mac": umac, "port": port, "own_port": None, "medium": None} if umac and umac in known else None
+        fb = behind.get(mac)
+        if uplink is None and isinstance(fb, dict) and fb.get("mac") in known and fb.get("mac") != mac:
+            uplink = {"mac": fb["mac"], "port": text(fb.get("port"), 32), "own_port": None, "medium": "wired"}
+        devices.append({"mac": mac, "ip": _ip(d.get("ip")), "name": name_str(d.get("name")),
                         "role": KINDS.get(str(d.get("type") or "").lower(), "other"), "model": name_str(d.get("modelName"), d.get("model")),
-                        "uplink": {"mac": umac, "port": port, "own_port": None, "medium": None} if umac and umac in known else None})
+                        "uplink": uplink})
     clients = []
     for c in items(raw, "clients"):
         mac = norm_mac(c.get("mac"))

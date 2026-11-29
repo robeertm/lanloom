@@ -151,6 +151,24 @@ def test_poll_returns_topology_and_config_and_a_light_poll_only_topology(ctl):
     assert [p for p in paths(ctl) if not p.startswith(("/api/", "/openapi/"))] == ["devices?page=1&pageSize=100", "clients?page=1&pageSize=100"]
 
 
+def test_an_access_point_without_a_listed_uplink_keeps_its_cable_over_the_light_polls(ctl):
+    for d in ctl.data["devices"]:
+        if d["mac"] == fx.HALL:
+            d["uplinkDeviceMac"] = ""
+    r = reader(ctl)
+
+    def hall(events):
+        return next(d for d in events[0]["devices"] if d["name"] == "Hall AP")["uplink"]
+
+    want = {"mac": "02:00:5e:20:00:02", "port": "3", "own_port": None, "medium": "wired"}
+    assert hall(asyncio.run(r.poll(light=False))) == want
+    ctl.requests.clear()
+    assert hall(asyncio.run(r.poll(light=True))) == want                      # no switch statistics asked, the last picture stands
+    assert [p for p in paths(ctl) if not p.startswith(("/api/", "/openapi/"))] == ["devices?page=1&pageSize=100", "clients?page=1&pageSize=100"]
+    r._behind = (r._behind[0] - read.model.HINT_MAX_S - 1, r._behind[1])      # too old
+    assert hall(asyncio.run(r.poll(light=True))) is None
+
+
 def test_offline_switches_are_not_asked_for_their_ports(ctl):
     reader(ctl).collect()
     asked = paths(ctl)

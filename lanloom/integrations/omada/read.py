@@ -138,6 +138,7 @@ class OmadaReader:
         self.interval = max(5.0, float(interval))
         self.full_interval = max(self.interval, float(full_interval))
         self._info = None
+        self._behind = (0.0, {})            # (monotonic time, port_uplinks) of the last full poll
         self._info_ok = False
         self._caps = capabilities.validate(CAPABILITIES, self.family)
         self.last_areas = ()
@@ -396,7 +397,12 @@ class OmadaReader:
 
     async def poll(self, light: bool = False) -> list:
         raw = await asyncio.to_thread(self.collect, light)
-        events = [model.topology_event(raw, now())]
+        if light:
+            when, behind = self._behind
+            events = [model.topology_event(raw, now(), behind if time.monotonic() - when <= model.HINT_MAX_S else None)]
+        else:
+            self._behind = (time.monotonic(), model.port_uplinks(raw))
+            events = [model.topology_event(raw, now())]
         if not light:
             events.append(self.config_event(raw))
         return events

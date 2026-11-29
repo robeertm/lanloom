@@ -4,7 +4,7 @@ Lanloom reads an Omada controller (a software controller or a hardware controlle
 
 What you get:
 
-- **Devices of the site:** gateway, switches and access points with model, firmware, address, state (connected, waiting to be adopted, offline), uplink and how many clients each carries. They feed the network view (who hangs on which device and port) and the inventory.
+- **Devices of the site:** gateway, switches and access points with model, firmware, address, state (connected, waiting to be adopted, offline), uplink and how many clients each carries. They feed the network view (who hangs on which device and port) and the inventory. When the controller's device list names no uplink for a device (access points often come without one), the uplink is taken from the switch port that reports the device behind it; the device list always wins when it names one, and a device seen behind two ports is left alone.
 - **Clients:** wired clients with the switch (or gateway) and port, wireless clients with the access point, wireless network and band; fixed addresses become fixed-address entries; blocked and guest clients are marked.
 - **Switch ports:** link, speed, power over Ethernet, the port profile and its native network, the device behind the port, and which port is the uplink - for the front panels of the switch cards. Switches that are offline are not asked.
 - **Networks:** LAN networks and VLANs with address range, VLAN ID and whether the controller serves DHCP.

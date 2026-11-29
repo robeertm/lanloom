@@ -188,10 +188,64 @@ def test_topology_event_has_the_controller_shape():
 def test_topology_skips_clients_without_a_parent_and_unknown_uplinks():
     raw = raw_of()
     raw["clients"].append({"mac": "3C-00-5E-30-00-99", "name": "Orphan", "ip": "192.168.10.99", "wireless": True})
-    raw["devices"][3]["uplinkDeviceMac"] = "02-00-5E-99-99-99"                 # an uplink the site does not list
+    raw["devices"][2]["uplinkDeviceMac"] = "02-00-5E-99-99-99"                 # an uplink the site does not list (Desk switch)
     ev = model.topology_event(raw, 1.0)
     assert all(c["name"] != "Orphan" for c in ev["clients"])
-    assert next(d for d in ev["devices"] if d["name"] == "Hall AP")["uplink"] is None
+    assert next(d for d in ev["devices"] if d["name"] == "Desk switch")["uplink"] is None       # no port behind it either
+
+
+def hall_up(ev):
+    return next(d for d in ev["devices"] if d["name"] == "Hall AP")["uplink"]
+
+
+def test_an_access_point_without_a_listed_uplink_takes_the_switch_port_behind_it():
+    raw = raw_of()
+    raw["devices"][3]["uplinkDeviceMac"] = ""                                  # the list row names no uplink
+    ev = model.topology_event(raw, 1.0)
+    assert hall_up(ev) == {"mac": "02:00:5e:20:00:02", "port": "3", "own_port": None, "medium": "wired"}
+    st = model.to_neutral(raw)
+    neutral.validate(st)
+    up = next(e for e in st["equipment"] if e["name"] == "Hall AP")["uplink"]
+    assert up["device"] == next(e for e in st["equipment"] if e["name"] == "Core switch")["id"] and up["port"] == 3
+    raw["devices"][3]["uplinkDeviceMac"] = "02-00-5E-99-99-99"                 # an unknown uplink MAC counts as none
+    assert hall_up(model.topology_event(raw, 1.0))["port"] == "3"
+
+
+def test_the_device_list_wins_over_the_switch_port():
+    raw = raw_of()
+    raw["devices"][3]["uplinkDeviceMac"], raw["devices"][3]["uplinkDevicePort"] = fx.GW, "7"
+    assert hall_up(model.topology_event(raw, 1.0)) == {"mac": "02:00:5e:20:00:01", "port": "7", "own_port": None, "medium": None}
+
+
+def test_no_downlink_on_a_port_leaves_the_uplink_empty():
+    raw = raw_of()
+    raw["devices"][3]["uplinkDeviceMac"] = ""
+    for p in raw["switch_stat"][fx.CORE]["ports"]:
+        p.pop("downlink", None)
+    assert hall_up(model.topology_event(raw, 1.0)) is None
+    assert model.port_uplinks(raw) == {}
+
+
+def test_a_device_behind_two_ports_or_the_uplink_port_is_not_guessed():
+    raw = raw_of()
+    ports = raw["switch_stat"][fx.CORE]["ports"]
+    ports[3]["downlink"] = dict(ports[2]["downlink"])                          # the same AP behind port 4 as well
+    assert model.port_uplinks(raw) == {}
+    ports[3].pop("downlink")
+    assert list(model.port_uplinks(raw)) == ["02:00:5e:20:00:04"]
+    ports[2].pop("downlink")
+    ports[4]["downlink"] = {"mac": fx.HALL}                                    # port 5 is the switch's own uplink port
+    assert model.port_uplinks(raw) == {}
+
+
+def test_hints_from_a_full_poll_stand_in_for_a_light_poll_without_switch_statistics():
+    raw = raw_of()
+    raw["devices"][3]["uplinkDeviceMac"] = ""
+    hints = model.port_uplinks(raw)
+    light = {k: v for k, v in raw.items() if k not in ("switch_stat", "switch_info")}
+    assert hall_up(model.topology_event(light, 1.0)) is None
+    assert hall_up(model.topology_event(light, 1.0, hints)) == hall_up(model.topology_event(raw, 1.0))
+    assert hall_up(model.topology_event(light, 1.0, {"zz": 1, fx.HALL.lower().replace("-", ":"): "x"})) is None
 
 
 def test_signal_of_wireless_clients_comes_from_the_client_list_in_whole_dbm():
