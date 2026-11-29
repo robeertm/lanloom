@@ -184,7 +184,7 @@ def dev(i, mac=None, scan=1, first=1000.0, **data):
 
 def test_same_udn_merges_and_primary_is_the_richer_device():
     a = dev("d-a", "02:00:00:00:00:01", ssdp=[{"udn": "u-1"}], ports=[{"port": 22}, {"port": 445}])
-    b = dev("d-b", "02:00:00:00:00:99", ssdp=[{"udn": "u-1"}])
+    b = dev("d-b", "02:00:00:00:01:99", ssdp=[{"udn": "u-1"}])
     g = identity.groups([a, b])
     assert g["members"] == {"d-b": {"primary": "d-a", "confidence": 0.9, "reasons": ["same_udn"], "manual": False}}
     assert g["aliases"] == {"d-a": ["d-b"]}
@@ -192,12 +192,12 @@ def test_same_udn_merges_and_primary_is_the_richer_device():
 
 def test_name_evidence_needs_both_devices_current():
     a = dev("d-a", "02:00:00:00:00:01", hostnames=["nas.local"], scan=5)
-    b = dev("d-b", "02:00:00:00:00:02", hostnames=["nas.local"], scan=4)       # an older record: replaced device
+    b = dev("d-b", "02:00:00:00:01:02", hostnames=["nas.local"], scan=4)       # an older record: replaced device
     assert identity.groups([a, b])["members"] == {}
     b["last_scan"] = 5
     assert [m["reasons"] for m in identity.groups([a, b])["members"].values()] == [["same_mdns"]]
     c = dev("d-c", "02:00:00:00:00:03", hostnames=["device.local"], scan=5)
-    d = dev("d-d", "02:00:00:00:00:04", hostnames=["device.local"], scan=5)
+    d = dev("d-d", "02:00:00:00:01:04", hostnames=["device.local"], scan=5)
     assert identity.groups([c, d])["members"] == {}                              # generic names never merge
 
 
@@ -210,7 +210,7 @@ def test_neighbouring_addresses_are_a_suggestion_and_with_port_a_merge():
     g = identity.groups([a, b])
     assert set(g["members"]["d-a" if "d-a" in g["members"] else "d-b"]["reasons"]) >= {"adjacent_mac", "same_port"}
     far = dev("d-c", "4c:4c:00:00:00:20")
-    rnd1, rnd2 = dev("d-r1", "02:4c:00:00:00:01"), dev("d-r2", "02:4c:00:00:00:02")
+    rnd1, rnd2 = dev("d-r1", "02:4c:00:00:00:01"), dev("d-r2", "02:4c:00:00:00:02", ip="192.168.1.99")   # no shared fact
     assert identity.groups([a, far])["suggestions"] == [] and identity.groups([rnd1, rnd2])["suggestions"] == []
 
 
@@ -363,3 +363,60 @@ def test_smart_plug_announcement_makes_a_smart_home_device():
             "mdns": [{"type": "_shelly._tcp", "name": "plug-aabbccddeeff", "txt": {}}]}
     v = classify.classify(host)
     assert v["kind"] == "iot" and "mdns:_shelly._tcp" in v["reasons"]
+
+
+# ---------------------------------------------------------------------- own addresses of a repeater (lanloom#35)
+def test_family_is_two_private_addresses_with_the_same_first_five_bytes():
+    assert identity.family("02:aa:bb:cc:dd:01", "02:aa:bb:cc:dd:02") is True
+    assert identity.family("02:aa:bb:cc:dd:01", "02:aa:bb:cc:dd:01") is False      # the same address
+    assert identity.family("02:aa:bb:cc:dd:01", "02:aa:bb:cc:ee:01") is False      # another fifth byte
+    assert identity.family("4c:4c:00:cc:dd:01", "4c:4c:00:cc:dd:02") is False      # registered addresses: adjacent rule
+    assert identity.family("02:aa:bb:cc:dd:01", "") is False and identity.family(None, None) is False
+    assert not (identity.family("02:aa:bb:cc:dd:ee", "4c:4c:00:cc:dd:ee") and identity.translated("02:aa:bb:cc:dd:ee", "4c:4c:00:cc:dd:ee"))
+
+
+def test_repeater_siblings_with_ip_and_host_name_are_one_device():
+    a = dev("d-a", "02:aa:bb:cc:dd:01", scan=1, ip="192.168.1.30", hostnames=["repeater.lan"])
+    b = dev("d-b", "02:aa:bb:cc:dd:02", scan=7, ip="192.168.1.30", hostnames=["Repeater.lan."])   # never in one scan
+    g = identity.groups([a, b])
+    assert g["suggestions"] == []
+    assert [m["reasons"] for m in g["members"].values()] == [["sibling_mac", "same_ip", "same_hostname"]]
+    assert list(g["members"].values())[0]["confidence"] >= identity.SURE
+
+
+def test_repeater_siblings_with_one_fact_are_a_suggestion():
+    a = dev("d-a", "02:aa:bb:cc:dd:01", scan=1, ip="192.168.1.30")
+    b = dev("d-b", "02:aa:bb:cc:dd:02", scan=7, ip="192.168.1.30")
+    only_ip = identity.groups([a, b])
+    assert only_ip["members"] == {} and [s["reasons"] for s in only_ip["suggestions"]] == [["sibling_mac", "same_ip"]]
+    assert identity.PROBABLE <= only_ip["suggestions"][0]["confidence"] < identity.SURE
+    a2 = dict(a, data=dict(a["data"], hostnames=["repeater.lan"]))
+    b2 = dict(b, ip="", data=dict(b["data"], hostnames=["repeater.lan"]))      # an entry that gave its address up
+    only_name = identity.groups([a2, b2])
+    assert only_name["members"] == {} and [s["reasons"] for s in only_name["suggestions"]] == [["sibling_mac", "same_hostname"]]
+    assert identity.PROBABLE <= only_name["suggestions"][0]["confidence"] < identity.SURE
+
+
+def test_repeater_siblings_need_a_fact_the_same_prefix_and_no_split():
+    a = dev("d-a", "02:aa:bb:cc:dd:01", ip="192.168.1.30", hostnames=["repeater.lan"])
+    nothing = dev("d-b", "02:aa:bb:cc:dd:02", ip="192.168.1.31")
+    assert identity.groups([a, nothing])["suggestions"] == []
+    other_prefix = dev("d-b", "02:aa:bb:cc:ee:02", ip="192.168.1.30", hostnames=["repeater.lan"])
+    assert identity.groups([a, other_prefix]) == {"members": {}, "aliases": {}, "suggestions": []}
+    generic = dev("d-b", "02:aa:bb:cc:dd:02", ip="192.168.1.31", hostnames=["localhost"])
+    assert identity.groups([dict(a, data=dict(a["data"], hostnames=["localhost"])), generic])["suggestions"] == []
+    sure = dev("d-b", "02:aa:bb:cc:dd:02", ip="192.168.1.30", hostnames=["repeater.lan"])
+    assert identity.groups([a, sure], splits=[["d-a", "d-b"]]) == {"members": {}, "aliases": {}, "suggestions": []}
+
+
+def test_the_visible_named_sibling_stays_the_primary():
+    a = dev("d-a", "02:aa:bb:cc:dd:01", scan=1, first=500.0, ip="192.168.1.30", hostnames=["repeater.lan"])
+    b = dev("d-b", "02:aa:bb:cc:dd:02", scan=7, first=100.0, ip="192.168.1.30", hostnames=["repeater.lan"])
+    b["hidden"] = 1                                    # the older entry the user hid as a duplicate
+    assert identity.groups([a, b])["aliases"] == {"d-a": ["d-b"]}
+
+
+def test_a_pair_already_one_device_for_a_stronger_reason_keeps_its_reasons():
+    a = dev("d-a", "02:aa:bb:cc:dd:01", ip="192.168.1.30", hostnames=["nas.lan"], ssdp=[{"udn": "u-9"}])
+    b = dev("d-b", "02:aa:bb:cc:dd:02", ip="192.168.1.30", hostnames=["nas.lan"], ssdp=[{"udn": "u-9"}])
+    assert [m["reasons"] for m in identity.groups([a, b])["members"].values()] == [["same_udn"]]

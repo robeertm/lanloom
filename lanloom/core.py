@@ -93,9 +93,10 @@ def address_taken_over(dev_mac, neigh_mac) -> bool:
     """True when a different hardware address stands behind a device's IP address: the address belongs to another
     device now (lanloom#31: a replaced access point, a phone with a new private address), so an answer from it is no
     sign of life for this device. An unknown address on either side never counts as a takeover, and an address a
-    wireless repeater rewrote (same last three bytes) is still the same device (see identity.translated)."""
+    wireless repeater rewrote (same last three bytes) is still the same device (see identity.translated), and so are the
+    own private addresses of a repeater that differ only in the last byte (lanloom#35, see identity.family)."""
     a, b = oui_mod.norm_mac(dev_mac), oui_mod.norm_mac(neigh_mac)
-    return bool(a and b and a != b and not identity.translated(a, b))
+    return bool(a and b and a != b and not identity.translated(a, b) and not identity.family(a, b))
 
 
 _LAN_NETS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")]

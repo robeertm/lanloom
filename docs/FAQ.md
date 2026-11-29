@@ -113,6 +113,8 @@ The new device gets its own entry, because Lanloom identifies a device by its ha
 ### A device appears twice behind a wireless repeater
 Many repeaters rewrite the hardware address of their clients: the first three bytes are replaced by a private prefix, the last three stay. Lanloom identifies a device by that address, so it shows a second entry. When the IP address is the same, or the device's host or mDNS name still contains its original address, the card offers *Same device*; when both fit, the two are drawn as one device on their own, and the Devices list shows one row (the other address is searchable there and listed on the card). Otherwise join the two there, or decommission the old entry in the inventory, or forget it on its card. If the name contains the original address, the maker is taken from it.
 
+Some repeaters also use several private addresses of their own that differ only in the last byte, and answer under their IP address with one of them at a time. Such addresses are not treated as a new device taking over the address: the entry you named keeps the IP address and stays *Online*. When two of them share the IP address or the host name, the card offers *Same device*; when both fit, they are drawn as one device on their own. An entry that already gave its address up with an earlier release gets it back with the next answer under its own address, or join it to the named entry and forget the other one.
+
 ### Where is the manual?
 In [docs/manual/](manual/README.md): one page per view with its purpose, what you see, how to use it, its limits and what it does with your data. The *About this view* rail (key `I`) links to the page of the open view.
 

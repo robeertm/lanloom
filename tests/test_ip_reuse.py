@@ -17,8 +17,8 @@ from lanloom.store import Store
 DAY = 86400.0
 NOW = datetime.datetime(2026, 11, 17, 12, 0, tzinfo=datetime.timezone.utc).timestamp()
 TODAY = datetime.date(2026, 11, 17)
-MAC_A, MAC_B = "02:aa:bb:cc:dd:01", "02:aa:bb:cc:dd:02"
-ID_A, ID_B = "d-02aabbccdd01", "d-02aabbccdd02"
+MAC_A, MAC_B = "02:aa:bb:cc:dd:01", "02:aa:bb:ee:dd:02"          # two devices: not the own addresses of one repeater
+ID_A, ID_B = "d-02aabbccdd01", "d-02aabbeedd02"
 
 
 @pytest.fixture()
@@ -137,3 +137,39 @@ def test_a_decommissioned_entry_stays_decommissioned_and_is_not_seen_again(c):
     _scan(c, _host("192.168.50.12", MAC_B))
     item = c.inventory.get(ID_A, NOW)
     assert item["state"] == "decommissioned" and item["decommissioned"]["seen_again"] is False
+
+
+# ---------------------------------------------------------------------- own addresses of a repeater (lanloom#35)
+SIB_A, SIB_B = "02:aa:bb:cc:dd:01", "02:aa:bb:cc:dd:02"
+SID_A, SID_B = "d-02aabbccdd01", "d-02aabbccdd02"
+
+
+def test_own_addresses_of_a_repeater_are_no_takeover():
+    assert core.address_taken_over(SIB_A, SIB_B) is False
+    assert core.address_taken_over("02:aa:bb:cc:dd:01", "02:aa:bb:cc:ee:01") is True     # another fifth byte
+    assert core.address_taken_over("4c:4c:00:cc:dd:01", "4c:4c:00:cc:dd:02") is True     # registered: two devices
+
+
+def test_a_scan_does_not_move_the_address_between_siblings(c):
+    _scan(c, _host("192.168.50.20", SIB_A, ports=[80]))
+    _scan(c, _host("192.168.50.20", SIB_B, ports=[80]))      # the repeater answers with its other address now
+    assert _row(c, SID_A)["ip"] == "192.168.50.20" and _row(c, SID_B)["ip"] == "192.168.50.20"
+    assert SID_A in c.presence
+
+
+def test_presence_counts_the_answer_of_a_sibling(c, monkeypatch):
+    _put(c, SID_A, "192.168.50.20", SIB_A)
+    _put(c, SID_B, "192.168.50.20", SIB_B)
+    monkeypatch.setattr(core.neighbors_mod, "read_arp", lambda *a: {"192.168.50.20": {"mac": SIB_B, "iface": "eth0"}})
+    c.presence.clear()
+    asyncio.run(c._presence_round())
+    assert SID_A in c.presence and SID_B in c.presence
+
+
+def test_a_controller_may_hand_the_address_to_a_sibling(c):
+    _scan(c, _host("192.168.50.20", SIB_B))
+    _put(c, SID_A, "", SIB_A)
+    recs = adapter_inv.records({"int:1": {"integ": 1, "ev": {"type": "topology", "source": "controller",
+                                                            "clients": [{"mac": SIB_A, "ip": "192.168.50.20", "name": "Rep"}]}}})
+    c.ingest_adapter(recs)
+    assert _row(c, SID_A)["ip"] == "192.168.50.20"

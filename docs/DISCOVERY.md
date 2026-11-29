@@ -82,6 +82,7 @@ two addresses. Lanloom puts them together when the evidence is strong:
 | same mDNS host name (both seen in the latest scan) | medium |
 | neighbouring hardware addresses of the same registered block | weak; stronger with the same switch port, and with first sightings within ten minutes |
 | an address a wireless repeater rewrote: last three bytes equal, first three replaced by a private prefix, plus the same IP address or the other address inside an announced name | one of the two facts: at most 50 %, a suggestion; both facts together: about 63 %, one device |
+| the own addresses of a wireless repeater: two private addresses with the same first five bytes and another last byte, plus the same IP address or the same host name | one of the two facts: about 42 % (IP address) or 58 % (host name), a suggestion; both facts together: about 62 %, one device |
 
 At 60 % or more the second interface is drawn as part of the first device: the map shows one component, its card
 lists the interface with the reasons. Between 30 % and 60 % the card shows a suggestion with *Same device* and
@@ -93,7 +94,11 @@ An IP address belongs to the device that answers under it. When a scan finds ano
 address (a replaced device that got the old fixed address, a phone with a new private address), the older entry gives
 the address up: it keeps its hardware address, its history and its inventory data, and turns *Offline*. The gentle
 presence check also compares the hardware address in the neighbour table first, so an answer from another device is no
-sign of life for the old entry. An address a wireless repeater rewrote (see below) is not a takeover.
+sign of life for the old entry. An address a wireless repeater rewrote (see below) is not a takeover, and neither are
+the own addresses of a repeater: some repeaters answer under one IP address with several private hardware addresses that
+differ only in the last byte, one at a time. Such a pair keeps the address on the entry you know, and the presence check
+counts the answer of either address. The host name needs no common scan for this pair, because the neighbour table only
+ever shows one of the addresses at a time.
 
 Many wireless repeaters replace the first three bytes of a client's hardware address with a private prefix and keep the
 last three. The device then shows up as a new entry next to its old one. Lanloom offers *Same device* for such a pair

@@ -15,7 +15,9 @@ Deterministic and offline. Two parts:
     and object id, same NetBIOS computer name, same DNS-SD host name, neighbouring hardware addresses of the same
     registered block together with a shared name, port or first sighting within a few minutes, and a hardware address
     a wireless repeater rewrote (first three bytes replaced by a private prefix, last three kept) together with the
-    same network address or the real address inside an announced name (one fact: a suggestion, both: one device). Name-based
+    same network address or the real address inside an announced name (one fact: a suggestion, both: one device), and
+    the own private addresses of a wireless repeater (first five bytes the same, the last one different) together with the
+    same network address or the same host name (one fact: a suggestion, both: one device). Name-based
     evidence counts only while both devices are current, so a replaced device is not merged with its successor.
     Pairs at or above SURE are merged automatically; probable pairs become suggestions. A user's split always
     wins, a user's join always merges. Merging only changes how the map shows the devices: nothing is deleted.
@@ -204,6 +206,26 @@ def translated(ma: str, mb: str) -> bool:
                 and (oui.is_random(ma) or oui.is_random(mb)))
 
 
+def family(ma: str, mb: str) -> bool:
+    """Two private (locally administered) addresses that share their first five bytes and differ in the last one: a
+    device that gives each radio or interface an address of its own (a wireless repeater, lanloom#35)."""
+    return bool(ma and mb and ma != mb and ma[:14] == mb[:14] and oui.is_random(ma) and oui.is_random(mb))
+
+
+def _hosts(data: dict) -> set:
+    """Host names a device answered with (reverse lookup, DHCP, mDNS), lower case without the final dot; generic or very
+    short first labels do not count."""
+    out = set()
+    for h in data.get("hostnames") or []:
+        if not isinstance(h, str):
+            continue
+        h = h.strip().lower().rstrip(".")
+        first = h.split(".", 1)[0]
+        if len(first) >= 3 and first not in GENERIC_NAMES:
+            out.add(h[:255])
+    return out
+
+
 def _keys(dev: dict) -> dict:
     data = dev.get("data") or {}
     udns = {(s.get("udn") or "").lower() for s in data.get("ssdp") or [] if s.get("udn")}
@@ -215,7 +237,8 @@ def _keys(dev: dict) -> dict:
     mac = oui.norm_mac(dev.get("mac") or data.get("mac"))
     return {"udn": udns, "sys": sys_key, "nb": nb if nb and nb not in GENERIC_NAMES else "", "mdns": _mdns_hosts(data),
             "mac": mac, "first": float(dev.get("first_seen") or 0), "scan": dev.get("last_scan"),
-            "port": dev.get("link_port"), "noip": not dev.get("ip"), "ip": dev.get("ip") or "", "names": _names(data)}
+            "port": dev.get("link_port"), "noip": not dev.get("ip"), "ip": dev.get("ip") or "", "names": _names(data),
+            "hosts": _hosts(data)}
 
 
 def _combine(a: float, b: float) -> float:
@@ -256,6 +279,18 @@ def pair_evidence(ka: dict, kb: dict) -> tuple:
                 conf, why = _combine(conf, 0.15), why + ["mac_in_name"]
             if same_ip and in_name:
                 conf = _combine(conf, 0.25)          # two independent facts on top of the same last three bytes
+    # the own addresses of a wireless repeater (same first five bytes, both private): only with a second fact, and only
+    # when nothing stronger already decided. The host name needs no common scan: the neighbour table shows one of the
+    # siblings at a time, so they are never seen together
+    if family(ma, mb) and conf < SURE:
+        same_ip = bool(ka["ip"]) and ka["ip"] == kb["ip"]
+        same_host = bool(ka.get("hosts", set()) & kb.get("hosts", set()))
+        if same_ip or same_host:
+            conf, why = _combine(conf, 0.35), why + ["sibling_mac"]
+            if same_ip:
+                conf, why = _combine(conf, 0.10), why + ["same_ip"]
+            if same_host:
+                conf, why = _combine(conf, 0.35), why + ["same_hostname"]
     # an address-only device next to a device with an address: same registered block, same port, first seen together
     if ma and mb and ka["noip"] != kb["noip"] and not oui.is_random(ma) and not oui.is_random(mb) \
             and ma[:8] == mb[:8] and ka["port"] and ka["port"] == kb["port"] \
@@ -328,6 +363,8 @@ def groups(devices: Iterable[dict], splits: Iterable = (), joins: Iterable = (),
             buckets.setdefault(("a", v >> 3), []).append(i)          # neighbours: same block of 8 (next block below)
         if k["mac"]:
             buckets.setdefault(("t", oui.mac_int(k["mac"]) & 0xFFFFFF), []).append(i)   # same last three bytes (repeater)
+        if k["mac"] and oui.is_random(k["mac"]):
+            buckets.setdefault(("f", oui.mac_int(k["mac"]) >> 8), []).append(i)         # same first five bytes (siblings)
     cand = set()
     for ids in buckets.values():
         if 1 < len(ids) <= 16:
