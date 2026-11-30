@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- **Cellular card: signal, carriers, cell changes and a sketch relative to the router.** A mobile modem now shows what it tells in parts one can read at a glance, in the device card of the device it is read from and under the mobile-router card of the control room: every aggregated carrier (and the 5G anchor of a non-standalone link) with its band, bandwidth, channel and its own grade, a signal plot of the last hours (signal strength, quality or interference ratio, with the cell changes marked on the line and a hole shown where the readings stopped), and a timeline of cell, band, technology, carrier and state changes. The signal line lives in the program's memory only; a restart starts it fresh. New `GET /api/cellular[?device=<id>]`. There is no position by default. Only when an administrator types in a compass bearing (and a distance) of the serving base station, or the coordinates of the router and the mast, the card draws a sketch with north up and the router in the middle; the coordinates are turned into bearing and distance on the server and forgotten at once, only the bearing and the distance are stored (`PUT /api/cellular/mast`, `DELETE /api/cellular/mast/{key}`, administrators only, the audit line never carries a position). No map and no cell database ship with Lanloom and nothing is sent anywhere. All six languages, touch targets of at least 44 px on the phone, demo data with invented values.
+
 ## [1.69.2] – 2026-11-30
 
 1.69.0 and 1.69.1 below were not released on their own; they are part of this release.

@@ -32,11 +32,20 @@ One record per modem. Every key is always there; a figure the device does not te
 
 `eci` is the 28-bit LTE cell identity: base station `enb = eci >> 8`, sector `eci & 255`. Placeholders (`-128`, `0` for a missing index) and values outside a real range are cleaned to `null`.
 
+## The cellular card
+
+The record is shown by the control room (under the mobile-router card) and by the card of the device the modem is read from (`GET /api/cellular?device=<id>`; the section removes itself when the device has no modem). It has four parts:
+
+- **Carriers.** The primary carrier, the secondary carriers of the aggregation and the 5G anchor of a non-standalone link, each with band, bandwidth, physical cell id, channel and the grade of its worst measure (one threshold table, as for the router card). A word stands next to every colour.
+- **Plot of the signal level.** Signal strength, quality or interference ratio over the last hours, one measure at a time, with the thresholds as bands and the cell changes marked on the line. A gap in the readings is drawn as a gap. The line is kept in memory only (at most twelve hours, one reading every twenty seconds at most).
+- **Change timeline.** The cell, band, technology, carrier and state changes of the record, newest first.
+- **Sketch relative to the router.** North up, the router in the middle, the serving base station at its bearing (and distance when known), earlier stations dimmer. Administrators only, and only for stations whose bearing was typed in (`PUT /api/cellular/mast {id, bearing, distance_m?}`), or whose coordinates were typed in together with the router's (`{id, router:{lat,lon}, mast:{lat,lon}}`): the server computes bearing and distance, stores only these two numbers (setting `cellular_masts`, at most 24 stations, keyed by base station or by physical cell id and band) and forgets the coordinates. Without an entry the card shows no position at all.
+
 ## Privacy
 
 - **Cell identity, tracking area, physical cell id and channel number** reveal where a router stands. They are in the answer for administrators only; everyone else sees technology, bands, bandwidth and signal.
 - No adapter reads text messages, the SIM's phone number, subscriber or equipment identities, or the device's settings; each allow-list names its few read pages and a test proves that nothing else can be sent.
-- The change list is kept in memory; a restart starts it fresh. Nothing is written to disk, and no cell, map or tower data is shipped with Lanloom.
+- The signal line and the change list are kept in memory; a restart starts it fresh. Nothing is written to disk, and no cell, map or tower data is shipped with Lanloom. A position exists only as a bearing and a distance an administrator typed in; typed coordinates are never stored or logged.
 
 ## Adding a device class
 

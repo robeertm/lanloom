@@ -264,10 +264,10 @@ def test_cell_id_tac_and_position_are_for_admins_only(client, path):
         r = call(client, "GET", path, role=role)
         cards = cell_cards(r.json())
         assert cards and all("admin" not in c for c in cards)
-        for secret in ("0x1A2B3C4", "4711", "Sample hill"):
+        for secret in ("0x1A2B3C4", "4F2A", "Sample hill"):
             assert secret not in r.text, (role, secret)
     adm = cell_cards(call(client, "GET", path, role="admin").json())
-    assert adm[0]["admin"] == {"cell_id": "0x1A2B3C4", "tac": "4711", "location": "Sample hill"}
+    assert adm[0]["admin"] == {"cell_id": "0x1A2B3C4", "tac": "4F2A", "location": "Sample hill"}
 
 
 def test_the_storage_boxes_never_carry_admin_data(client):

@@ -82,6 +82,13 @@ class MobileReader:
 
     __str__ = __repr__
 
+    def _bare_host(self) -> str:
+        """The device's address without port and brackets (an IPv6 literal keeps its colons)."""
+        h = self._host
+        if h.startswith("["):
+            return h[1:h.find("]")] if "]" in h else h
+        return h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+
     # ------------------------------------------------------------------ to be provided by a family
     def _auth_headers(self) -> dict:
         return {}
@@ -160,7 +167,7 @@ class MobileReader:
     def config_event(self, records: list) -> dict:
         dev = records[0]["device"]
         return {"type": "config", "source": SOURCE, "family": self.family, "t": now(),
-                "state": schema.to_neutral(records, dev["model"], dev["firmware"]), "capabilities": self._caps}
+                "state": schema.to_neutral(records, dev["model"], dev["firmware"], self._bare_host()), "capabilities": self._caps}
 
     async def poll(self, light: bool = False) -> list:
         records = await asyncio.to_thread(self.records)

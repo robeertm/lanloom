@@ -18,7 +18,7 @@ import time
 from typing import Optional
 
 from . import backups as backups_mod
-from . import cellular, nas as nas_mod, ups as ups_mod, wan as wan_mod
+from . import cellbook, cellular, nas as nas_mod, ups as ups_mod, wan as wan_mod
 from .levels import ORDER, freshness, item, num, worst
 
 log = logging.getLogger("lanloom")
@@ -33,6 +33,7 @@ class ControlRoom:
         self.wan = wan_mod.WanWatch(core, clock)
         self.ups = ups_mod.UpsBook(core, clock)
         self.backups = backups_mod.BackupWatch(core, clock)
+        self.cells = cellbook.CellBook(core, clock)
         self._cache = (0.0, None)
 
     # ------------------------------------------------------------------ live loop
@@ -42,6 +43,8 @@ class ControlRoom:
                 await self.wan.probe_if_due()
                 self.wan.step()
                 self.backups.chains()           # keeps the run tracker current (progress, learned duration)
+                now = self.clock()
+                self.cells.sample(cellular.cards(self.core, now, False), now)       # the signal line of every mobile modem (memory only)
                 energy = getattr(self.core, "energy", None)
                 if energy is not None:
                     energy.step(self.clock())
@@ -285,7 +288,7 @@ class ControlRoom:
     def snapshot(self, now: Optional[float] = None, admin: bool = False) -> dict:
         now = self.clock() if now is None else now
         wv = self.wan.view(now)
-        wv["cellular"] = cellular.cards(self.core, now, admin, wv["lines"])
+        wv["cellular"] = cellular.cards(self.core, now, admin, wv["lines"], self.cells)
         bv = self.backups.view(now)
         units = self.ups.view(now)
         nas_rows = nas_mod.cards(self.core, now, bv["chains"], self.ups)

@@ -7,6 +7,10 @@ probe targets (the only traffic the control room makes by itself).
 * ``GET /api/controlroom``                       the blocks of the page, what needs a look, freshness of the sources
 * ``GET /api/wan``                               internet state with both axes, lines, failover, history, mobile-router cards
 * ``PUT /api/wan/probe {enabled, dns, tcp[]}``   targets of the internet probe (admin)
+* ``GET /api/cellular[?device=<id>]``            mobile-modem cards with signal history; for an administrator also the mast sketch
+* ``PUT /api/cellular/mast {id, bearing, distance_m?}`` or ``{id, router:{lat,lon}, mast:{lat,lon}}``  place the serving cell's mast (admin;
+                                                 coordinates are turned into bearing and distance and forgotten at once)
+* ``DELETE /api/cellular/mast/{key}``            take a mast out of the sketch (admin)
 * ``GET /api/nas``                               storage-box cards
 * ``GET /api/ups``                               battery backups
 * ``GET /api/backups``                           backup chains with status, progress and "restore last checked"
@@ -26,7 +30,7 @@ from typing import Any, Callable
 from fastapi import FastAPI, Request
 
 from . import access
-from .controlroom import cellular
+from .controlroom import cellbook, cellular
 
 
 @dataclass
@@ -53,9 +57,42 @@ def register(app: FastAPI, c: Ctx) -> None:
 
         def build():
             v = core.controlroom.wan.view(now)
-            v["cellular"] = cellular.cards(core, now, is_admin(request), v["lines"])
+            v["cellular"] = cellular.cards(core, now, is_admin(request), v["lines"], core.controlroom.cells)
             return v
         return await asyncio.to_thread(build)
+
+    @app.get("/api/cellular")
+    async def cellular_cards(request: Request, device: str = ""):
+        core = c.state.core
+        now = core.controlroom.clock()
+
+        def build():
+            rows = cellular.cards(core, now, is_admin(request), core.controlroom.wan.view(now)["lines"], core.controlroom.cells)
+            if device:
+                rows = [r for r in rows if r.get("device") == device]
+            return {"t": now, "cards": rows}
+        return await asyncio.to_thread(build)
+
+    @app.put("/api/cellular/mast")
+    async def cellular_mast(request: Request):
+        data = await c.body(request)
+        core = c.state.core
+        detail = cellular.detail_of(core, str(data.get("id") or "")[:80])
+        c.note(request, target="cellular.mast")             # never the position: the audit line says only that a mast was placed
+        if detail is None:
+            return c.err("cell.err.no_cell", 404)
+        try:
+            entry = core.controlroom.cells.set_mast(detail, data)
+        except cellbook.MastError as exc:
+            return c.err(str(exc))
+        return {"ok": True, "bearing": entry["bearing"], "distance_m": entry["distance_m"]}
+
+    @app.delete("/api/cellular/mast/{key}")
+    async def cellular_mast_delete(key: str, request: Request):
+        c.note(request, target="cellular.mast")
+        if not c.state.core.controlroom.cells.remove_mast(key[:64]):
+            return c.err("cell.err.missing", 404)
+        return {"ok": True}
 
     @app.put("/api/wan/probe")
     async def wan_probe(request: Request):

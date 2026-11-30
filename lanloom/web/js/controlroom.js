@@ -157,12 +157,13 @@
       pctBar(share, lv, t('cr.ui.sig.' + key) + ': ' + t('cr.grade.' + (grade || 'none'))),
       h('span', { class: 'cr-meas__grade' }, t('cr.grade.' + (grade || 'none'))));
   }
-  function cellCard(c) {
+  function cellCard(c, ctx) {
     const q = c.quality || {}, sig = c.signal || {}, ms = q.measures || {};
     const kv = (k, v) => v ? h('div', {}, h('dt', {}, t(k)), h('dd', {}, v)) : null;
     const bands = (c.bands || []).map(b => h('li', { class: 'cr-band cr-band--' + (b.role || 'x') },
       h('strong', {}, b.band), h('span', { class: 'muted' }, [b.kind, b.mhz ? t('cr.ui.unit.mhz', { v: num(b.mhz, 0) }) : '', b.duplex].filter(Boolean).join(' · ')),
       b.role ? h('span', { class: 'chip chip--' + (b.role === 'coverage' ? 'accent' : 'muted') }, word('cr.ui.band.', b.role)) : null));
+    const hasCarriers = !!(c.cell && ((c.cell.carriers || []).length || c.cell.nr));
     const dt = c.data || {};
     const dataBlock = dt.pct != null ? h('div', { class: 'cr-data' },
       h('div', { class: 'cr-data__top' }, h('span', {}, t('cr.ui.cell.data')), h('strong', { class: 'mono' }, dt.limit ? t('cr.ui.cell.data_of', { used: LL.fmtBytes(dt.used), limit: LL.fmtBytes(dt.limit), pct: num(dt.pct, 0) }) : LL.fmtBytes(dt.used))),
@@ -176,7 +177,8 @@
           chip(GRADE_LEVEL[q.grade] || 'unknown', t('cr.ui.cell.signal', { grade: t('cr.grade.' + (q.grade || 'none')) })))),
       h('div', { class: 'cr-cell__cols' },
         h('div', { class: 'cr-cell__col' }, h('ul', { class: 'cr-meas-list' }, ['rsrp', 'rsrq', 'sinr'].map(k => measure(k, sig[k], ms[k]))), dataBlock),
-        bands.length ? h('div', { class: 'cr-bands' }, h('h4', {}, t('cr.ui.cell.bands', { n: bands.length })), h('ul', {}, bands)) : null),
+        bands.length && !hasCarriers ? h('div', { class: 'cr-bands' }, h('h4', {}, t('cr.ui.cell.bands', { n: bands.length })), h('ul', {}, bands)) : null),
+      LL.cellularBlocks && (hasCarriers || c.history || c.polar) ? LL.cellularBlocks(c, ctx && ctx.reload) : null,      // carriers, signal plot, change timeline, mast sketch (js/cellular.js)
       admin, h('div', { class: 'cr-cell__foot' }, freshness(c.age_s, c.fresh || 'none')));
   }
   // setting up the outside check (administrators); the form is built once and keeps what is typed while the page refreshes
@@ -243,7 +245,7 @@
       kids.push(h('div', { class: 'cr-sub cr-histbox' }, historyBar(hist), stats));
     }
     if ((hist.events || []).length) kids.push(h('div', { class: 'cr-sub' }, h('h3', {}, t('cr.ui.hist.events')), h('ul', { class: 'cr-evs' }, hist.events.slice(0, 8).map(eventRow))));
-    if ((w.cellular || []).length) kids.push(h('div', { class: 'cr-sub' }, h('h3', {}, t('cr.ui.cell.section')), h('div', { class: 'cr-cells' }, w.cellular.map(cellCard))));
+    if ((w.cellular || []).length) kids.push(h('div', { class: 'cr-sub' }, h('h3', {}, t('cr.ui.cell.section')), h('div', { class: 'cr-cells' }, w.cellular.map(c => cellCard(c, ctx)))));
     if (LL.can('admin')) {
       ctx.probe.fill(probe);
       kids.push(h('div', { class: 'cr-sub cr-probe' }, h('h3', {}, t('cr.ui.probe.title')), h('p', { class: 'muted' }, t('cr.ui.probe.lead')), ctx.probe));
@@ -473,7 +475,7 @@
     const body = h('div', { class: 'cr-body' }, h('div', { class: 'skeleton' }));
     page.append(h('header', { class: 'page__head cr-head' }, h('div', {}, h('h1', {}, t('nav.controlroom')), h('p', { class: 'muted cr-lead' }, t('cr.ui.lead'))),
       LL.resilience ? h('a', { class: 'btn btn--sm cr-head__rs', href: '#/resilience' }, t('rs.cr.link')) : null), body);   // resilience and emergency scenarios (js/resilience.js)
-    const ctx = { probe: LL.can('admin') ? probeForm(() => load()) : null };
+    const ctx = { probe: LL.can('admin') ? probeForm(() => load()) : null, reload: () => load() };
     let seq = 0, first = true, timer = 0;
     async function load() {
       const my = ++seq;
