@@ -498,11 +498,12 @@
   }
 
   // ---------------------------------------------------------------- budget and camera
-  /* what a scene of this size may cost: labels for every device only up to 60, thinner cable tubes and a lower packet ceiling for
+  /* what a scene of this size may cost: names for any device (once it is large enough on screen) up to 600 devices, thinner cable tubes and a lower packet ceiling for
      large networks, far devices with the simple model from 40 devices on; a software renderer gets far less */
+  const LABELS_MAX = 600;
   function budget(nNodes, nLinks, mode) {
     const soft = mode === 'soft', big = nNodes > 120 || nLinks > 150;
-    return { labelsAll: nNodes <= 60, tubeSides: soft || big ? 4 : 6, maxPackets: soft ? 300 : big ? 1200 : 1500, perLink: soft ? 6 : 14,
+    return { labelsAll: nNodes <= LABELS_MAX, labelsMax: LABELS_MAX, tubeSides: soft || big ? 4 : 6, maxPackets: soft ? 300 : big ? 1200 : 1500, perLink: soft ? 6 : 14,
       lodFrom: nNodes > 40 ? (big ? 9 : 14) : Infinity, shadows: !soft, rotors: !soft && nNodes <= 200 };
   }
   // small matrix helpers (column-major, as WebGL expects)

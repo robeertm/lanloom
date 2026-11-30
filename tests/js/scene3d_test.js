@@ -132,7 +132,7 @@ out.bigAspect = (BL.room.x1 - BL.room.x0) / (BL.room.z1 - BL.room.z0);
 out.bigDistinct = new Set(BL.nodes.map(n => n.x.toFixed(3) + ':' + n.y.toFixed(3) + ':' + n.z.toFixed(3))).size === BL.nodes.length;
 out.bigInRoom = BL.links.every(l => l.pts.every(p => p[1] >= 0 && p[0] >= BL.room.x0 && p[0] <= BL.room.x1 && p[2] >= BL.room.z0 && p[2] <= BL.room.z1));
 out.bigPoints = BL.links.reduce((s, l) => s + l.pts.length, 0);
-out.budget = { small: R.budget(30, 30, 'gpu'), big: R.budget(258, 257, 'gpu'), soft: R.budget(30, 30, 'soft') };
+out.budget = { small: R.budget(30, 30, 'gpu'), big: R.budget(258, 257, 'gpu'), huge: R.budget(1000, 999, 'gpu'), soft: R.budget(30, 30, 'soft') };
 
 // ---- the models
 const mstats = {};

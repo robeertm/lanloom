@@ -159,7 +159,8 @@ The third face, **3D**, shows the network as a small data centre you can walk ar
   is hidden or out of view. With reduced motion in the system settings nothing flies, blinks or turns: the cables only glow
   with their traffic.
 - **Large networks** stay fluid: every kind of model is drawn once for all its devices, devices far from the camera use a
-  simpler model, and from 90 devices on only the network gear and the device in focus carry a name.
+  simpler model, and names follow the camera (a device is named once it is large enough on screen and there is room; above
+  600 devices only the network gear and the device in focus carry a name).
 - The text alternative is the **tree** face (and the announcements of the 3D view); everything the room shows is there as
   a line.
 - `#/network?v=3d` opens the 3D view directly; the command palette has *Go to 3D view of the network*.
