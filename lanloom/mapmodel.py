@@ -690,11 +690,26 @@ def component_traces(core, comp_id: str):
     net_view = cached_build(core, "network")
     if not any(c["id"] == comp_id for c in view["components"] + net_view["components"]):
         return None
+    return [(t["id"], t["a"] != comp_id) for t in _card_traces(view, net_view, comp_id)]
+
+
+def _card_traces(view: dict, net_view: dict, comp_id: str) -> list:
+    """The connections one card lists: the lines of the overview and of the network view, each id once.
+
+    The overview is a star and draws a dashed "behind the gateway" guess to every switch, access point, server ... The
+    network view knows the cables and leaves that guess out where a link exists. A guess of the overview that the
+    network view dropped between two of its own components would list the same neighbour twice (a measured cable and
+    "LAN, not measured"), so it stays out of the card. Lines only the overview knows (hub areas, topics, radio) stay."""
+    net_ids = {t["id"] for t in net_view["traces"]}
+    net_comps = {c["id"] for c in net_view["components"]}
     out, seen = [], set()
     for t in view["traces"] + net_view["traces"]:
-        if comp_id in (t["a"], t["b"]) and t["id"] not in seen:
-            seen.add(t["id"])
-            out.append((t["id"], t["a"] != comp_id))
+        if comp_id not in (t["a"], t["b"]) or t["id"] in seen:
+            continue
+        if (t["kind"] == "lan" and t["id"] not in net_ids and t["a"] in net_comps and t["b"] in net_comps):
+            continue
+        seen.add(t["id"])
+        out.append(t)
     return out
 
 
@@ -711,11 +726,9 @@ def component_detail(core, comp_id: str) -> dict:
             comp = _device_component(core, core.device_view(stored))
     if not comp:
         return None
-    traces = [t for t in view["traces"] + net_view["traces"] if comp_id in (t["a"], t["b"])]
+    traces = _card_traces(view, net_view, comp_id)
     seen, series = set(), []
     for t in traces:
-        if t["id"] in seen:
-            continue
         seen.add(t["id"])
         s = core.ring.series(t["id"])
         if s:

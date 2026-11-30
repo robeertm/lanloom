@@ -776,6 +776,31 @@ def test_no_lan_guess_back_to_the_device_the_gateway_hangs_on(core):
     assert [t["id"] for t in view["traces"] if {t["a"], t["b"]} == pair] == ["p:%s:%s" % (SWITCH, GATEWAY)]
 
 
+def test_card_connections_list_the_cable_and_not_the_guess_behind_the_gateway(core):
+    # the overview is a star and guesses a dashed LAN line gateway -> switch / access point; the network view knows the
+    # cable. The card used to list both ("Cable" and "LAN, not measured") for the same neighbour (#36)
+    feed(core)
+    for dev in (SWITCH, AP1):
+        traces = mapmodel.component_detail(core, dev)["traces"]
+        ids = [t["id"] for t in traces]
+        assert len(ids) == len(set(ids))
+        peers = [t["b"] if t["a"] == dev else t["a"] for t in traces]
+        assert len(peers) == len(set(peers)), peers
+        assert not [t for t in traces if t["kind"] == "lan" and GATEWAY in (t["a"], t["b"])]
+        assert any(t["kind"] in ("cable", "radio") for t in traces)
+    # the history of the card follows the same list
+    listed = {tid for tid, _ in mapmodel.component_traces(core, SWITCH)}
+    assert listed == {t["id"] for t in mapmodel.component_detail(core, SWITCH)["traces"]}
+
+
+def test_card_keeps_the_honest_guess_when_no_cable_is_known(core):
+    _no_physical(core)
+    traces = mapmodel.component_detail(core, SWITCH)["traces"]
+    assert [t for t in traces if t["kind"] == "lan" and {t["a"], t["b"]} == {GATEWAY, SWITCH}]
+    ids = [t["id"] for t in traces]
+    assert len(ids) == len(set(ids))
+
+
 def test_component_detail_physical_section(core):
     feed(core)
     phys = mapmodel.component_detail(core, STORAGE)["physical"]
