@@ -99,7 +99,10 @@ def test_large_network_stays_square_and_quick():
     assert r["bigMs"] < 1500
     assert r["bigIslands"] == 8 and r["bigRacks"] >= 1
     b = r["budget"]
-    assert b["small"]["labelsAll"] and not b["big"]["labelsAll"] and b["big"]["tubeSides"] < b["small"]["tubeSides"]
+    # names: any device may carry one up to 600 devices (once it is large enough on screen and there is room), so a large network
+    # is named where the camera looks; only a huge one keeps the names to the network gear
+    assert b["small"]["labelsAll"] and b["big"]["labelsAll"] and not b["huge"]["labelsAll"] and b["big"]["labelsMax"] == 600
+    assert b["big"]["tubeSides"] < b["small"]["tubeSides"]
     assert b["soft"]["maxPackets"] <= 300 and not b["soft"]["shadows"] and b["big"]["lodFrom"] is not None
 
 
@@ -244,3 +247,21 @@ def test_roamwatch_gives_signals_only_while_the_controller_delivers():
     assert _phys_fact(link, phys, -52)["signal"] == -52
     assert "signal" not in _phys_fact(link, phys, None)
     assert "signal" not in _phys_fact(dict(link, medium="wired"), phys, -52)    # only radio links carry a signal
+
+
+def test_streamed_buffers_hold_everything_that_is_drawn():
+    """Packets and wave rings are streamed every frame: the buffer holds all of them and the draw counts what was uploaded
+    (a ring buffer sized for 54 instead of 60 floats per ring made a browser refuse the draw: vertex buffer not big enough)."""
+    src = read(WEB, "board", "scene3d.js")
+    assert "const RING_FLOATS = 6 * 10;" in src and "st.rings.length * RING_FLOATS" in src
+    assert "Math.floor(data.length / 10)" in src and "Math.floor(data.length / 9)" in src
+    assert "* 54" not in src
+
+
+def test_labels_stay_inside_the_picture():
+    """Signs and rack cards are measured fresh for the clamp to the picture, every size again once the web font is there, and the
+    rising "zzz" only shows where all three letters fit (a layout check found 5 px of labels beyond the right edge at 390)."""
+    src = read(WEB, "board", "scene3d.js")
+    assert "measure(s.e, true)" in src and "measure(rc.e, true)" in src
+    assert "doc.fonts.ready.then" in src and "delete e2._size" in src
+    assert "p.x > w - 28" in src

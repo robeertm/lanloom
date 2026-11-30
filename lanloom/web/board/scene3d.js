@@ -46,10 +46,10 @@
   const STEPS = [60, 30, 20, 15, 10];
   const MOTION = { auto: 30, full: 60, saver: 15, off: 0 };
   const IDLE = { auto: 12, full: 24, saver: 6, off: 0 };
-  const LABELS_ALL = 90;              // up to this many devices every one has its name; above, the network gear and the one in focus
   const ZZZ_MAX = 40;                 // sleeping marks at most
   const NAME_PX = 15;                 // a device on a table shows its name from this size on screen (radius in pixels)
   const PAL_N = 48;
+  const RING_FLOATS = 6 * 10;         // floats of one wave ring (two triangles, position, ring parameters and colour per corner)
 
   // ---------------------------------------------------------------- pure part
   /* Labels: items [{x, y (bottom middle), w, h, pri}] in priority order -> [{item, x, y, hidden}]. The label is clamped entirely into
@@ -526,7 +526,7 @@
     const labelEls = new Map();
     function buildLabels() {
       labels.replaceChildren(); labelEls.clear();
-      const L = st.L, many = L.nodes.length > LABELS_ALL;
+      const L = st.L, many = L.nodes.length > R.budget(L.nodes.length, L.links.length, st.stats.mode).labelsMax;
       st.signs = L.islands.map(isl => {
         // the sign: the network's name in bold, the rest of its title (VLAN, address range) small below
         const title = isl.title || (isl.loose ? t('tree.other.title') : t('zone.other_net'));
@@ -574,8 +574,8 @@
         return { e, n };
       });
     }
-    function measure(e) {
-      if (e._size) return e._size;
+    function measure(e, fresh) {
+      if (e._size && !fresh) return e._size;
       const wasHidden = e.hidden, vis = e.style.visibility;
       if (wasHidden) { e.style.visibility = 'hidden'; e.hidden = false; }
       const r = { w: e.offsetWidth, h: e.offsetHeight };
@@ -607,7 +607,7 @@
       (st.signs || []).forEach(s => {
         const p = R.project(m, s.p, w, h), pa = R.project(m, s.a, w, h), pb = R.project(m, s.b, w, h);
         if (!p || p.x < -80 || p.x > w + 80 || p.y < -20 || p.y > h + 20) { s.e.hidden = true; return; }
-        const sz = measure(s.e);
+        const sz = measure(s.e, true);
         // a table too small on screen for its sign keeps quiet (zoom in and it speaks), unless it holds the device in focus
         const span = pa && pb ? Math.hypot(pa.x - pb.x, pa.y - pb.y) : 0;
         if (span < sz.w * 0.7 && !focusIsl.has(s.i)) { s.e.hidden = true; return; }
@@ -631,7 +631,7 @@
         if (ps.some(q => !q) || !rc.units.length) { rc.e.hidden = true; return; }
         const x0 = Math.min(...ps.map(q => q.x)), x1 = Math.max(...ps.map(q => q.x)), y0 = Math.min(...ps.map(q => q.y)), y1 = Math.max(...ps.map(q => q.y));
         rc.e.hidden = false;
-        const sz = measure(rc.e);
+        const sz = measure(rc.e, true);
         if (y1 - y0 < Math.max(80, sz.h * 0.8) || x1 < -20 || x0 > w + 20 || y1 < 0 || y0 > h) { rc.e.hidden = true; return; }
         let left = x1 + 10;
         if (left + sz.w > w - 64) left = x0 - 10 - sz.w;
@@ -677,7 +677,8 @@
       });
       (st.zzz || []).forEach(z => {
         const n = z.n, p = R.project(m, [n.x + 0.12, n.y + n.top + 0.05, n.z], w, h);
-        if (!p || p.x < -20 || p.x > w + 20 || p.y < -20 || p.y > h + 20) { z.e.hidden = true; return; }
+        // the letters rise up to 26 px and drift 13 px to the right: shown only where all of them stay inside the picture
+        if (!p || p.x < 4 || p.x > w - 28 || p.y < 32 || p.y > h - 4) { z.e.hidden = true; return; }
         z.e.hidden = false;
         z.e.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)';
       });
@@ -1030,8 +1031,9 @@
           dotBuf[k++] = (d.air ? 0.16 : 0.11) * (d.big ? 1.4 : 1); dotBuf[k++] = d.air ? 1 : 0;
         }
         bindDot(G.dots);
-        gl.bufferData(gl.ARRAY_BUFFER, dotBuf.subarray(0, k), gl.STREAM_DRAW);
-        gl.drawArrays(gl.POINTS, 0, k / 9);
+        const data = dotBuf.subarray(0, k);
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
+        gl.drawArrays(gl.POINTS, 0, Math.floor(data.length / 9));
       }
       ['a_p', 'a_c', 'a_s'].forEach(a => gl.disableVertexAttribArray(p.loc[a]));
     }
@@ -1039,7 +1041,8 @@
     function drawRings(now, m) {
       st.stats.rings = st.rings.length;
       if (!st.rings.length) return;
-      if (ringBuf.length < st.rings.length * 54) ringBuf = new Float32Array(st.rings.length * 54 * 2);
+      // a ring is one square of two triangles: 6 corners of 10 floats each (the buffer always holds every ring that is drawn)
+      if (ringBuf.length < st.rings.length * RING_FLOATS) ringBuf = new Float32Array(st.rings.length * RING_FLOATS * 2);
       let k = 0;
       const R0 = 1.25, pal = theme.pal;
       st.rings.forEach(r => {
@@ -1053,11 +1056,12 @@
       });
       const p = P.ring; gl.useProgram(p.p);
       gl.uniformMatrix4fv(p.uni('u_vp'), false, m.vp);
-      gl.bindBuffer(gl.ARRAY_BUFFER, G.rings); gl.bufferData(gl.ARRAY_BUFFER, ringBuf.subarray(0, k), gl.STREAM_DRAW);
+      const data = ringBuf.subarray(0, k);
+      gl.bindBuffer(gl.ARRAY_BUFFER, G.rings); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
       gl.enableVertexAttribArray(p.loc.a_p); gl.vertexAttribPointer(p.loc.a_p, 3, gl.FLOAT, false, 40, 0);
       gl.enableVertexAttribArray(p.loc.a_u); gl.vertexAttribPointer(p.loc.a_u, 4, gl.FLOAT, false, 40, 12);
       gl.enableVertexAttribArray(p.loc.a_c); gl.vertexAttribPointer(p.loc.a_c, 3, gl.FLOAT, false, 40, 28);
-      gl.drawArrays(gl.TRIANGLES, 0, k / 10);
+      gl.drawArrays(gl.TRIANGLES, 0, Math.floor(data.length / 10));          // what was uploaded, never more
       ['a_p', 'a_u', 'a_c'].forEach(a => gl.disableVertexAttribArray(p.loc[a]));
     }
 
@@ -1187,6 +1191,12 @@
     if (mq && mq.addEventListener) mq.addEventListener('change', onReduce);
     canvas.addEventListener('webglcontextlost', ev => { ev.preventDefault(); st.dead = true; if (opts.onLost) opts.onLost(); });
 
+    // sizes measured before the web font arrived are a little off: measure every name, sign and card again once it is there
+    if (doc.fonts && doc.fonts.ready) doc.fonts.ready.then(() => {
+      if (st.dead) return;
+      labels.querySelectorAll('*').forEach(e2 => { delete e2._size; });
+      st.need = true; want();
+    });
     readTheme(); readMotion();
     const first = signature(st.view);
     st.sig = first.sig;
