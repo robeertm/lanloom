@@ -46,6 +46,7 @@ li.cl-car--danger { border-left-color: var(--ll-danger); }
 /* the timeline */
 .cl-tl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .cl-tl__row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 10px; align-items: center; font-size: var(--ll-fs-sm); }
+.cl-tl__row > .chip { justify-self: start; }       /* a chip keeps its own width, also when its grid column is the wide one */
 .cl-tl__time { font-size: var(--ll-fs-xs); white-space: nowrap; }
 .cl-tl__text { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .cl-more { align-self: flex-start; }
@@ -108,4 +109,7 @@ li.cl-car--danger { border-left-color: var(--ll-danger); }
   .cl-mastrow { grid-template-columns: minmax(0, 1fr); }
   .cl-mastrow > .btn { grid-column: 1; grid-row: auto; justify-self: start; }
   .cl-seg { max-width: 100%; }
+}
+@media (max-width: 700px) {
+  .cl-seg .sn-seg__btn { min-height: 44px; min-width: 44px; }        /* a fingertip, not 42 px (the page-wide rule in handy.css) */
 }
