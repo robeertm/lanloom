@@ -10,7 +10,7 @@
  "a11y.help.rail_about": "Mostrar u ocultar Acerca de esta vista",
  "a11y.help.rail_now": "Mostrar u ocultar Ahora mismo",
  "a11y.help.s3d": "Vista 3D de la red",
- "a11y.help.s3d_reset": "Volver a la sala completa",
+ "a11y.help.s3d_reset": "Volver a la vista inicial",
  "a11y.help.s3d_tilt": "Inclinar la sala (con Mayús: moverla)",
  "a11y.help.s3d_turn": "Girar la sala (con Mayús: moverla)",
  "a11y.help.s3d_walk": "Ir al elemento siguiente o anterior de la cadena",

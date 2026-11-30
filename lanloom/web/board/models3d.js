@@ -445,6 +445,20 @@
     b.box([0, -0.19, 0.046], [0.04, 0.03, 0.004], 'port');
     b.box([0, 0.04, 0.025], [0.05, 0.12, 0.05], 'body2');
   };
+  // a container as a small server blade standing in a tray: front in the colour of its network, a strip of lights, a handle
+  M.blade = (b, lod) => {
+    b.box([0, 0.16, 0], [0.13, 0.32, 0.44], 'body2', { r: 0.008 });
+    b.box([0, 0.16, 0.222], [0.12, 0.3, 0.008], 'accent', { r: 0.004 });
+    for (let i = 0; i < 4; i++) frontLed(b, -0.03, 0.08 + i * 0.05, 0.228, 'blink', 0.016);
+    frontLed(b, -0.03, 0.29, 0.228, 'led', 0.018);
+    b.box([0.035, 0.16, 0.232], [0.018, 0.16, 0.012], 'metal', { r: 0.004 });
+    if (!lod) for (let i = 0; i < 5; i++) b.box([0.035, 0.035 + i * 0.012, 0.228], [0.04, 0.005, 0.004], 'face');
+  };
+  // a fan in the roof of a rack: blades flat, turning about the up axis (an instance of its own)
+  M.fantop = (b) => {
+    b.cyl([0, 0.004, 0], 0.03, 0.012, 'metal', { n: 8 });
+    for (let k = 0; k < 5; k++) b.box([0, 0.004, 0.06], [0.034, 0.004, 0.08], 'fabric', { ry: k * Math.PI * 2 / 5, rx: 0.25, pivot: [0, 0.004, 0] });
+  };
   // the warning light of a network device that is gone (an instance of its own, only while the device is down)
   M.beacon = (b) => {
     b.cyl([0, 0.014, 0], 0.055, 0.028, 'rubber', { n: 12 });
@@ -473,7 +487,7 @@
   const RACK_U = { gateway: 1, switch: 1, nas: 2, server: 2 };
   // the display size on a table: small things are shown a little larger than life, so a phone or a plug stays readable next to a
   // printer (a miniature, not a scale model)
-  const SHOW = { phone: 1.45, tablet: 1.15, plug: 1.6, bulb: 1.5, sensor: 1.6, speaker: 1.4, camera: 1.5, mediabox: 1.4, hub: 1.45,
+  const SHOW = { phone: 1.45, tablet: 1.15, plug: 1.6, bulb: 1.15, sensor: 1.6, speaker: 1.4, camera: 1.15, mediabox: 1.4, hub: 1.45,
     sbc: 1.25, minipc: 1.25, robot: 1.1, container: 1.15, vm: 1.3, unknown: 1.3, console: 1.25, nasdesk: 1.2, deskswitch: 1.2 };
   const PORTS = { gateway: 8, switch: 24, deskswitch: 8 };
   function portAt(type, i, h) {
@@ -506,7 +520,7 @@
   }
 
   // ---------------------------------------------------------------- static pieces of the room
-  const RACK = { w: 1.0, d: 0.94, h: 2.12, plinth: 0.1, units: 16, U, unitW: RW, unitD: RD };
+  const RACK = { w: 1.0, d: 0.94, h: 2.12, plinth: 0.1, units: 16, U, unitW: RW, unitD: RD, fans: [-0.22, 0.22], fanZ: 0.06 };
   /* a rack standing on y = 0 at the origin, open front (+z): plinth, posts, side panels, back, top with a cable brush, a light on top;
      `used` is a list of [firstUnit, units] (counted from the top); the free rows get a blank panel every other unit */
   function rack(used) {
@@ -518,7 +532,11 @@
     }
     b.box([0, P + (H - P) / 2, -D / 2 + 0.012], [W - 0.06, H - P, 0.02], 'face');
     b.box([0, H - 0.02, 0], [W, 0.04, D], 'body2', { r: 0.01 });
-    b.box([0, H + 0.003, -0.15], [0.32, 0.01, 0.12], 'rubber');
+    b.box([0, H + 0.003, -0.3], [0.32, 0.01, 0.1], 'rubber');
+    for (const x of RACK.fans) {                            // two fan openings in the roof (the turning rotors are instances)
+      b.cyl([x, H + 0.001, RACK.fanZ], 0.175, 0.006, 'metal', { n: 16 });
+      b.cyl([x, H + 0.003, RACK.fanZ], 0.155, 0.008, 'port', { n: 16 });
+    }
     b.box([0.38, H - 0.06, D / 2 - 0.004], [0.02, 0.02, 0.008], 'blink');
     const top = P + 0.04 + RACK.units * U, free = new Array(RACK.units).fill(true);
     (used || []).forEach(([u0, n]) => { for (let k = u0; k < u0 + n && k < RACK.units; k++) free[k] = false; });
@@ -540,6 +558,15 @@
     b.box([0, H - t * 0.55, d / 2 + 0.002], [w - 0.08, t * 0.45, 0.006], tone || 'net0');
     return { data: b.data(), count: b.count() };
   }
+  /* a server tray on a table: a flat metal chassis with low side walls, the blades of the containers stand in it */
+  function tray(w, d) {
+    const b = builder(), H = TABLE.h, t = 0.035;
+    b.box([0, H + t / 2, 0], [w, t, d], 'metal', { r: 0.008 });
+    for (const x of [-1, 1]) b.box([x * (w / 2 - 0.012), H + t + 0.05, 0], [0.024, 0.1, d], 'body2', { r: 0.006 });
+    b.box([0, H + t + 0.03, -d / 2 + 0.012], [w - 0.05, 0.06, 0.024], 'body2', { r: 0.006 });
+    b.box([w / 2 - 0.06, H + t / 2, d / 2 + 0.002], [0.03, 0.012, 0.006], 'blink');
+    return { data: b.data(), count: b.count(), top: H + t };
+  }
   /* the rod of an access point from the top of its disc up to the ceiling, with a small mounting plate */
   function rod(len) {
     const b = builder();
@@ -548,5 +575,5 @@
     return { data: b.data(), count: b.count() };
   }
 
-  return { TOKENS, tok, EMISSIVE, FLOATS, TYPES, U, RACK, TABLE, mesh, spec, rack, table, rod, builder, bounds: boundsOf };
+  return { TOKENS, tok, EMISSIVE, FLOATS, TYPES, U, RACK, TABLE, mesh, spec, rack, table, tray, rod, builder, bounds: boundsOf };
 });

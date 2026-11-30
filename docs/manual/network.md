@@ -111,20 +111,23 @@ address (`#/network?bus=1`). The export (PDF, SVG, diagram file) keeps the usual
 The third face, **3D**, shows the network as a small data centre you can walk around in:
 
 - **Racks along the back wall** hold the network gear: the gateway at the top, then the switches, then storage and servers,
-  each as a little 19-inch unit with its port row and blinking lights. A larger network gets a second rack (or more).
+  each as a little 19-inch unit with its port row and blinking lights, and fans turning in the roof. A larger network gets a
+  second rack (or more). A card beside each rack names its units from top to bottom, each with the light of its live grade.
 - **One table per network** (VLAN or address range) stands in front of the racks, with a sign in the network's colour and a
   little model of every device on it. Containers, guests on a host and the devices of a smart-home radio network stand on
-  the table of their network too; a table whose devices are all outside the physical chain says *Not in the chain yet*.
+  the table of their network too; the containers of a host stand as small server blades in a tray, with a strip of lights and
+  the colour of the host's network. A table whose devices are all outside the physical chain says *Not in the chain yet*.
 - **Access points hang from the ceiling** above the table that holds most of their clients; the **Internet** is a plate on
   the back wall above the gateway's rack.
 - **Every kind of device has its own model**: laptop, desk computer, phone and tablet on a stand, TV, printer, speaker, game
   console, smart plug, bulb, sensor, robot vacuum, camera, single-board computer, mini PC, hub, container, guest, and an
   open cardboard box with a question mark for an unknown device. The model follows the kind the classifier gave and neutral
   words in the name (*laptop*, *speaker*, *console*, *plug*, *light* …); change the kind on the device's card and the model
-  follows. Small things are shown a little larger than life so they stay readable.
+  follows. Devices are shown a little larger than life so they stay readable, and screens glimmer softly.
 - **Cables run like real ones.** A patch cable sags between two units of a rack; a cable to a table drops from its port to
   the floor, runs along the aisle in front of the racks and climbs the back edge of its table. Cables have the colour of
-  their network, uplinks are thicker, and the cable of an access point climbs the rack and hangs across to the ceiling.
+  their network, uplinks are thicker, and the cable of an access point runs along the floor too and climbs a riser behind its
+  table to the ceiling.
   Measured traffic runs along a cable as small glowing packets (more traffic, more packets), and a busy cable glows.
 - **Radio flies through the air.** From the access point, packets fly in arcs to its wireless devices, coloured by band
   (2.4, 5 and 6 GHz; smart-home radio networks have a colour of their own). A device with a weak signal gets slower,
@@ -134,9 +137,12 @@ The third face, **3D**, shows the network as a small data centre you can walk ar
   switch, access point) turns red and gets a warning light, on its rack or under its disc; a busy device glows and bobs a
   little. The legend in the corner names only what the room shows.
 - **Turn, tilt and zoom:** drag with the mouse or one finger; right drag or *Shift* + drag moves the room; the wheel or
-  two fingers zoom. The buttons on the right zoom, turn and go back to the whole room. Switching to 3D flies into the room.
+  two fingers zoom. The buttons on the right zoom, turn and go back to the starting view. Switching to 3D flies into the
+  room and ends close on the racks and the main table (the network table with most devices); zooming out reaches the whole
+  room. Names of the devices on the tables appear as the camera comes closer, signs appear where their table is large enough,
+  and a name never covers another (it waits until there is room).
 - **Keyboard:** the scene is one tab stop. Arrows turn and tilt (*Shift* + arrows move), `+` and `-` zoom, `0` goes back
-  to the whole room, `Page Down` / `Page Up` walk the chain element by element (the camera flies there, the element is
+  to the starting view, `Page Down` / `Page Up` walk the chain element by element (the camera flies there, the element is
   read out and named in the corner with where it stands, e.g. *In rack 1* or *On the table Main*), `Home` and `End` jump
   to its ends, a letter jumps to the next name that starts with it, `Enter` or `Space` opens the card. The element in
   focus lifts a little (a rack unit slides out like a drawer).
@@ -153,7 +159,7 @@ The third face, **3D**, shows the network as a small data centre you can walk ar
   is hidden or out of view. With reduced motion in the system settings nothing flies, blinks or turns: the cables only glow
   with their traffic.
 - **Large networks** stay fluid: every kind of model is drawn once for all its devices, devices far from the camera use a
-  simpler model, and from 60 devices on only the network gear and the device in focus carry a name.
+  simpler model, and from 90 devices on only the network gear and the device in focus carry a name.
 - The text alternative is the **tree** face (and the announcements of the 3D view); everything the room shows is there as
   a line.
 - `#/network?v=3d` opens the 3D view directly; the command palette has *Go to 3D view of the network*.

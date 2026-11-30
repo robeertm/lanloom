@@ -179,11 +179,23 @@ out.dots = [S.dotCount(3.5, 0, 14), S.dotCount(100, 0, 14), S.dotCount(0.4, 0.7,
 const cam = S.fitCamera(L.bounds, 16 / 9), m = S.orbit(cam, 16 / 9), c = S.project(m.vp, [cam.tx, cam.ty, cam.tz], 1600, 900);
 out.centre = [Math.round(c.x), Math.round(c.y)];
 out.behind = S.project(m.vp, [m.eye[0] * 3 - cam.tx * 2, m.eye[1] * 3 - cam.ty * 2, m.eye[2] * 3 - cam.tz * 2], 1600, 900);
-// the whole room is in the picture from the starting camera (corners of the floor and the rack tops)
+// the starting camera is close and slanted: the rack and the main table fill the picture; mode 'room' shows the whole room
+const inPic = (mm, p, W, H, mg) => { const q = S.project(mm.vp, p, W, H); return !!q && q.x > -mg && q.x < W + mg && q.y > -mg && q.y < H + mg; };
+const mainIsl = L.islands[L.main];
+out.mainZone = mainIsl ? mainIsl.zone : null;
+const rackTop = [0, 2.1, 0.47], rackFoot = [0, 0, 0.47];
+const tableC = [[mainIsl.x0, 0.62, mainIsl.z0], [mainIsl.x1, 0.62, mainIsl.z0], [mainIsl.x0, 0.62, mainIsl.z1], [mainIsl.x1, 0.62, mainIsl.z1]];
+out.focusInView = [rackTop, rackFoot].concat(tableC).every(p => inPic(m, p, 1600, 900, 2));
+const pT = S.project(m.vp, rackTop, 1600, 900), pF = S.project(m.vp, rackFoot, 1600, 900);
+out.rackPx = Math.round(Math.abs(pF.y - pT.y));                                // the rack stands tall in the picture
+const camR = S.fitCamera(L.bounds, 16 / 9, 'room'), mR = S.orbit(camR, 16 / 9);
 const corners = [[L.room.x0, 0, L.room.z1], [L.room.x1, 0, L.room.z1], [L.room.x0, 0, L.room.z0], [L.room.x1, 2.1, L.room.z0]];
-out.roomInView = corners.map(p => S.project(m.vp, p, 1600, 900)).every(p => p && p.x > -40 && p.x < 1640 && p.y > -40 && p.y < 940);
-// an upright phone starts closer: the rack is in the picture, the room is larger than the screen
+out.roomInView = corners.every(p => inPic(mR, p, 1600, 900, 40)) && camR.dist > cam.dist;
 const camP = S.fitCamera(L.bounds, 390 / 700), mP = S.orbit(camP, 390 / 700);
-const rackP = S.project(mP.vp, [0, 2.1, 0], 390, 700), rackP0 = S.project(mP.vp, [0, 0, 0], 390, 700);
-out.roomInViewPhone = !!rackP && rackP.x > 0 && rackP.x < 390 && rackP.y > 0 && rackP.y < 700 && rackP0.y < 700 && camP.dist < cam.dist * 1.6;
+out.roomInViewPhone = [rackTop, rackFoot].every(p => inPic(mP, p, 390, 700, 2)) && camP.dist < S.fitCamera(L.bounds, 390 / 700, 'room').dist;
+// containers of a host stand as blades in a tray, in the colour of the host's network; devices never outgrow their cell
+const ct = by('ct1'), trayIsl = L.islands[ct.island];
+out.blades = { type: ct.type, tray: !!trayIsl.tray, tone: ct.tone, hostTone: (L.islands.find(i => i.zone === 'net:a') || {}).tone, spacing: Math.round(Math.abs(by('ct2').x - ct.x) * 100) / 100 };
+out.scaleOk = L.nodes.filter(n => n.place === 'table' && n.type !== 'blade').every(n => { const sp = M.spec(n.type); return sp.w * n.scale <= 0.92 * 0.9 + 1e-9 && sp.d * n.scale <= 0.86 * 0.92 + 1e-9; });
+out.bigger = { phone: by('ph').scale, laptop: by('lap').scale, tv: by('tv').scale };
 process.stdout.write(JSON.stringify(out));

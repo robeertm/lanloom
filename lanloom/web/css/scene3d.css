@@ -44,6 +44,18 @@
   .s3d-zzz > span:nth-child(3) { transform: translate(13px, -20px); }
 }
 
+/* the card beside a rack: its units from top to bottom, each with the light of its live grade */
+.s3d-rack { position: absolute; left: 0; top: 0; margin: 0; padding: 5px 9px 6px; list-style: none; display: flex; flex-direction: column; gap: 1px;
+  max-width: 190px; border-radius: var(--ll-radius-md); background: var(--ll-pcb-legend-bg); border: 1px solid var(--ll-border);
+  border-left: 3px solid var(--ll-pcb-silk-2); box-shadow: var(--ll-shadow-1); will-change: transform; }
+.s3d-rack__unit { display: flex; align-items: center; gap: 6px; font-size: var(--ll-fs-xs); line-height: 16px; color: var(--ll-text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s3d-rack__unit::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--s3d-dot, var(--ll-grade-unknown)); }
+.s3d-rack__unit.is-asleep { color: var(--ll-text-3); }
+.s3d-rack__unit.is-alarm { color: var(--ll-danger-text); font-weight: var(--ll-fw-semibold); }
+.s3d-rack__unit.is-alarm::before { background: var(--ll-danger); }
+.s3d-rack__unit.is-focus { color: var(--ll-accent-text); font-weight: var(--ll-fw-semibold); }
+
 .s3d-focus { position: absolute; left: 12px; bottom: 12px; max-width: min(380px, calc(100% - 80px)); display: flex; flex-direction: column; gap: 2px;
   padding: 8px 12px; border-radius: var(--ll-radius-md); background: var(--ll-surface); border: 1px solid var(--ll-border); box-shadow: var(--ll-shadow-1);
   font-size: var(--ll-fs-sm); pointer-events: none; }
@@ -85,6 +97,9 @@
   .s3d-soft { right: 60px; left: 8px; max-width: none; }
   .s3d-fallback { flex-wrap: wrap; }
   .s3d-sign { max-width: 150px; padding: 1px 8px 2px; }
+  .s3d-rack { max-width: 128px; padding: 3px 6px 4px; }
+  .s3d-rack__unit { font-size: var(--ll-fs-2xs); line-height: 13px; gap: 4px; }
+  .s3d-rack__unit::before { width: 6px; height: 6px; }
   .s3d-sign__name { font-size: var(--ll-fs-xs); line-height: 14px; }
   .s3d-sign__sub { display: none; }
 }

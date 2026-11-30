@@ -41,6 +41,7 @@ def test_network_gear_in_the_rack_devices_on_tables_access_points_on_the_ceiling
     assert p["ap"] == "ceiling" and p["ap2"] == "ceiling"
     assert p["rs"] == "table" and r["type"]["rs"] == "hub"                         # a radio coordinator stands on its network's table
     assert all(p[x] == "table" for x in ("pc", "ph", "tv", "pl", "lap", "cam", "vm", "ct1", "s1", "odd"))
+    assert r["type"]["ct1"] == "blade"
     assert r["rackOrder"] == ["gw", "sw", "nas", "host"] and r["rackTopDown"] and r["racks"] == 1   # gateway on top, then switches, storage, servers
 
 
@@ -109,7 +110,7 @@ def test_models_are_small_closed_and_carry_tokens_only():
         assert m["tri"], t
         assert 0 < m["v1"] <= m["v0"] <= 2400, (t, m)                           # the simple model is never bigger than the full one
     without = {t for t, m in r["models"].items() if "led" not in m["toks"]}
-    assert without <= {"rotor", "beacon", "internet", "phone", "tablet"}, without   # every device has a status light (phones: the screen)
+    assert without <= {"rotor", "fantop", "beacon", "internet", "phone", "tablet"}, without   # every device has a status light (phones: the screen)
     assert "mark" in r["models"]["unknown"]["toks"] and "cardboard" in r["models"]["unknown"]["toks"]   # the box with a question mark
     assert "pcb" in r["models"]["sbc"]["toks"] and "screen" in r["models"]["laptop"]["toks"] and "lamp" in r["models"]["bulb"]["toks"]
     assert r["models"]["phone"]["scale"] > 1                                      # small things are shown a little larger than life
@@ -141,10 +142,21 @@ def test_cable_tube_and_helpers():
     assert d["n"] == 1
 
 
-def test_camera_shows_the_whole_room():
+def test_camera_starts_close_on_the_rack_and_the_main_table():
     r = node()
     assert r["centre"] == [800, 450] and r["behind"] is None
-    assert r["roomInView"] and r["roomInViewPhone"]
+    assert r["mainZone"] == "net:b"                                               # the network table with most devices
+    assert r["focusInView"] and r["rackPx"] > 200                                 # rack and main table fill the picture
+    assert r["roomInView"]                                                        # zooming out reaches the whole room
+    assert r["roomInViewPhone"]
+
+
+def test_containers_are_blades_in_a_tray_and_devices_are_larger_than_life():
+    r = node()
+    b = r["blades"]
+    assert b["type"] == "blade" and b["tray"] and b["tone"] == b["hostTone"] and b["spacing"] == 0.17
+    assert r["scaleOk"]                                                           # never wider or deeper than its cell
+    assert r["bigger"]["phone"] > 1.5 and r["bigger"]["laptop"] > 1.2
 
 
 def test_assets_are_shipped_and_loaded_in_order():
