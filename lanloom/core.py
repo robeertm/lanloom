@@ -2271,7 +2271,10 @@ class Core:
         A switch cannot tell apart the devices behind one of its ports: the figures a controller gives for a cable client are
         the figures of its port. They only belong to the client when it is the only cable client the controller lists on that
         port, and never to a guest of a hypervisor (link ``virtual``): every guest of a host would carry the traffic of all
-        guests and of the host itself (#40). Such clients get nothing from the controller."""
+        guests and of the host itself (#40). Such clients get nothing from the controller.
+
+        A cable above several clients carries only what cannot have stayed among them: a copy from one device to another on
+        the same switch runs from port to port and never reaches the cable up to the router (#41, see ``_beyond_cable``)."""
         rows = [c for c in ev.get("clients") or [] if isinstance(c, dict) and c.get("mac")]
         if not any(any(f in c for f in ("rate", "down", "up")) for c in rows):
             return
@@ -2298,6 +2301,7 @@ class Core:
         links = self.topology()["links"]
         router = self.ip_to_device.get(self.gateway_ip) if self.gateway_ip else None
         own = self._own_id()
+        below = {}                                          # cable -> [(toward, from)] of every client beneath it
         for c in rows:
             down, up = rates[c["mac"]]
             b0, b1 = int(round(down * window)), int(round(up * window))     # 0 = toward the client, 1 = from it
@@ -2315,13 +2319,32 @@ class Core:
                 parent = links[node]["parent"]
                 trace = "p:%s:%s" % (parent, node)
                 if now - self.port_exact.get(trace, 0) >= 180:
-                    old = self.spread.get(trace)
-                    carry0, carry1 = (old[0], old[1]) if old else (0, 0)
-                    self.spread[trace] = [carry0 + b0, carry1 + b1, window]
+                    below.setdefault(trace, []).append((b0, b1))
                 if parent == router or parent in seen:
                     break
                 seen.add(parent)
                 node = parent
+        for trace, loads in below.items():
+            b0, b1 = self._beyond_cable(loads)
+            if b0 + b1 <= 0:
+                continue
+            old = self.spread.get(trace)
+            carry0, carry1 = (old[0], old[1]) if old else (0, 0)
+            self.spread[trace] = [carry0 + b0, carry1 + b1, window]
+
+    @staticmethod
+    def _beyond_cable(loads: list) -> tuple:
+        """(toward, from) the clients beneath one cable, without what may have stayed among them (#41): bytes one of them
+        sends and another receives can run from port to port inside the switch and never cross the cable. ``loads`` holds
+        (toward the client, from the client) per client. The most that can stay inside is a flow from senders to receivers
+        that never pairs a client with itself; by the max-flow min-cut theorem it is the smallest of all sent, all received
+        and, for every client k, all sent and received by the others (a client alone keeps its whole cable). The rest left
+        or entered through the cable. A lower bound: one device downloading from the internet while another uploads reads
+        as traffic between them."""
+        down = sum(b0 for b0, _ in loads)
+        up = sum(b1 for _, b1 in loads)
+        inside = min([down, up] + [down + up - b0 - b1 for b0, b1 in loads])
+        return down - inside, up - inside
 
     def ap_names(self) -> dict:
         """{access point key (hardware address): name} of the access points this site's controller adapters read and

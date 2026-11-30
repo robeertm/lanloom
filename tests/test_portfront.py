@@ -401,6 +401,48 @@ def test_the_tile_of_a_wireless_client_and_its_line_show_the_rate_in_the_live_fr
     assert frame["metrics"]["d-3c005e300005"].startswith("2.5")                        # and the tile names the rate
 
 
+# ---------------------------------------------------------------------- traffic that stays inside a switch (#41)
+def two_ev(radio: dict, wired: dict) -> dict:
+    """One reading with the wireless client behind the access point and the wired client on the switch."""
+    rows = [dict({"mac": "3c:00:5e:30:00:05", "ip": "192.168.50.50", "medium": "radio", "parent_mac": "02:00:00:00:00:03"}, **radio),
+            dict({"mac": "3c:00:5e:30:00:01", "ip": "192.168.50.51", "medium": "wired", "parent_mac": "02:00:00:00:00:02",
+                  "port": 11}, **wired)]
+    return {"type": "topology", "source": "controller", "t": 1.0, "devices": [], "clients": rows}
+
+
+def book_pair(c, radio_up_per_s: int, wired_rate: int, radio_rate: int = 0) -> None:
+    c.book_client_rates("k", two_ev({"rate": radio_rate, "up": 0}, {"rate": wired_rate, "up": 0}), T)
+    c.spread.clear()
+    c.book_client_rates("k", two_ev({"rate": radio_rate, "up": 60 * radio_up_per_s}, {"rate": wired_rate, "up": 0}), T + 60)
+
+
+def test_a_copy_between_two_devices_on_one_switch_stays_off_the_cable_to_the_router(client_core):
+    book_pair(client_core, radio_up_per_s=1_000_000, wired_rate=1_000_000)       # wireless -> wired, 8 Mbit/s, all inside the switch
+    assert client_core.spread["p:d-ap:d-3c005e300005"] == [0, 60_000_000, 60]    # the sender's own line
+    assert client_core.spread["p:d-sw:d-ap"] == [0, 60_000_000, 60]               # the access point's uplink carries it
+    assert client_core.spread["p:d-sw:d-3c005e300001"] == [60_000_000, 0, 60]     # the receiver's cable
+    assert "p:d-gw:d-sw" not in client_core.spread                               # the switch's uplink to the router stays dark
+
+
+def test_what_cannot_have_stayed_inside_still_runs_up_to_the_router(client_core):
+    book_pair(client_core, radio_up_per_s=1_000_000, wired_rate=3_000_000)       # the wired device receives three times as much
+    assert client_core.spread["p:d-gw:d-sw"] == [120_000_000, 0, 60]              # the rest came from beyond the switch
+    assert client_core.spread["p:d-sw:d-3c005e300001"] == [180_000_000, 0, 60]
+    client_core.spread.clear()
+    client_core.client_seen.clear()
+    book_pair(client_core, radio_up_per_s=2_000_000, wired_rate=500_000, radio_rate=250_000)
+    assert client_core.spread["p:d-gw:d-sw"] == [15_000_000, 90_000_000, 60]      # 1.5 MB/s up and 0.25 MB/s down left the switch
+
+
+def test_a_client_never_pairs_with_itself():
+    from lanloom.core import Core
+    assert Core._beyond_cable([(5000, 7000)]) == (5000, 7000)                    # alone: its whole cable
+    assert Core._beyond_cable([(5000, 7000), (0, 0)]) == (5000, 7000)            # an idle neighbour takes nothing away
+    assert Core._beyond_cable([(10, 0), (0, 10), (10, 10)]) == (0, 0)            # everything can have stayed inside
+    assert Core._beyond_cable([(10, 10), (10, 10)]) == (0, 0)                    # two devices swapping files
+    assert Core._beyond_cable([(30, 0), (0, 10), (0, 5)]) == (15, 0)
+
+
 # ---------------------------------------------------------------------- devices behind one switch port (#40)
 @pytest.fixture()
 def guest_core(monkeypatch):

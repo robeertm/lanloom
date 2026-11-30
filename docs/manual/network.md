@@ -51,7 +51,10 @@ in?".
   using those, and the host's own traffic is never counted twice. A switch cannot tell apart the devices behind one of its
   ports, so the controller's figures for a wired client are those of its port: they are only used when the client is the
   only wired client the controller lists on that port, and never for a guest of a virtual machine host (every guest would
-  otherwise show the traffic of all guests and of the host).
+  otherwise show the traffic of all guests and of the host). A cable with several clients beneath it shows only what cannot
+  have stayed among them: a copy from one device to another on the same switch runs from port to port inside the switch,
+  so it lights the two devices' own lines but not the cable from that switch up to the router. This is a lower bound - while
+  one device downloads from the internet and another below the same cable uploads, the cable shows less than it carries.
 - **Quiet devices.** A network with more than 12 devices folds the ones that idle by nature (smart devices, printers,
   media players) into one tile *N quiet devices*; a click unfolds them (remembered per network). A device that is down or
   interrupted never folds, and a card opened by address or from the search unfolds its network.
