@@ -84,5 +84,7 @@
   .s3d-hint { display: none; }
   .s3d-soft { right: 60px; left: 8px; max-width: none; }
   .s3d-fallback { flex-wrap: wrap; }
-  .s3d-sign { max-width: 150px; }
+  .s3d-sign { max-width: 150px; padding: 1px 8px 2px; }
+  .s3d-sign__name { font-size: var(--ll-fs-xs); line-height: 14px; }
+  .s3d-sign__sub { display: none; }
 }

@@ -555,7 +555,24 @@
       return r.w > 0 && r.h > 0 ? r : { w: Math.min(160, 7 * e.textContent.length + 10), h: 22 };
     }
     const liftY = n => { const l = st.lift.get(n.id) || 0; return n.place === 'table' ? 0.1 * l : n.place === 'ceiling' ? -0.1 * l : 0; };
+    // how much of the stage, from its top, no bar covers (a phone's tab bar lies over the bottom of the view): measured when the
+    // size changes, so names and signs stay where they can be read
+    let freeH = null, freeKey = '';
+    function usableHeight(w, h) {
+      const key = w + 'x' + h;
+      if (key === freeKey && freeH != null) return freeH;
+      freeKey = key; freeH = h;
+      try {
+        const r = stage.getBoundingClientRect(), x = r.left + r.width / 2;
+        for (let y = Math.min(r.bottom, win.innerHeight) - 2, k = 0; y > r.top + h * 0.5 && k < 40; y -= 8, k++) {
+          const e2 = doc.elementFromPoint(x, y);
+          if (!e2 || rootEl.contains(e2)) { freeH = Math.max(h * 0.5, y - r.top); break; }
+        }
+      } catch (e) { freeH = h; }
+      return freeH;
+    }
     function placeLabels(m, w, h) {
+      h = usableHeight(w, h);
       const signs = [];
       const focusIsl = new Set([st.focus, st.hover, st.selected].map(id => id && st.nodeById.get(id)).filter(Boolean).map(n => n.island));
       (st.signs || []).forEach(s => {

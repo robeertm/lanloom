@@ -41,6 +41,7 @@ def main():
     ap.add_argument("--app", action="store_true", help="also the real app in demo mode: the documentation pictures of the 3D view")
     ap.add_argument("--only-app", action="store_true", help="only the documentation pictures of the app")
     ap.add_argument("--engines", default="chromium,webkit", help="which cells: chromium (1512) and/or webkit (390)")
+    ap.add_argument("--shots", default="", help="only these documentation pictures (comma separated file names)")
     ap.add_argument("--still", action="store_true", help="documentation pictures with reduced motion (a slow host: no packets in flight)")
     ap.add_argument("--themes", default="light,dark")
     a = ap.parse_args()
@@ -66,7 +67,7 @@ def main():
         cells, a.app, a.quick = [], True, True
     with sync_playwright() as pw:
         if a.app:
-            app_pictures(pw, a.out, check, res, still=a.still)
+            app_pictures(pw, a.out, check, res, still=a.still, only=[x for x in a.shots.split(",") if x])
         for engine, w, h, mobile in cells:
             browser = getattr(pw, engine).launch(args=GL_ARGS if engine == "chromium" else [])
             for theme in a.themes.split(","):
@@ -81,7 +82,7 @@ def main():
                     errs = []
                     page.on("pageerror", lambda e, errs=errs: errs.append(str(e)[:200]))
                     page.on("console", lambda m, errs=errs: errs.append(m.text[:200]) if m.type == "error" else None)
-                    url = "%s/tests/ui/scene3d.html?net=%s&theme=%s&soft=1" % (base, net, theme)
+                    url = "%s/tests/ui/scene3d.html?net=%s&theme=%s&soft=1&live=0" % (base, net, theme)
                     page.goto(url, wait_until="domcontentloaded")
                     st = page.evaluate("() => window.__ready")
                     if not st:
@@ -130,9 +131,15 @@ def main():
                         check(d1 < d0, "zoom button zooms (%.1f -> %.1f)" % (d0, d1), name)
                         box = page.locator(".s3d-tool").first.bounding_box()
                         check(box["width"] >= 44 and box["height"] >= 44, "tool buttons are big enough to tap (%dx%d)" % (box["width"], box["height"]), name)
+                    # live traffic: packets on the cables and through the air (a picture in flight where the host is quick enough)
+                    page.evaluate("() => { window.__pump(); window.__timer = setInterval(window.__pump, 1000); }")
+                    page.wait_for_timeout(3500)
+                    try:
+                        page.screenshot(path=os.path.join(a.out, "room-%s-live.png" % name), timeout=60000)
+                    except Exception as e:
+                        print("note: no live picture on this host (%s)" % str(e).splitlines()[0][:80], flush=True)
                     if not a.quick:
                         # frame budget under live traffic: frames per second over 5 s, draw time, memory
-                        page.evaluate("() => { window.__pump(); }")
                         m = page.evaluate("""async () => {
                           const s = window.__s3d; const f0 = s.stats().frames; const t0 = performance.now();
                           await new Promise(r => setTimeout(r, 5000));
@@ -154,7 +161,7 @@ def main():
             browser = pw.chromium.launch(args=GL_ARGS)
             ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
             page = ctx.new_page()
-            page.goto("%s/tests/ui/scene3d.html?net=home&theme=light&soft=1" % base)
+            page.goto("%s/tests/ui/scene3d.html?net=home&theme=light&soft=1" % base, wait_until="domcontentloaded")
             page.evaluate("() => window.__ready")
             page.wait_for_timeout(3000)
             for _ in range(3):
@@ -170,7 +177,7 @@ def main():
             ctx.close()
             ctx = browser.new_context(viewport={"width": 1280, "height": 800})
             page = ctx.new_page()
-            page.goto("%s/tests/ui/scene3d.html?net=home&theme=light&soft=1&motion=off" % base)
+            page.goto("%s/tests/ui/scene3d.html?net=home&theme=light&soft=1&motion=off" % base, wait_until="domcontentloaded")
             page.evaluate("() => window.__ready")
             page.wait_for_timeout(2500)
             page.evaluate("() => window.__pump()"); page.wait_for_timeout(600)
@@ -195,7 +202,7 @@ def free_port():
         return so.getsockname()[1]
 
 
-def app_pictures(pw, out, check, res, still=False):
+def app_pictures(pw, out, check, res, still=False, only=None):
     """The documentation pictures from the real app in demo mode (signed in through a trusted header, as behind an auth proxy):
     docs/screenshots/network-3d-light.png (1512, light), network-3d-dark-card.png (1512, dark, an access point with its card open),
     network-3d-phone-dark.png (393 x 852 at 2x, dark, WebKit). The note about the software renderer is hidden: a real graphics card
@@ -225,6 +232,8 @@ def app_pictures(pw, out, check, res, still=False):
                  ("chromium", 1512, 980, "dark", False, "network-3d-dark-card.png", "ap"),
                  ("webkit", 393, 852, "dark", True, "network-3d-phone-dark.png", None)]
         for engine, w, h, theme, mobile, name, card in shots:
+            if only and name not in only:
+                continue
             browser = getattr(pw, engine).launch(args=GL_ARGS if engine == "chromium" else [])
             opts = dict(viewport={"width": w, "height": h}, color_scheme=theme, locale="en-GB",
                         reduced_motion="reduce" if still else "no-preference")
