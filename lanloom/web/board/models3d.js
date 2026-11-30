@@ -530,7 +530,7 @@
     });
     return { data: b.data(), count: b.count(), top };
   }
-  /* a table for one network: legs, the top with soft corners and a stripe of the network's colour along the front edge */
+  /* a table for one network: legs, the top with soft corners and a band of the network's colour along the front edge */
   const TABLE = { h: 0.62, top: 0.05 };
   function table(w, d, tone) {
     const b = builder(), H = TABLE.h, t = TABLE.top;
