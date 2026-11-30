@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.69.4] – 2026-11-30
+
+1.69.0, 1.69.1, 1.69.2 and 1.69.3 below were not released on their own; they are part of this release.
+
 ### Fixed
 - Phones: the name of a part in a dependency row is a fingertip high again. In the *Depends on* list of a device card (and in the rows of the failure chain and of an incident) the linked name was an 18 px line with the reason right under it, so the tap area could only grow to about 32 px and a finger easily hit the line below. On a phone the name now takes a 44 px line of its own; wide screens are unchanged.
 
