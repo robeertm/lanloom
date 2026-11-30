@@ -137,6 +137,20 @@ SWITCH_INFO = {CORE: {"mac": CORE, "ip": "192.168.10.2", "portList": _PL, "model
 SWITCH_STAT = {CORE: {"name": "Core switch", "portNum": 8, "ports": _ST, "supportPoe": True, "uplink": {"mac": GW, "port": 5, "name": "Edge gateway"}}}
 
 
+def port_overview(linked, chassis=None, switch=CORE):
+    """Rows of the site-wide port overview (``switches/ports/overview``, same port state as ``switches/ports/counters``)
+    for the eight ports of a switch: ``linked`` {port: speed code}, ``chassis`` {port: LLDP neighbour chassis ID}."""
+    rows = []
+    for i in range(1, 9):
+        ps = {"port": i, "linkStatus": 1 if i in linked else 0, "linkSpeed": linked.get(i, 0), "poe": i == 3, "poePower": 6.1 if i == 3 else 0.0,
+              "rx": 10, "tx": 20}
+        if chassis and i in chassis:
+            ps.update(chassisId=chassis[i], chassisIdSubtype=4, portId=chassis[i], portIdSubtype=3)
+        rows.append({"switchMac": switch, "switchName": "Core switch", "port": i, "portName": "Port %d" % i, "disable": False, "type": 1,
+                     "supportPoe": True, "connectedStatus": 0 if i in linked else 1, "portStatus": ps})
+    return rows
+
+
 def acl_page_for(scope):
     return {"gateway": ACL_GATEWAY, "switch": ACL_SWITCH, "eap": ACL_EAP}[scope]
 

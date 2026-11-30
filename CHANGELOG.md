@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Omada: an access point whose own wired uplink names the switch but no port now gets its port, and the ports of a switch whose port statistics do not arrive show their real link state. Some controller releases answer the per-switch port statistics with `HTTP 404` and leave the port out of the access point's wired uplink, so 1.68.0 drew the cable to the right switch, but without a port, and the switch's ports read *Not reported*. Lanloom now also reads the site-wide port overview of the switches (or, where that is missing, the port counters, which carry the same port state) for switches whose statistics did not arrive: each port's link, speed, power over Ethernet and LLDP neighbour. The port of the access point then comes from the LLDP neighbour on that switch; failing that, from the one linked port of that switch that nothing else explains (no wired client, no other device's uplink, no LLDP neighbour, the access point's speed), and only while the access point is the only device on that switch without a port. Two such ports, a port without a state, or a second device without a port leave the port empty rather than guessed. Read once in each five-minute poll, only when a switch's statistics are missing; the connection test counts those switches under *port state (switches)* and names the reply of each source that did not answer.
+
 ## [1.69.0] – 2026-11-30
 
 ### Added

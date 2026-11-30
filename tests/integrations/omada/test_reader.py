@@ -83,6 +83,8 @@ def test_read_allow_list_holds_gets_and_the_token_exchange_only():
     ("PATCH", "/openapi/v1/%s/sites/%s/aps/02-00-5E-20-00-04/uplink-config" % (fx.CID, fx.SITE_ID), {}),
     ("GET", "/openapi/v1/%s/sites/%s/aps/02-00-5E-20-00-04/wired-uplink/x" % (fx.CID, fx.SITE_ID), None),
     ("GET", "/openapi/v1/%s/sites/%s/switches/02-00-5E-20-00-02/lldp-neighbors?page=1&pageSize=100&searchKey=x" % (fx.CID, fx.SITE_ID), None),
+    ("GET", "/openapi/v1/%s/sites/%s/switches/ports/overview/x" % (fx.CID, fx.SITE_ID), None),
+    ("GET", "/openapi/v1/%s/sites/%s/switches/ports/poe-info?page=1&pageSize=100" % (fx.CID, fx.SITE_ID), None),
     ("GET", "/openapi/authorize/token?grant_type=client_credentials", None),
     ("POST", "/openapi/authorize/token?grant_type=client_credentials", {"omadacId": "x", "client_id": "y"}),
     ("POST", "/openapi/authorize/token?grant_type=client_credentials", {"omadacId": "x", "client_id": "y", "client_secret": "z", "extra": 1}),
@@ -198,11 +200,12 @@ def test_test_probe_counts(ctl):
 def test_test_probe_tells_why_the_port_state_is_missing(ctl):
     ctl.missing = {"stat/switches"}
     _, _, details = asyncio.run(reader(ctl).test())
-    assert details["port_state"] == [0, 1] and details["port_state_reply"] == "HTTP 404" and details["ports"] == 8
+    assert details["port_state"] == [0, 1] and details["ports"] == 8
+    assert details["port_state_reply"] == "HTTP 404, overview: HTTP 404, counters: HTTP 404"
     ctl.missing = set()
     ctl.data["switch_stat"] = {}
     _, _, details = asyncio.run(reader(ctl).test())
-    assert details["port_state"] == [0, 1] and details["port_state_reply"] == "code -1600"
+    assert details["port_state"] == [0, 1] and details["port_state_reply"].startswith("code -1600, overview: ")
     assert "02" not in details["port_state_reply"]                                       # never an address
 
 
@@ -229,6 +232,51 @@ def test_without_port_statistics_the_access_point_asks_for_its_own_wired_uplink(
     assert not any("wired-uplink" in p for p in paths(ctl))
     _, _, details = asyncio.run(r.test())
     assert details["ap_uplinks"] == [1, 1] and details["port_state"] == [0, 1]
+
+
+def overview_case(ctl):
+    # the case of #32 on 1.68.0: no switch statistics, the wired uplink names the switch but no port
+    ctl.missing = {"stat/switches"}
+    for d in ctl.data["devices"]:
+        if d["mac"] == fx.HALL:
+            d["uplinkDeviceMac"] = ""
+    ctl.data["ap_uplinks"] = {fx.HALL: {"uplinkMac": fx.CORE, "linkStatus": 1, "linkSpeed": 3, "rate": 1000, "name": "Core switch"}}
+
+
+def test_without_port_statistics_the_site_wide_port_overview_gives_the_port_state_and_the_port(ctl):
+    overview_case(ctl)
+    ctl.data["port_overview"] = fx.port_overview({3: 3, 4: 3, 5: 3, 6: 2}, {3: fx.HALL, 5: fx.GW})
+    r = reader(ctl)
+    events = asyncio.run(r.poll(light=False))
+    assert "switches/ports/overview?page=1&pageSize=100" in paths(ctl)
+    assert not any("ports/counters" in p for p in paths(ctl))
+    assert hall_of(events) == {"mac": "02:00:5e:20:00:02", "port": "3", "own_port": None, "medium": "wired"}
+    ports = {p["idx"]: p for p in events[1]["state"]["ports"]}
+    assert ports[3]["link"] is True and ports[1]["link"] is False and ports[3]["speed"] == 1000
+    ctl.requests.clear()
+    assert hall_of(asyncio.run(r.poll(light=True)))["port"] == "3"
+    assert not any("ports/overview" in p for p in paths(ctl))                          # only the full poll asks
+    _, _, details = asyncio.run(r.test())
+    assert details["port_state"] == [1, 1] and details["port_state_reply"] is None and details["lldp"] == 2
+    assert details["ap_uplinks"] == [1, 1]
+
+
+def test_the_port_counters_stand_in_for_a_missing_overview(ctl):
+    overview_case(ctl)
+    ctl.data["port_counters"] = fx.port_overview({3: 3, 4: 3, 5: 3, 6: 2}, {5: fx.GW})   # no LLDP on port 3: the only free port
+    events = asyncio.run(reader(ctl).poll(light=False))
+    assert "switches/ports/counters?page=1&pageSize=100" in paths(ctl)
+    assert hall_of(events)["port"] == "3"
+
+
+def test_overview_rows_of_other_or_unknown_switches_are_ignored(ctl):
+    overview_case(ctl)
+    ctl.data["port_overview"] = fx.port_overview({3: 3}, {3: fx.HALL}, switch="02-00-5E-20-00-99")
+    r = reader(ctl)
+    raw = r.collect()
+    assert "switch_ports" not in raw
+    _, _, details = asyncio.run(r.test())
+    assert details["port_state"] == [0, 1] and "overview: no port state" in details["port_state_reply"]
 
 
 def test_an_access_point_whose_row_names_its_uplink_is_not_asked_again(ctl):

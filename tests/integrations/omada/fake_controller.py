@@ -141,6 +141,10 @@ class FakeController:
         if m:
             up = (self.data.get("ap_uplinks") or {}).get(m.group(1).upper())
             return self._send(h, 200, fx.wrap({"wiredUplink": up}) if up is not None else fx.wrap(None, -39303, "AP does not exist."))
+        m = re.fullmatch(r"switches/ports/(overview|counters)", rel)
+        if m:
+            rows = self.data.get("port_" + m.group(1))
+            return self._send(h, 200, fx.wrap(fx.page(rows, pg, size))) if rows is not None else self._send(h, 404, {})
         m = re.fullmatch(r"(switches|stat/switches)/([0-9A-Fa-f-]+)", rel)
         if m:
             src = self.data["switch_info" if m.group(1) == "switches" else "switch_stat"].get(m.group(2).upper())

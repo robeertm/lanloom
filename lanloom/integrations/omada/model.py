@@ -17,6 +17,8 @@ Input is a dict of raw replies keyed by area (whatever the read half could get; 
     switch_info   {mac: switch info}   port list with profile names
     switch_stat   {mac: switch statistics}   port states, uplink, neighbours
     switch_lldp   {mac: [LLDP neighbours]}   the switch's own port (``portId``) and the neighbour's chassis ID (``deviceId``)
+    switch_ports  {mac: [port rows]}   the site-wide port overview, only for switches whose statistics did not arrive:
+                  ``port``, ``portName``, ``disable``, ``portStatus`` (link, speed, PoE, LLDP neighbour ``chassisId``)
     ap_uplinks    {mac: wired uplink of an access point}   ``wiredUplink``: uplink device, its port, link state
 
 It builds::
@@ -217,11 +219,47 @@ def _mark_management(networks: list, infra_ips: list) -> None:
 HINT_MAX_S = 1800.0        # how long a full poll's switch-port picture may stand in for the light polls (``topology.STALE_S``)
 
 
+def port_rows(raw) -> dict:
+    """{switch mac: {port: row}} with the port state of each switch: its own port statistics (``ports``), else its rows of
+    the site-wide port overview. Both carry ``port``, ``disable``, ``type`` and ``portStatus``; the overview names a port
+    ``portName``, which is copied to ``name``."""
+    out = {}
+    for mac, st in _mac_map(raw, "switch_stat").items():
+        rows = {num(p.get("port")): p for p in st.get("ports") or [] if isinstance(p, dict) and num(p.get("port")) is not None}
+        out[mac] = rows
+    for mac, rows in _mac_map(raw, "switch_ports", list).items():
+        if mac in out:
+            continue
+        got = {}
+        for r in rows[:MAX_ITEMS]:
+            idx = num(r.get("port")) if isinstance(r, dict) else None
+            if isinstance(idx, int) and idx > 0 and idx not in got:
+                got[idx] = dict(r, name=r.get("name") or r.get("portName"))
+        out[mac] = got
+    return out
+
+
+def link_of(row):
+    """True / False from the ``portStatus`` of a port row (a switched-off port is down), None when the row tells nothing."""
+    row = _d(row)
+    ps = _d(row.get("portStatus"))
+    if row.get("disable"):
+        return False
+    st = num(ps.get("linkStatus"))
+    return True if st == 1 else (False if st == 0 else None)
+
+
 def lldp_map(raw) -> dict:
     """{switch mac: {port: {neighbour mac, ...}}} from the LLDP neighbour tables of the switches: ``portId`` is the switch's
     own port (else the number at the end of ``standardPort``), ``deviceId`` the neighbour's chassis ID - the hardware address
-    for the network devices of this family. Rows without both are left out."""
+    for the network devices of this family. Rows without both are left out. The port state of a port row adds its LLDP
+    neighbour (``chassisId``) when that is a hardware address."""
     out = {}
+    for mac, ports in port_rows(raw).items():
+        for idx, r in ports.items():
+            nb = norm_mac(_d(r.get("portStatus")).get("chassisId"))
+            if nb and nb != mac and link_of(r) is not False:
+                out.setdefault(mac, {}).setdefault(idx, set()).add(nb)
     for mac, rows in _mac_map(raw, "switch_lldp", list).items():
         for r in rows[:MAX_ITEMS]:
             if not isinstance(r, dict):
@@ -255,9 +293,13 @@ def port_uplinks(raw) -> dict:
     often do not). In this order: the access point's own wired uplink; the device a switch reports behind one of its ports
     (``downlink`` of the port statistics) or as the one LLDP neighbour on a port. A device seen behind two ports, behind the
     port that is its switch's own uplink, that is that switch's uplink, a gateway, or two switches that each see the other
-    are left out: the picture of a cable must not be a guess."""
+    are left out: the picture of a cable must not be a guess.
+
+    An access point whose wired uplink names the switch but no port (some controller releases leave the port out, #32) gets
+    the port from the same switch's statistics or LLDP, else from ``_only_free_port``."""
     rows = {norm_mac(d["mac"]): d for d in _first_by_mac(items(raw, "devices"))}
     out = ap_uplinks(raw)
+    open_ = {m for m, v in out.items() if not v.get("port")}          # switch known, port not
     stat = _mac_map(raw, "switch_stat")
     own = {}                                           # switch -> ({its uplink macs}, its uplink port)
     for mac, d in rows.items():
@@ -268,7 +310,9 @@ def port_uplinks(raw) -> dict:
     seen, bad = {}, set()
 
     def see(sw, idx, child):
-        if sw not in rows or child not in rows or child == sw or child in out or idx is None:
+        if sw not in rows or child not in rows or child == sw or idx is None:
+            return
+        if child in out and not (child in open_ and out[child]["mac"] == sw):
             return
         if str(rows[child].get("type") or "").lower() == "gateway":
             return
@@ -294,7 +338,50 @@ def port_uplinks(raw) -> dict:
         if (sw, child) in pairs:                       # each switch sees the other: which one is upstream is not known
             continue
         out[child] = {"mac": sw, "port": str(idx)}
+    for child in sorted(open_):
+        if not out[child].get("port"):
+            idx = _only_free_port(raw, rows, out, child)
+            if idx:
+                out[child] = {"mac": out[child]["mac"], "port": str(idx)}
     return out
+
+
+def _only_free_port(raw, rows, out, child):
+    """The port of an access point whose wired uplink names its switch but no port: the one port of that switch whose link
+    is up and that nothing else explains - no wired client, no other device's uplink, no LLDP neighbour, not the switch's
+    own uplink, the speed (when both sides tell it) the access point's - while the access point is the only device placed on
+    that switch without a port. Needs the link state of every port of the switch; otherwise, or with two such ports, None."""
+    sw = out[child]["mac"]
+    ports = port_rows(raw).get(sw) or {}
+    if not ports or any(link_of(r) is None for r in ports.values()):
+        return None
+    if any(v["mac"] == sw and not v.get("port") for m, v in out.items() if m != child):
+        return None                                    # two devices on this switch without a port: no telling which is which
+    taken = set()
+    for c in items(raw, "clients"):
+        wired, parent = _client_parent(c)
+        if wired and parent == sw and c.get("active") is not False and port_no(c.get("port")):
+            taken.add(port_no(c.get("port")))
+    for mac, d in rows.items():
+        if mac != child and norm_mac(d.get("uplinkDeviceMac")) == sw:
+            if not port_no(d.get("uplinkDevicePort")):
+                return None                            # another device hangs on this switch at an unknown port
+            taken.add(port_no(d.get("uplinkDevicePort")))
+    taken |= {port_no(v.get("port")) for m, v in out.items() if m != child and v["mac"] == sw and v.get("port")}
+    taken |= set((lldp_map(raw).get(sw) or {}).keys())
+    taken.add(num(_d(_d(_mac_map(raw, "switch_stat").get(sw)).get("uplink")).get("port")))
+    w = _d(_mac_map(raw, "ap_uplinks").get(child))
+    w = _d(w.get("wiredUplink")) or w
+    want = num(w.get("rate"))                          # negotiated rate in Mbit/s
+    free = []
+    for idx, r in sorted(ports.items()):
+        if idx in taken or link_of(r) is not True:
+            continue
+        speed = LINK_SPEED.get(num(_d(r.get("portStatus")).get("linkSpeed")))
+        if want and speed and want != speed:
+            continue
+        free.append(idx)
+    return free[0] if len(free) == 1 else None
 
 
 def _equipment(raw) -> tuple:
@@ -358,18 +445,20 @@ def _port_evidence(raw, by_mac) -> dict:
 
 def _ports(raw, by_mac, nets) -> list:
     info, stat = _mac_map(raw, "switch_info"), _mac_map(raw, "switch_stat")
+    state = port_rows(raw)                     # the switch's statistics, else its rows of the site-wide port overview
     profiles = {p.get("id"): p for p in items(raw, "profiles") if p.get("id")}
     vlan_of = {n.get("id"): num(n.get("vlan")) for n in items(raw, "networks")}
-    evidence = _port_evidence(raw, by_mac) if set(info) - set(stat) else {}
+    evidence = _port_evidence(raw, by_mac) if set(info) - set(state) else {}
+    lldp = lldp_map(raw)
     out = []
-    for mac in sorted(set(info) | set(stat)):
+    for mac in sorted(set(info) | set(state)):
         if mac not in by_mac:
             continue
         eid = by_mac[mac]
         st, inf = stat.get(mac, {}), info.get(mac, {})
-        measured = mac in stat                 # without the port statistics the link state is unknown, not "down"
+        measured = mac in state                # without the port state the link is unknown, not "down"
         plist = {num(p.get("port")): p for p in inf.get("portList") or [] if isinstance(p, dict) and num(p.get("port")) is not None}
-        slist = {num(p.get("port")): p for p in st.get("ports") or [] if isinstance(p, dict) and num(p.get("port")) is not None}
+        slist = state.get(mac, {})
         uplink = num(_d(st.get("uplink")).get("port"))
         for idx in sorted(set(plist) | set(slist)):
             p, s = plist.get(idx, {}), slist.get(idx, {})
@@ -377,13 +466,17 @@ def _ports(raw, by_mac, nets) -> list:
             if measured:
                 up = num(ps.get("linkStatus")) == 1 and not s.get("disable")
                 neighbour = by_mac.get(norm_mac(_d(s.get("downlink")).get("mac")))
+                if neighbour is None and up:           # the overview carries no ``downlink``: its LLDP neighbour, if one
+                    nbs = [n for n in (lldp.get(mac) or {}).get(idx, ()) if n in by_mac]
+                    neighbour = by_mac[nbs[0]] if len(nbs) == 1 else None
             else:
                 up = False if num(p.get("status")) == 0 else (True if (mac, idx) in evidence else None)   # switched off / in use / unknown
                 neighbour = by_mac.get(evidence.get((mac, idx)))
             prof = profiles.get(p.get("profileId"))
             native = vlan_of.get(prof.get("nativeNetworkId")) if prof else None
             poe_on = ps.get("poe") if "poe" in ps else (num(p.get("poeMode")) == 1 if p.get("poeMode") is not None else None)
-            capable = bool(st.get("supportPoe")) if "supportPoe" in st else (poe_on is not None)
+            capable = bool(st.get("supportPoe")) if "supportPoe" in st else (
+                bool(s.get("supportPoe")) if "supportPoe" in s else (poe_on is not None))
             out.append({"id": oid("p", "%s:%s" % (mac, idx)), "device": eid, "idx": idx,
                         "name": text(s.get("name") or p.get("name"), 32) or str(idx), "link": up,
                         "speed": LINK_SPEED.get(num(ps.get("linkSpeed"))) if up else None,
@@ -576,7 +669,7 @@ def topology_event(raw: dict, t: float, hints: dict = None) -> dict:
     raw = raw if isinstance(raw, dict) else {}
     devs = _first_by_mac(items(raw, "devices"))
     known = {norm_mac(d["mac"]) for d in devs}
-    full = any(k in raw for k in ("switch_stat", "switch_info", "switch_lldp", "ap_uplinks"))     # a full poll: its own picture
+    full = any(k in raw for k in ("switch_stat", "switch_info", "switch_lldp", "switch_ports", "ap_uplinks"))     # a full poll: its own picture
     behind = port_uplinks(raw) if full else (hints if isinstance(hints, dict) else {})
     devices = []
     for d in devs:

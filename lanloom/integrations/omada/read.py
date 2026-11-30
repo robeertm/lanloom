@@ -54,6 +54,7 @@ MAX_PAGES = 50
 MAX_SWITCHES = 24
 MAX_APS = 24
 LLDP_PAGES = 2
+PORT_PAGES = 13                    # the site-wide port overview: MAX_SWITCHES switches of up to 52 ports
 MAX_GATEWAYS = 2
 MAX_WLANS = 12
 LOGINS_PER_HOUR = 6
@@ -75,6 +76,7 @@ GET_PATHS = (
     _SITE + r"/(?:switches|stat/switches)/%s" % _MAC,
     _SITE + r"/switches/%s/lldp-neighbors%s" % (_MAC, _Q),
     _SITE + r"/aps/%s/wired-uplink" % _MAC,
+    _SITE + r"/switches/ports/(?:overview|counters)%s" % _Q,
 )
 ALLOW = read_allowlist(GET_PATHS, login=(re.escape(TOKEN_PATH), ("omadacId", "client_id", "client_secret")))
 
@@ -322,11 +324,11 @@ class OmadaReader:
                 break
         return out
 
-    def _optional_pages(self, base: str, relogin: list):
-        """Like ``_pages`` (at most ``LLDP_PAGES`` pages) for an area older releases do not have: an unexpected reply shape
+    def _optional_pages(self, base: str, relogin: list, pages: int = LLDP_PAGES):
+        """Like ``_pages`` (at most ``pages`` pages) for an area older releases do not have: an unexpected reply shape
         gives None instead of failing the whole poll. Sign-in and controller ID problems still raise."""
         out = []
-        for n in range(1, LLDP_PAGES + 1):
+        for n in range(1, pages + 1):
             res = self._call("%s?page=%d&pageSize=%d" % (base, n, PAGE), relogin)
             if res is None or res is DENIED:
                 return out if n > 1 else None
@@ -411,10 +413,27 @@ class OmadaReader:
             rows = self._optional_pages("%s/switches/%s/lldp-neighbors" % (sb, _mac_path(mac)), relogin)
             if isinstance(rows, list):
                 lldp[mac] = rows
-        if not info and not stat and switches and "denied" in why:
+        # switches whose own port statistics did not arrive: the site-wide port overview (or the port counters, which carry
+        # the same port state) gives link state, speed, PoE and the LLDP neighbour of every port (#32)
+        overview, more = {}, []
+        lacking = {norm_mac(s["mac"]) for s in switches} - set(stat)
+        if lacking:
+            for rel in ("switches/ports/overview", "switches/ports/counters"):
+                rows = self._optional_pages("%s/%s" % (sb, rel), relogin, PORT_PAGES)
+                for r in rows or []:
+                    m = norm_mac(r.get("switchMac"))
+                    if m in lacking and isinstance(r.get("portStatus"), dict):
+                        overview.setdefault(m, []).append(r)
+                if overview:
+                    break
+                reason = (self._why or "shape") if rows is None else ("no port state" if rows else "empty")
+                more.append("%s: %s" % (rel.rsplit("/", 1)[1], reason))
+        if not info and not stat and not overview and switches and "denied" in why:
             denied.add("ports")
         if info or stat:
             raw["switch_info"], raw["switch_stat"] = info, stat
+        if overview:
+            raw["switch_ports"] = overview
         if lldp:
             raw["switch_lldp"] = lldp
         known = {norm_mac(d.get("mac")) for d in devs} - {None}
@@ -427,8 +446,9 @@ class OmadaReader:
                 ups[norm_mac(a["mac"])] = res
         if ups:
             raw["ap_uplinks"] = ups
-        self.last_ports = {"switches": len(switches), "port_state": len(stat), "port_state_reply": ", ".join(sorted(why))[:60] or None,
-                           "lldp": sum(len(v) for v in lldp.values()), "ap_uplinks": len(model.ap_uplinks(raw)), "ap_asked": len(aps)}
+        self.last_ports = {"switches": len(switches), "port_state": len(stat) + len(overview),
+                           "port_state_reply": ", ".join(sorted(why) + more)[:90] or None,
+                           "lldp": sum(len(n) for ports in model.lldp_map(raw).values() for n in ports.values()), "ap_uplinks": len(model.ap_uplinks(raw)), "ap_asked": len(aps)}
         groups = self._call("%s/wireless-network/wlans" % sb, relogin)
         if groups is DENIED:
             denied.add("ssids")
@@ -451,7 +471,7 @@ class OmadaReader:
         missing = set()
         for area, keys in (("networks", ("networks",)), ("port_profiles", ("profiles",)), ("ssids", ("ssids",)),
                            ("wans", ("wans",)), ("acl", ("acl_gateway", "acl_switch", "acl_eap")),
-                           ("ports", ("switch_stat", "switch_info"))):
+                           ("ports", ("switch_stat", "switch_info", "switch_ports"))):
             if not any(k in raw for k in keys):
                 missing.add(area)
         caps = capabilities.refine(capabilities.validate(CAPABILITIES, self.family), version=state["controller"]["version"] or "",

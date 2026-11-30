@@ -393,3 +393,91 @@ def test_a_rate_beyond_any_link_is_left_out_but_a_big_byte_counter_is_kept():
     next(c for c in raw["clients"] if c.get("name") == "Phone").update(activity=1e12, trafficDown=3_000_000_000_000)
     row = next(c for c in model.topology_event(raw, 1.0)["clients"] if c["name"] == "Phone")
     assert "rate" not in row and row["down"] == 3_000_000_000_000
+
+
+# ---------------------------------------------------------------------------- #32: the site-wide port overview
+def overview_only(raw, linked=None, chassis=None, rate=None):
+    """A controller whose switch statistics did not arrive and whose access point names its switch but no port (#32), with
+    the port state from the site-wide port overview."""
+    raw = no_port_state(raw)
+    up = {"uplinkMac": fx.CORE, "linkStatus": 1, "linkSpeed": 3}
+    if rate:
+        up["rate"] = rate
+    raw["ap_uplinks"] = {fx.HALL: {"wiredUplink": up}}
+    raw["switch_ports"] = {fx.CORE: fx.port_overview({3: 3, 4: 3, 5: 3, 6: 2} if linked is None else linked, chassis)}
+    return raw
+
+
+def test_the_port_overview_gives_link_speed_poe_and_names_without_switch_statistics():
+    raw = overview_only(raw_of(), chassis={3: fx.HALL})
+    st = model.to_neutral(raw)
+    neutral.validate(st)
+    ports = {p["idx"]: p for p in st["ports"]}
+    assert {i: p["link"] for i, p in ports.items()} == {1: False, 2: False, 3: True, 4: True, 5: True, 6: True, 7: False, 8: False}
+    assert ports[3]["speed"] == 1000 and ports[6]["speed"] == 100 and ports[1]["speed"] is None
+    assert ports[3]["poe"] == {"capable": True, "on": True, "watts": None} and ports[3]["name"] == "Port 3"
+    assert ports[3]["lldp_neighbor"] == by_name(st["equipment"], "Hall AP")["id"]
+
+
+def test_the_port_of_an_access_point_whose_wired_uplink_names_no_port_comes_from_the_lldp_neighbour_of_the_overview():
+    raw = overview_only(raw_of(), chassis={3: fx.HALL})
+    assert model.ap_uplinks(raw) == {HALL_MAC: {"mac": CORE_MAC, "port": None}}
+    assert model.port_uplinks(raw) == {HALL_MAC: {"mac": CORE_MAC, "port": "3"}}
+    assert hall_up(model.topology_event(raw, 1.0)) == {"mac": CORE_MAC, "port": "3", "own_port": None, "medium": "wired"}
+    up = by_name(model.to_neutral(raw)["equipment"], "Hall AP")["uplink"]
+    assert up["port"] == 3
+
+
+def test_an_lldp_neighbour_on_another_switch_never_moves_the_access_point():
+    raw = overview_only(raw_of(), linked={4: 3, 6: 2})
+    raw["switch_lldp"] = {fx.DESK: [{"portId": 2, "deviceId": fx.HALL}]}
+    assert model.port_uplinks(raw)[HALL_MAC] == {"mac": CORE_MAC, "port": None}
+
+
+def test_a_chassis_id_that_is_no_hardware_address_or_sits_on_a_down_port_is_no_neighbour():
+    raw = overview_only(raw_of(), linked={4: 3, 6: 2, 5: 3}, chassis={3: "Hall AP", 7: fx.HALL})
+    assert model.lldp_map(raw) == {}
+
+
+def test_the_only_free_linked_port_of_the_switch_is_the_access_points_port():
+    # ports 4 and 6 carry wired clients, port 5 shows the gateway as its LLDP neighbour, port 8 is the offline desk switch's
+    raw = overview_only(raw_of(), linked={3: 3, 4: 3, 5: 3, 6: 2}, chassis={5: fx.GW}, rate=1000)
+    assert model.port_uplinks(raw)[HALL_MAC] == {"mac": CORE_MAC, "port": "3"}
+    assert hall_up(model.topology_event(raw, 1.0))["port"] == "3"
+
+
+def test_the_free_port_is_not_guessed_when_two_ports_are_free_or_a_state_is_unknown():
+    raw = overview_only(raw_of(), linked={3: 3, 4: 3, 5: 3, 6: 2})                     # port 5 (the switch's own uplink) unexplained
+    assert model.port_uplinks(raw)[HALL_MAC]["port"] is None
+    raw = overview_only(raw_of(), linked={3: 3, 4: 3, 5: 3, 6: 2}, chassis={5: fx.GW})
+    raw["switch_ports"][fx.CORE][0]["portStatus"].pop("linkStatus")                   # port 1 tells nothing
+    assert model.port_uplinks(raw)[HALL_MAC]["port"] is None
+
+
+def test_the_free_port_needs_the_access_points_speed_and_no_second_unplaced_device():
+    raw = overview_only(raw_of(), linked={3: 2, 4: 3, 5: 3, 6: 2}, chassis={5: fx.GW}, rate=1000)   # 100 Mbit/s on port 3
+    assert model.port_uplinks(raw)[HALL_MAC]["port"] is None
+    raw = overview_only(raw_of(), linked={3: 3, 4: 3, 5: 3, 6: 2}, chassis={5: fx.GW})
+    raw["devices"][2]["uplinkDevicePort"] = ""                                         # the desk switch hangs on it at an unknown port
+    assert model.port_uplinks(raw)[HALL_MAC]["port"] is None
+
+
+def test_a_switched_off_port_is_down_and_never_the_free_port():
+    raw = overview_only(raw_of(), linked={3: 3, 4: 3, 5: 3, 6: 2, 7: 3}, chassis={5: fx.GW})
+    raw["switch_ports"][fx.CORE][6]["disable"] = True
+    assert model.port_uplinks(raw)[HALL_MAC]["port"] == "3"
+    assert {p["idx"]: p["link"] for p in model.to_neutral(raw)["ports"]}[7] is False
+
+
+def test_the_switch_statistics_win_over_the_overview():
+    raw = raw_of()
+    raw["switch_ports"] = {fx.CORE: fx.port_overview({1: 3})}
+    assert {p["idx"]: p["link"] for p in model.to_neutral(raw)["ports"]} == {1: False, 2: False, 3: True, 4: True, 5: True, 6: True,
+                                                                               7: False, 8: False}
+
+
+def test_a_poll_with_only_the_overview_is_a_full_poll():
+    raw = overview_only(raw_of(), chassis={3: fx.HALL})
+    raw.pop("switch_info")
+    raw.pop("ap_uplinks")
+    assert hall_up(model.topology_event(raw, 1.0, {"zz": 1}))["port"] == "3"               # its own picture, not the hints
