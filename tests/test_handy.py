@@ -108,7 +108,8 @@ def test_walk_fixes_of_762_stay_in_place():
     js = read("js", "handy.js")
     assert "function lift(" in js and "roomed" in js and "lift(f, bottom)" in js, "a scroller that reaches under the keyboard gets room at its end"
     css = read("css", "handy.css")
-    for sel in (".sheet__grip { height: 44px", ".rail-btn { min-width: 44px", "a.talk__name, a.sheet-link", ".ct-row, a.sn-row", ".pc-attr a, .cb-attr a", ".nt-form summary"):
+    for sel in (".sheet__grip { height: 44px", ".rail-btn { min-width: 44px", "a.talk__name, a.sheet-link", ".ct-row, a.sn-row", ".pc-attr a, .cb-attr a", ".nt-form summary",
+                "a.fc-row__name { display: flex; align-items: center; min-height: 44px"):
         assert sel in css, sel
     sites = read("css", "sites.css")
     assert "row-gap: 8px" in sites[sites.index(".topbar:has(.site-switch)"):][:200] and "min-height: 44px" in sites[sites.index(".topbar .site-switch {"):][:200]
