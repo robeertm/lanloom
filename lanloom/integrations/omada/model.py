@@ -20,6 +20,8 @@ Input is a dict of raw replies keyed by area (whatever the read half could get; 
     switch_ports  {mac: [port rows]}   the site-wide port overview, only for switches whose statistics did not arrive:
                   ``port``, ``portName``, ``disable``, ``portStatus`` (link, speed, PoE, LLDP neighbour ``chassisId``)
     ap_uplinks    {mac: wired uplink of an access point}   ``wiredUplink``: uplink device, its port, link state
+    poe_ports     the site's PoE port list (poe-ports), as the controller sent it   rows with the switch's hardware
+                  address and ``poePortIds`` (directly or under ``poePort``): the ports that can deliver power
 
 It builds::
 
@@ -443,9 +445,51 @@ def _port_evidence(raw, by_mac) -> dict:
     return out
 
 
+def _poe_ids(value):
+    """The port numbers of one ``poePortIds`` list (numbers, number strings or rows with ``port``); None when unreadable."""
+    if not isinstance(value, list):
+        return None
+    out = set()
+    for v in value[:MAX_ITEMS]:
+        n = num(_d(v).get("port") if isinstance(v, dict) else v)
+        if isinstance(n, (int, float)) and n == int(n) and 0 < n < 1000:
+            out.add(int(n))
+    return out
+
+
+def poe_port_ids(raw) -> dict:
+    """{switch hardware address: set of port numbers that can deliver power} from the site's PoE port list (#42).
+
+    The reply is read leniently (a list of rows, one row, or a page ``{"data": [...]}``; the ports in ``poePortIds``
+    or ``poePort.poePortIds``). A row without a hardware address only counts when exactly one switch's ports were read. An
+    empty list is a real answer: this switch has no port with power. Switches the list does not name stay unknown."""
+    value = raw.get("poe_ports") if isinstance(raw, dict) else None
+    if isinstance(value, dict):
+        value = value["data"] if isinstance(value.get("data"), list) else [value]
+    if not isinstance(value, list):
+        return {}
+    switches = set(_mac_map(raw, "switch_info")) | set(_mac_map(raw, "switch_stat")) | set(_mac_map(raw, "switch_ports", list))
+    out, loose = {}, []
+    for row in value[:MAX_ITEMS]:
+        if not isinstance(row, dict):
+            continue
+        ids = _poe_ids(row["poePortIds"]) if "poePortIds" in row else _poe_ids(_d(row.get("poePort")).get("poePortIds"))
+        if ids is None:
+            continue
+        mac = norm_mac(row.get("mac")) or norm_mac(row.get("switchMac")) or norm_mac(row.get("deviceMac"))
+        if mac:
+            out[mac] = out.get(mac, set()) | ids
+        else:
+            loose.append(ids)
+    if loose and len(loose) == 1 and len(switches) == 1:
+        out.setdefault(next(iter(switches)), loose[0])          # one switch, one row without an address: never a guess
+    return out
+
+
 def _ports(raw, by_mac, nets) -> list:
     info, stat = _mac_map(raw, "switch_info"), _mac_map(raw, "switch_stat")
     state = port_rows(raw)                     # the switch's statistics, else its rows of the site-wide port overview
+    poe_lists = poe_port_ids(raw)
     profiles = {p.get("id"): p for p in items(raw, "profiles") if p.get("id")}
     vlan_of = {n.get("id"): num(n.get("vlan")) for n in items(raw, "networks")}
     evidence = _port_evidence(raw, by_mac) if set(info) - set(state) else {}
@@ -475,8 +519,17 @@ def _ports(raw, by_mac, nets) -> list:
             prof = profiles.get(p.get("profileId"))
             native = vlan_of.get(prof.get("nativeNetworkId")) if prof else None
             poe_on = ps.get("poe") if "poe" in ps else (num(p.get("poeMode")) == 1 if p.get("poeMode") is not None else None)
-            capable = bool(st.get("supportPoe")) if "supportPoe" in st else (
-                bool(s.get("supportPoe")) if "supportPoe" in s else (poe_on is not None))
+            # Power over Ethernet only where the hardware says so (#42): the PoE port list of the site, else the port's
+            # own flag (a row of the site-wide port overview), else the switch's. The stored PoE mode of a port is a
+            # setting a switch without PoE carries as well, never a proof.
+            if mac in poe_lists:
+                capable = idx in poe_lists[mac]
+            elif "supportPoe" in s:
+                capable = bool(s.get("supportPoe"))
+            elif "supportPoe" in st or "supportPoe" in inf:
+                capable = bool(st.get("supportPoe") if "supportPoe" in st else inf.get("supportPoe"))
+            else:
+                capable = False
             out.append({"id": oid("p", "%s:%s" % (mac, idx)), "device": eid, "idx": idx,
                         "name": text(s.get("name") or p.get("name"), 32) or str(idx), "link": up,
                         "speed": LINK_SPEED.get(num(ps.get("linkSpeed"))) if up else None,

@@ -499,3 +499,47 @@ def test_a_port_without_a_reported_state_stays_unknown_on_the_faceplate():
     plate = next(f for f in portfront.fronts(st, portfront.PortWatch(), portfront.RoamWatch(), 1_800_000_000) if f["name"] == "Switch hall")
     got = {p["id"]: p["link"] for p in plate["ports"]}
     assert got[mine[0]["id"]] is None and got[mine[1]["id"]] is False and got[mine[2]["id"]] is True
+
+
+# ---------------------------------------------------------------------- the uplink port from the topology (#42)
+def without_uplink_flags(st):
+    for p in st["ports"]:
+        p["is_uplink"] = False
+    return st
+
+
+def test_the_topologys_own_port_marks_the_uplink_when_the_controller_names_none():
+    st = without_uplink_flags(live_sample(1_800_000_000))
+    w, r = portfront.PortWatch(), portfront.RoamWatch()
+    sw = next(f for f in portfront.fronts(st, w, r, 1_800_000_000) if f["name"] == "Switch hall")
+    assert not any(p["uplink"] for p in sw["ports"])
+    sw = next(f for f in portfront.fronts(st, w, r, 1_800_000_000, uplink_ports={"e_sw1": 2}) if f["name"] == "Switch hall")
+    assert [p["idx"] for p in sw["ports"] if p["uplink"]] == [2]
+
+
+def test_the_controllers_uplink_port_wins_over_the_topology():
+    st = live_sample(1_800_000_000)                       # the controller flags port 1 of the hall switch
+    sw = next(f for f in portfront.fronts(st, portfront.PortWatch(), portfront.RoamWatch(), 1_800_000_000, uplink_ports={"e_sw1": 2})
+              if f["name"] == "Switch hall")
+    assert [p["idx"] for p in sw["ports"] if p["uplink"]] == [1]
+
+
+def front_core(link):
+    k = core.Core(SimpleNamespace(data_dir=Path("/nonexistent/lanloom-test"), probe=True, demo=False), Store(":memory:"), None)
+    k.live_cfg[5] = {"state": without_uplink_flags(live_sample(time.time())), "caps": {}, "family": "x", "t": time.time()}
+    k.integrations = lambda: [{"id": 5, "name": "Sample", "kind": "controller", "enabled": True}]
+    links = {"d-sw": dict({"parent": "d-fw", "child": "d-sw", "port": None, "own_port": "1", "medium": "wired", "band": None, "ssid": None,
+                           "source": "lldp"}, **link)}
+    k.topology = lambda: {"nodes": {}, "links": links}
+    k.ip_to_device = {"192.168.10.2": "d-sw"}
+    return k
+
+
+@pytest.mark.parametrize("link, want", [({}, [1]), ({"own_port": "3"}, [3]), ({"medium": "radio"}, []), ({"own_port": None}, []),
+                                        ({"own_port": "eth0"}, [])])
+def test_the_core_hands_the_cable_upwards_of_a_switch_to_its_faceplate(link, want):
+    # a switch hanging off a device no controller manages: the card says "own port 1", the faceplate marks port 1 (#42)
+    fronts = front_core(link).port_fronts()
+    sw = next(f for f in fronts if f["name"] == "Switch hall")
+    assert [p["idx"] for p in sw["ports"] if p["uplink"]] == want
+    assert not any(p["uplink"] for p in next(f for f in fronts if f["name"] == "Switch office")["ports"])

@@ -15,8 +15,8 @@ half understands: a refused exchange or token (sign-in problem), a controller ID
 that may not read an area (the area is left out, the others still show), and areas an older release does not have.
 
 Cadence: the light poll (devices and clients) every 60 s, the full poll (networks, port profiles, wireless networks,
-access control rules, gateway internet connections, switch ports and LLDP neighbours, the wired uplink of access points
-whose device row names none) every 5 minutes. The light poll can be set from 30 to 300 s (setting ``poll_s``); below
+access control rules, gateway internet connections, switch ports and LLDP neighbours, the site's list of ports that
+can deliver power, the wired uplink of access points whose device row names none) every 5 minutes. The light poll can be set from 30 to 300 s (setting ``poll_s``); below
 30 s nothing is gained, because the devices report to the controller only about every 30 s. Events:
 
 * ``{"type": "topology", "source": "controller", ...}`` - same shape as the generic controller source, so the topology
@@ -77,6 +77,7 @@ GET_PATHS = (
     _SITE + r"/switches/%s/lldp-neighbors%s" % (_MAC, _Q),
     _SITE + r"/aps/%s/wired-uplink" % _MAC,
     _SITE + r"/switches/ports/(?:overview|counters)%s" % _Q,
+    _SITE + r"/poe-ports%s" % _Q,
 )
 ALLOW = read_allowlist(GET_PATHS, login=(re.escape(TOKEN_PATH), ("omadacId", "client_id", "client_secret")))
 
@@ -341,6 +342,21 @@ class OmadaReader:
                 break
         return out
 
+    def _optional_reply(self, base: str, relogin: list):
+        """The rows (or the one object) of an area whose reply shape is not settled and that older releases may not have:
+        a page list ``{"data": [...]}`` is read over at most ``PORT_PAGES`` pages, a plain list or object is taken as it
+        is. Not offered, not allowed or an unknown shape give None and never fail the poll."""
+        res = self._call("%s?page=1&pageSize=%d" % (base, PAGE), relogin)
+        if res is None or res is DENIED:
+            return None
+        if isinstance(res, dict) and isinstance(res.get("data"), list):
+            data, total = [r for r in res["data"] if isinstance(r, dict)], res.get("totalRows")
+            if len(res["data"]) < PAGE or (isinstance(total, int) and not isinstance(total, bool) and len(data) >= total):
+                return data
+            rows = self._optional_pages(base, relogin, PORT_PAGES)   # more than one page: read them all
+            return rows if isinstance(rows, list) else None
+        return res if isinstance(res, (list, dict)) else None
+
     def _pick_site(self, relogin: list) -> dict:
         if self._site is not None:
             return self._site
@@ -436,6 +452,10 @@ class OmadaReader:
             raw["switch_ports"] = overview
         if lldp:
             raw["switch_lldp"] = lldp
+        if switches:
+            poe = self._optional_reply("%s/poe-ports" % sb, relogin)   # which ports can deliver power (#42)
+            if poe is not None:
+                raw["poe_ports"] = poe
         known = {norm_mac(d.get("mac")) for d in devs} - {None}
         aps = [d for d in devs if str(d.get("type") or "").lower() == "ap" and norm_mac(d.get("mac"))
                and model.status_of(d) == model.ONLINE and norm_mac(d.get("uplinkDeviceMac")) not in known][:MAX_APS]

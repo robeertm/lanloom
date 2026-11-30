@@ -85,6 +85,7 @@ def test_read_allow_list_holds_gets_and_the_token_exchange_only():
     ("GET", "/openapi/v1/%s/sites/%s/switches/02-00-5E-20-00-02/lldp-neighbors?page=1&pageSize=100&searchKey=x" % (fx.CID, fx.SITE_ID), None),
     ("GET", "/openapi/v1/%s/sites/%s/switches/ports/overview/x" % (fx.CID, fx.SITE_ID), None),
     ("GET", "/openapi/v1/%s/sites/%s/switches/ports/poe-info?page=1&pageSize=100" % (fx.CID, fx.SITE_ID), None),
+    ("GET", "/openapi/v1/%s/sites/%s/poe-ports/02-00-5E-20-00-02" % (fx.CID, fx.SITE_ID), None),
     ("GET", "/openapi/authorize/token?grant_type=client_credentials", None),
     ("POST", "/openapi/authorize/token?grant_type=client_credentials", {"omadacId": "x", "client_id": "y"}),
     ("POST", "/openapi/authorize/token?grant_type=client_credentials", {"omadacId": "x", "client_id": "y", "client_secret": "z", "extra": 1}),
@@ -108,7 +109,7 @@ def test_full_poll_asks_exactly_the_documented_paths_with_one_token(ctl):
     assert paths(ctl)[2:] == ["devices" + q, "clients" + q, "lan-networks" + q, "lan-profiles" + q, "acls/osg-acls" + q,
                               "acls/osw-acls" + q, "acls/eap-acls" + q, "gateways/%s/wan-status" % fx.GW, "switches/%s" % fx.CORE,
                               "stat/switches/%s" % fx.CORE, "switches/%s/lldp-neighbors" % fx.CORE + q,
-                              "wireless-network/wlans", "wireless-network/wlans/wl-default/ssids" + q]
+                              "poe-ports" + q, "wireless-network/wlans", "wireless-network/wlans/wl-default/ssids" + q]
     assert ctl.exchanges == 1
     data = [r_ for r_ in ctl.requests if r_["path"].startswith("/openapi/v1")]
     assert data and all(r_["auth_scheme"] == "AccessToken" for r_ in data)
@@ -488,3 +489,39 @@ def test_the_run_loop_sleeps_the_set_interval(ctl, monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(asyncio.wait_for(r.run(emit), 30))
     assert slept == [30.0, 30.0]
+
+
+# ---------------------------------------------------------------------------- the PoE port list (#42)
+def test_the_poe_port_list_is_read_and_decides_which_ports_have_power(ctl):
+    ctl.data["poe_ports"] = {"data": [{"mac": fx.CORE, "name": "Core switch", "poePort": {"poePortIds": [3], "portNum": 8}}],
+                             "totalRows": 1, "currentPage": 1, "currentSize": 100}
+    r = reader(ctl)
+    events = asyncio.run(r.poll(light=False))
+    assert "poe-ports?page=1&pageSize=100" in paths(ctl)
+    poe = {p["idx"]: p["poe"] for p in events[1]["state"]["ports"]}
+    assert {i for i, v in poe.items() if v} == {3}
+    ctl.requests.clear()
+    asyncio.run(r.poll(light=True))
+    assert not any("poe-ports" in p for p in paths(ctl))                         # only the full poll asks
+
+
+@pytest.mark.parametrize("how", ["missing", "denied", "odd"])
+def test_a_poe_port_list_that_does_not_come_never_fails_the_poll(ctl, how):
+    if how == "missing":
+        ctl.missing = {"poe-ports"}
+    elif how == "denied":
+        ctl.denied = {"poe-ports"}
+    else:
+        ctl.data["poe_ports"] = "odd"
+    r = reader(ctl)
+    raw = r.collect()
+    assert "poe_ports" not in raw and "ports" not in r.last_denied and raw["switch_stat"]
+    assert r.config_event(raw)["state"]["ports"]                                 # the switch flag still tells PoE
+    ok, _, _ = asyncio.run(r.test())
+    assert ok
+
+
+def test_no_switch_no_poe_port_list(ctl):
+    ctl.data["devices"] = [d for d in ctl.data["devices"] if d["type"] != "switch"]
+    reader(ctl).collect()
+    assert not any("poe-ports" in p for p in paths(ctl))

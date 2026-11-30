@@ -19,7 +19,8 @@ in?".
   link; the network view keeps its own choice, apart from the map.
 - **Cards** of switches and access points list the devices on their ports and, when a switch controller is read, show the
   **front panel**: every port as it sits on the hardware (odd numbers above, even below, SFP cages apart) with link, speed,
-  power over Ethernet (also when it is switched off), uplink, VLAN, the port profile, the tagged networks (all networks,
+  power over Ethernet (only on ports whose hardware has it; also when it is switched off), uplink (the port the
+  controller names, else the switch's own port of its cable upwards from this view), VLAN, the port profile, the tagged networks (all networks,
   none, or the names of a choice), the devices behind it, and how often the link dropped or counted errors in the last
   24 hours (none: fine, one or two: some trouble, three or more: unstable - always with a symbol and a word, not only a
   colour). A port opens a detail line with the live rate. An access point shows its radios with channel and clients now,

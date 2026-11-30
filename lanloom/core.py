@@ -2373,20 +2373,24 @@ class Core:
             st = entry["state"]
             if not st.get("ports") and not st.get("equipment"):
                 continue
-            ap_keys, behind = {}, {}
+            ap_keys, behind, uplink_ports = {}, {}, {}
             mac_of = {e.get("id"): e.get("mac") for o in self.topo_obs.values() for e in (o.get("ev") or {}).get("equipment") or []}
             for e in st.get("equipment") or []:
                 if mac_of.get(e["id"]):
                     ap_keys[e["id"]] = mac_of[e["id"]]
                 node = self.ip_to_device.get(e.get("mgmt_ip") or "")
                 if node:
+                    up = topo["links"].get(node)          # its own cable upwards, also to a device no controller manages (#42)
+                    if up and up["medium"] not in ("radio", "virtual") and str(up.get("own_port") or "").isdigit():
+                        uplink_ports[e["id"]] = int(up["own_port"])
                     for child, link in topo["links"].items():
                         if link["parent"] == node and link["medium"] not in ("radio", "virtual") and str(link.get("port") or "").isdigit():
                             dev = dev_by_id.get(child) or topo["nodes"].get(child) or {}
                             behind.setdefault(e["id"], {}).setdefault(int(link["port"]), []).append(
                                 {"name": dev.get("title") or dev.get("name") or dev.get("ip") or "?", "kind": dev.get("kind") or "other",
                                  "wired": True, "ip": dev.get("ip")})
-            for f in portfront.fronts(st, self.portwatch, self.roamwatch, now, behind=behind, ap_keys=ap_keys, ap_total=ap_total):
+            for f in portfront.fronts(st, self.portwatch, self.roamwatch, now, behind=behind, ap_keys=ap_keys, ap_total=ap_total,
+                                       uplink_ports=uplink_ports):
                 out.append(dict(f, source=entry["key"]))
         return out
 

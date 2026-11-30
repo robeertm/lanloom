@@ -247,14 +247,17 @@ def _sfp(p: dict) -> bool:
 
 
 def fronts(state: dict, watch: PortWatch, roam: RoamWatch, now: float = None, behind: dict = None, ap_keys: dict = None,
-           ap_total: int = None) -> list:
+           ap_total: int = None, uplink_ports: dict = None) -> list:
     """The faceplates of every switch and access point of a neutral state, router first.
 
     ``behind``: {equipment id: {port idx: [{"name", "kind", "wired"}]}} what the topology knows besides the clients of
     the state. ``ap_keys``: {equipment id: access point key as used by RoamWatch}. ``ap_total``: how many access points the
-    site has in all (default: those of this state) - a device can only be stuck where there is another one."""
+    site has in all (default: those of this state) - a device can only be stuck where there is another one.
+    ``uplink_ports``: {equipment id: port idx} the device's own port of its cable upwards as the topology knows it - the
+    controller only names an uplink to a device it manages itself (#42); used when the controller names no uplink port."""
     now = time.time() if now is None else now
     behind = behind or {}
+    uplink_ports = uplink_ports or {}
     ap_keys = ap_keys or {}
     nets = {n["id"]: n for n in state.get("networks") or []}
     eq = {e["id"]: e for e in state.get("equipment") or []}
@@ -272,6 +275,7 @@ def fronts(state: dict, watch: PortWatch, roam: RoamWatch, now: float = None, be
     for e in sorted(eq.values(), key=lambda x: (order.get(x.get("kind"), 3), x.get("name") or "")):
         ports = sorted((p for p in state.get("ports") or [] if p.get("device") == e["id"]), key=lambda p: p.get("idx") or 0)
         rows = []
+        own_up = None if any(p.get("is_uplink") for p in ports) else uplink_ports.get(e["id"])   # the controller's word first
         for p in ports:
             st = watch.stats(p["id"], now)
             devs = list(by_dev.get(e["id"], {}).get(p.get("idx"), []))
@@ -290,7 +294,8 @@ def fronts(state: dict, watch: PortWatch, roam: RoamWatch, now: float = None, be
                          "tagged": bool(p.get("tagged")) or p.get("tagged_mode") == "all", "tagged_mode": p.get("tagged_mode"),
                          "tagged_names": [nets[n]["name"] for n in p.get("tagged") or [] if isinstance(n, str) and n in nets][:12],
                          "poe_mode": (p.get("poe") or {}).get("mode") if isinstance(p.get("poe"), dict) else None,
-                         "uplink": bool(p.get("is_uplink")), "neighbor": (neighbor or {}).get("name"),
+                         "uplink": bool(p.get("is_uplink")) or (own_up is not None and own_up == p.get("idx")),
+                         "neighbor": (neighbor or {}).get("name"),
                          "devices": devs[:6], "n_devices": len(devs), "flaps": st["flaps"], "errors": st["errors"], "events": st["events"],
                          "level": st["level"], "rate": st["rate"]})
         item = {"id": e["id"], "name": e.get("name") or "?", "kind": e.get("kind") or "other", "model": e.get("model"),

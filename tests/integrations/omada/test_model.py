@@ -481,3 +481,91 @@ def test_a_poll_with_only_the_overview_is_a_full_poll():
     raw.pop("switch_info")
     raw.pop("ap_uplinks")
     assert hall_up(model.topology_event(raw, 1.0, {"zz": 1}))["port"] == "3"               # its own picture, not the hints
+# ---------------------------------------------------------------------- power over Ethernet only where the hardware has it (#42)
+def poe_of(raw):
+    st = model.to_neutral(raw)
+    core = by_name(st["equipment"], "Core switch")["id"]
+    return {p["idx"]: p["poe"] for p in st["ports"] if p["device"] == core}
+
+
+def without_port_statistics():
+    raw = raw_of()
+    del raw["switch_stat"]                    # a controller that sends no port statistics; every port keeps its stored PoE mode
+    assert all(p["poeMode"] == 1 for p in raw["switch_info"][fx.CORE]["portList"])
+    return raw
+
+
+def test_a_stored_poe_mode_alone_is_no_power_over_ethernet():
+    assert set(poe_of(without_port_statistics()).values()) == {None}
+    raw = raw_of()
+    del raw["switch_stat"][fx.CORE]["supportPoe"]
+    assert set(poe_of(raw).values()) == {None}
+
+
+@pytest.mark.parametrize("reply", [
+    [{"mac": fx.CORE, "name": "Core switch", "poePort": {"poePortIds": [], "portNum": 8}}],
+    [{"switchMac": fx.CORE.lower(), "poePortIds": []}],
+    {"data": [{"deviceMac": fx.CORE, "poePortIds": []}], "totalRows": 1},
+    {"poePortIds": [], "portNum": 8},                                   # one row without an address, one switch in the site
+])
+def test_an_empty_poe_port_list_means_no_port_has_power(reply):
+    raw = without_port_statistics()
+    raw["poe_ports"] = reply
+    assert set(poe_of(raw).values()) == {None}
+    raw = raw_of()                                                     # the list wins over a switch flag that says yes
+    raw["poe_ports"] = reply
+    assert set(poe_of(raw).values()) == {None}
+
+
+def test_the_poe_port_list_names_the_ports_that_have_power():
+    raw = without_port_statistics()
+    raw["poe_ports"] = [{"mac": fx.CORE, "poePort": {"poePortIds": [3, "4", {"port": 5}, "x", None, -1]}}]
+    poe = poe_of(raw)
+    assert {i for i, p in poe.items() if p} == {3, 4, 5}
+    assert poe[3] == {"capable": True, "on": True, "watts": None}      # on: the stored mode, the only word without statistics
+
+
+def test_a_poe_row_that_fits_no_switch_or_has_no_list_is_ignored():
+    raw = raw_of()                                                      # the switch flag (supportPoe) stays the source
+    raw["poe_ports"] = [{"mac": "02-00-5E-20-00-99", "poePortIds": []}, {"mac": fx.CORE, "poePort": "garbage"}, "garbage", 7]
+    assert poe_of(raw)[3] == {"capable": True, "on": True, "watts": None}
+    raw["poe_ports"] = "garbage"
+    assert poe_of(raw)[3] == {"capable": True, "on": True, "watts": None}
+
+
+def test_a_poe_row_without_an_address_is_no_guess_when_the_site_has_two_switches():
+    raw = raw_of()
+    raw["switch_info"]["02-00-5E-20-00-03"] = {"portList": []}          # the desk switch, now with an info reply too
+    raw["poe_ports"] = {"poePortIds": []}
+    assert poe_of(raw)[3] == {"capable": True, "on": True, "watts": None}
+    assert model.poe_port_ids(raw) == {}
+
+
+def test_the_poe_port_list_leaves_no_hardware_address_in_the_model():
+    raw = raw_of()
+    raw["poe_ports"] = [{"mac": fx.CORE, "poePortIds": [3]}]
+    assert "02-00-5e" not in json.dumps(model.to_neutral(raw)).lower() and "02:00:5e" not in json.dumps(model.to_neutral(raw)).lower()
+
+
+def test_without_statistics_the_port_overview_tells_power_per_port_and_the_poe_list_still_wins():
+    raw = without_port_statistics()
+    raw["switch_ports"] = {fx.CORE: fx.port_overview({3: 3})}
+    poe = poe_of(raw)
+    assert poe[3] == {"capable": True, "on": True, "watts": None} and poe[4] == {"capable": True, "on": False, "watts": None}
+    for r in raw["switch_ports"][fx.CORE]:
+        r["supportPoe"] = False                                         # a switch without PoE in the overview
+    assert set(poe_of(raw).values()) == {None}
+    for r in raw["switch_ports"][fx.CORE]:
+        del r["supportPoe"]
+    assert set(poe_of(raw).values()) == {None}                         # no flag at all: no guess from the stored mode
+    raw["switch_ports"] = {fx.CORE: fx.port_overview({3: 3})}
+    raw["poe_ports"] = [{"switchMac": fx.CORE, "poePortIds": []}]
+    assert set(poe_of(raw).values()) == {None}
+
+
+def test_a_poe_row_without_an_address_counts_for_the_one_switch_known_only_from_the_overview():
+    raw = without_port_statistics()
+    del raw["switch_info"]
+    raw["switch_ports"] = {fx.CORE: fx.port_overview({3: 3})}
+    raw["poe_ports"] = {"poePortIds": [5]}
+    assert model.poe_port_ids(raw) == {fx.CORE.lower().replace("-", ":"): {5}}
