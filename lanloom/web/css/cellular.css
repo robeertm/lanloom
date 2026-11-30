@@ -1,0 +1,111 @@
+/* Lanloom — the cellular card (M2): carriers, signal plot, change timeline, mast sketch. Colours from the tokens only (every palette, light and dark);
+   every grade has its word next to the colour. Used under the control room's cellular card and in the device card. */
+.cl-blocks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 28px; align-items: start; min-width: 0; }
+.cl-part { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cl-part h4 { margin: 0; font-size: var(--ll-fs-sm); font-weight: var(--ll-fw-semibold); color: var(--ll-text-2); }
+.cl-part__head { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.cl-part[data-part="carriers"], .cl-part[data-part="polar"] { grid-column: 1 / -1; }
+.cl-empty { margin: 0; font-size: var(--ll-fs-sm); }
+.cl-hint { margin: 0; font-size: var(--ll-fs-xs); max-width: 72ch; }
+.cl-foot { margin: 2px 0 0; font-size: var(--ll-fs-xs); }
+
+/* carriers: role, band with its width, the two levels, the grade */
+.cl-cars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cl-car { display: grid; grid-template-columns: 6.2em minmax(0, 1fr) 5.4em 5.4em 6.2em; gap: 4px 10px; align-items: center; font-size: var(--ll-fs-sm); }
+li.cl-car { padding: 6px 10px; border: 1px solid var(--ll-border); border-left: 3px solid var(--ll-muted); border-radius: var(--ll-radius-sm); background: var(--ll-surface-2); }
+li.cl-car--ok { border-left-color: var(--ll-ok); }
+li.cl-car--warn { border-left-color: var(--ll-warn); }
+li.cl-car--danger { border-left-color: var(--ll-danger); }
+.cl-car--head { padding: 0 10px 0 13px; font-size: var(--ll-fs-xs); }
+.cl-car__role { justify-self: start; }
+.cl-car__band { display: flex; flex-direction: column; min-width: 0; font-size: var(--ll-fs-sm); }
+.cl-car__band .muted { font-size: var(--ll-fs-xs); }
+.cl-car__fig { text-align: right; white-space: nowrap; }
+.cl-car__grade { justify-self: end; }
+
+/* the plot */
+.cl-plotbox { min-width: 0; }
+.cl-plot { display: block; width: 100%; max-width: 560px; height: auto; }
+.cl-band--ok { fill: var(--ll-ok-soft); }
+.cl-band--warn { fill: var(--ll-warn-soft); }
+.cl-band--danger { fill: var(--ll-danger-soft); }
+.cl-grid { stroke: var(--ll-border); stroke-width: 1; stroke-dasharray: 3 3; }
+.cl-tick { fill: var(--ll-text-3); font-size: 9px; }
+.cl-line { fill: none; stroke: var(--ll-accent); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.cl-dot { stroke: var(--ll-surface); stroke-width: 1.5; fill: var(--ll-accent); }
+.cl-dot--ok { fill: var(--ll-ok); }
+.cl-dot--warn { fill: var(--ll-warn); }
+.cl-dot--danger { fill: var(--ll-danger); }
+.cl-chg line { stroke: var(--ll-text-2); stroke-width: 1; stroke-dasharray: 2 3; }
+.cl-chg path { fill: var(--ll-text-2); }
+.cl-sum { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: var(--ll-fs-sm); }
+.cl-sum li { display: flex; gap: 6px; align-items: baseline; }
+.cl-legend { margin: 0; display: flex; align-items: center; gap: 6px; font-size: var(--ll-fs-xs); }
+.cl-legend__mark { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 6px solid var(--ll-text-2); flex: none; }
+
+/* the timeline */
+.cl-tl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cl-tl__row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 10px; align-items: center; font-size: var(--ll-fs-sm); }
+.cl-tl__time { font-size: var(--ll-fs-xs); white-space: nowrap; }
+.cl-tl__text { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.cl-more { align-self: flex-start; }
+
+/* the mast sketch */
+.cl-polarbox { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: 16px 28px; align-items: center; }
+.cl-polar { display: block; width: 100%; max-width: 260px; height: auto; }
+.cl-ring { fill: none; stroke: var(--ll-border); stroke-width: 1; }
+.cl-axisline { stroke: var(--ll-border); stroke-width: 1; }
+.cl-compass { fill: var(--ll-text-2); font-size: 11px; font-weight: var(--ll-fw-semibold); }
+.cl-ray { stroke: var(--ll-text-3); stroke-width: 1.2; }
+.cl-ray.is-serving { stroke: var(--ll-accent); stroke-width: 1.8; }
+.cl-ray.is-open { stroke-dasharray: 4 3; }
+.cl-mast { fill: var(--ll-text-3); stroke: var(--ll-surface); stroke-width: 1.5; }
+.cl-mast.is-serving { fill: var(--ll-accent); }
+.cl-mast.is-open { fill: var(--ll-surface); stroke: var(--ll-text-3); }
+.cl-mast.is-open.is-serving { stroke: var(--ll-accent); }
+.cl-router { fill: var(--ll-text); }
+.cl-masts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cl-mastrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 6px 10px; border: 1px solid var(--ll-border); border-radius: var(--ll-radius-sm); background: var(--ll-surface-2); font-size: var(--ll-fs-sm); }
+.cl-mastrow.is-serving { border-color: var(--ll-accent); }
+.cl-mastrow__name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.cl-mastrow > .mono { grid-column: 1; font-size: var(--ll-fs-xs); }
+.cl-mastrow > .btn { grid-column: 2; grid-row: 1 / span 2; }
+.cl-sub { border: 1px solid var(--ll-border); border-radius: var(--ll-radius-sm); background: var(--ll-surface-2); }
+.cl-sub > summary { cursor: pointer; padding: 8px 12px; font-size: var(--ll-fs-sm); font-weight: var(--ll-fw-semibold); display: flex; align-items: center; }
+.cl-sub[open] > summary { border-bottom: 1px solid var(--ll-border); }
+.cl-form__body { display: flex; flex-direction: column; gap: 12px; padding: 12px; }
+.cl-sub .cl-sub { background: var(--ll-surface); }
+.cl-sub .cl-sub > .cl-hint, .cl-sub .cl-sub > .cl-grid2 { margin: 10px 12px 12px; }
+.cl-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+
+/* the device card: summary above the parts */
+.cl-dev { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.cl-card { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.cl-sumhead { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.cl-sumhead__title { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; font-size: var(--ll-fs-sm); }
+.cl-vals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cl-val { display: grid; grid-template-columns: 3.4em 5.4em auto; gap: 10px; align-items: center; font-size: var(--ll-fs-sm); justify-content: start; }
+.cl-val__name { font-weight: var(--ll-fw-semibold); color: var(--ll-text-2); }
+.cl-val__num { text-align: right; white-space: nowrap; }
+.detail__sec .cl-blocks, .detail .cl-blocks { grid-template-columns: minmax(0, 1fr); }
+.detail__sec .cl-car { grid-template-columns: 5.2em minmax(0, 1fr) 4.8em 4.8em; }
+.detail__sec .cl-car__grade { grid-column: 2 / -1; justify-self: start; }
+.detail__sec .cl-polarbox { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.detail__sec .cl-masts { width: 100%; }
+
+@media (max-width: 900px) {
+  .cl-blocks { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .cl-car { grid-template-columns: 5.2em minmax(0, 1fr) 4.8em 4.8em; }
+  .cl-car__grade { grid-column: 2 / -1; justify-self: start; }
+  .cl-car--head > span:last-child { display: none; }
+  .cl-tl__row { grid-template-columns: auto minmax(0, 1fr); }
+  .cl-tl__text { grid-column: 1 / -1; }
+  .cl-polarbox { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .cl-masts { width: 100%; }
+  .cl-grid2 { grid-template-columns: minmax(0, 1fr); }
+  .cl-mastrow { grid-template-columns: minmax(0, 1fr); }
+  .cl-mastrow > .btn { grid-column: 1; grid-row: auto; justify-self: start; }
+  .cl-seg { max-width: 100%; }
+}

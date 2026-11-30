@@ -172,8 +172,49 @@ def from_hub(core, now: float) -> list:
     return out
 
 
-def cards(core, now: float, admin: bool = False, lines: Optional[list] = None) -> list:
-    """Every mobile-router card, the one on the active line first."""
+def _grade_carriers(card: dict) -> None:
+    """Every carrier of the public record gets the grade of its worst measure (``grade``: excellent..bad, None when it has no figure)."""
+    cell = card.get("cell")
+    if not cell:
+        return
+    for c in list(cell.get("carriers") or []) + ([cell["nr"]] if cell.get("nr") else []):
+        q = quality({m: c.get(m) for m in ("rsrp", "rsrq", "sinr", "rssi")})
+        c["grade"] = q["grade"]
+
+
+def _extras(card: dict, base: dict, core, now: float, admin: bool, book) -> None:
+    """History of the signal level and the mast sketch (the sketch only for an administrator, only where a bearing was typed in)."""
+    detail = base.get("detail") if isinstance(base.get("detail"), dict) else None
+    host = base.get("host")
+    if card.get("device") is None and host:
+        try:
+            card["device"] = (getattr(core, "ip_to_device", None) or {}).get(host)
+        except Exception:
+            card["device"] = None
+    _grade_carriers(card)
+    if book is None:
+        return
+    card["history"] = book.history(card["id"], now)
+    if admin and detail:
+        card["polar"] = book.polar(detail)
+
+
+def detail_of(core, card_id: str) -> Optional[dict]:
+    """The full ``cellular/1`` record (admin data included) of the card with this id, or None (a hub card has none)."""
+    try:
+        entries = core.live_configs()
+    except Exception:
+        return None
+    for e in entries:
+        for c in (e.get("state") or {}).get("cellular") or []:
+            if isinstance(c, dict) and c.get("id") == card_id and isinstance(c.get("detail"), dict) and c["detail"].get("schema") == "cellular/1":
+                return c["detail"]
+    return None
+
+
+def cards(core, now: float, admin: bool = False, lines: Optional[list] = None, book=None) -> list:
+    """Every mobile-router card, the one on the active line first. ``book`` (``cellbook.CellBook``) adds the signal history and,
+    for an administrator, the mast sketch."""
     bases = []
     try:
         entries = core.live_configs()
@@ -189,6 +230,10 @@ def cards(core, now: float, admin: bool = False, lines: Optional[list] = None) -
         ln = by_line.get(b.get("line") or "")
         if ln is not None and b.get("active") is None:
             b["active"] = ln["active"] if ln["active"] is not None else None
-    out = [_card(b, now, admin) for b in bases]
+    out = []
+    for b in bases:
+        card = _card(b, now, admin)
+        _extras(card, b, core, now, admin, book)
+        out.append(card)
     out.sort(key=lambda c: (c["active"] is not True, c["name"].lower()))
     return out

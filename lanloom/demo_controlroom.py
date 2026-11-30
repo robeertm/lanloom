@@ -23,11 +23,52 @@ def wans(now: float) -> list:
              "up": True, "active": False, "rx_bps": 0.0, "tx_bps": 0.0, "latency_ms": 38.0}]
 
 
+_T0 = time.time()                    # the sample modem's change list is anchored here: it stays put while the demo runs
+CELL_ID = "cell-demo-1"
+CELL_GATEWAY_IP = "192.168.50.1"
+ENB_NOW, ENB_BEFORE = 48151, 48152     # invented base station numbers
+MASTS = {"enb:%d" % ENB_NOW: {"bearing": 62.0, "distance_m": 3200, "enb": ENB_NOW, "pci": 312, "band": "B20"},
+         "enb:%d" % ENB_BEFORE: {"bearing": 138.0, "distance_m": 5400, "enb": ENB_BEFORE, "pci": 118, "band": "B3"}}
+
+
+def _rsrp_at(t: float) -> float:
+    """Sample signal: weak on the far mast until two hours ago, better on the near one, a slow swell on top."""
+    base = -92.0 if t >= _T0 - 2 * 3600 else -104.0
+    return round(base + 3.0 * math.sin(t / 1700.0) + 1.2 * math.sin(t / 211.0), 1)
+
+
+def cell_record(now: float) -> dict:
+    from .integrations._mobile import schema
+    wave = math.sin(now / 90.0)
+    raw = {"state": "connected", "tech": "5G NSA", "roaming": False, "operator": {"name": "Sample Mobile", "plmn": "00101"},
+           "cell": {"eci": ENB_NOW * 256 + 2, "tac": 0x4F2A, "pci": 312, "earfcn": 6400, "band": "B20", "bw_dl_mhz": 10, "bw_ul_mhz": 10},
+           "signal": {"rsrp": round(-96 + 3 * wave), "rsrq": round(-12 + wave), "sinr": round(11 + 3 * wave), "rssi": round(-68 + 2 * wave), "cqi": 11},
+           "carriers": [{"role": "PCC", "band": "B20", "earfcn": 6400, "pci": 312, "rsrp": round(-96 + 3 * wave), "rsrq": -12, "sinr": round(11 + 3 * wave), "bw_dl_mhz": 10},
+                        {"role": "SCC", "band": "B1", "earfcn": 300, "pci": 312, "rsrp": round(-101 + 2 * wave), "rsrq": -14, "sinr": round(6 + 2 * wave), "bw_dl_mhz": 20},
+                        {"role": "SCC", "band": "B3", "earfcn": 1650, "pci": 312, "rsrp": round(-108 + 2 * wave), "rsrq": -17, "sinr": round(-1 + 2 * wave), "bw_dl_mhz": 15}],
+           "nr": {"band": "n78", "earfcn": 632628, "pci": 77, "rsrp": round(-98 + 2 * wave), "rsrq": -11, "sinr": round(9 + 2 * wave), "bw_dl_mhz": 90},
+           "traffic": {"rx_bytes": 38_400_000_000, "tx_bytes": 3_100_000_000, "rx_bps": 0, "tx_bps": 0, "uptime_s": 9 * 86400},
+           "device": {"model": "Sample 5G router", "firmware": "1.0"}}
+    rec = schema.normalise(raw, "demo", "1", "5G router")
+    rec["id"] = CELL_ID
+    far = {"eci": ENB_BEFORE * 256 + 1, "enb": ENB_BEFORE, "sector": 1, "pci": 118, "band": "B3"}
+    near = {"eci": ENB_NOW * 256 + 2, "enb": ENB_NOW, "sector": 2, "pci": 312, "band": "B20"}
+    rec["changes"] = [
+        {"t": _T0 - 5.4 * 3600, "kind": "tech", "from": {"tech": "LTE"}, "to": {"tech": "5G NSA"}},
+        {"t": _T0 - 3.7 * 3600, "kind": "carriers", "from": {"bands": ["B1", "B20"]}, "to": {"bands": ["B1", "B20", "B3"]}},
+        {"t": _T0 - 2.0 * 3600, "kind": "cell", "from": far, "to": near},
+        {"t": _T0 - 0.6 * 3600, "kind": "band", "from": {"band": "B3"}, "to": {"band": "B20"}},
+    ]
+    return rec
+
+
 def cellular(now: float) -> list:
     wave = math.sin(now / 90.0)
-    return [{"id": "cell-demo-1", "line": LINE_RESERVE, "name": "5G router", "tech": "5G NSA", "bands": "B20+B1+B3+n78", "carrier": "Sample Mobile",
+    rec = cell_record(now)
+    return [{"id": CELL_ID, "line": LINE_RESERVE, "name": "5G router", "tech": "5G NSA", "bands": "B20+B1+B3+n78", "carrier": "Sample Mobile",
              "rsrp": round(-96 + 3 * wave), "rsrq": round(-12 + wave), "sinr": round(11 + 3 * wave), "rssi": round(-68 + 2 * wave),
-             "data_used": 38.4e9, "data_limit": 100e9, "period_end_t": now + 9 * 86400, "cell_id": "0x1A2B3C4", "tac": "4711", "location": "Sample hill"}]
+             "data_used": 38.4e9, "data_limit": 100e9, "period_end_t": now + 9 * 86400, "cell_id": "0x1A2B3C4", "tac": "4F2A", "location": "Sample hill",
+             "host": CELL_GATEWAY_IP, "detail": rec}]
 
 
 def extend_gateway(st: dict, now: float) -> dict:
@@ -52,6 +93,10 @@ async def synthetic_probe() -> dict:
 def seed(core, now: float) -> None:
     """History of a week and the declared backup chains; only when the control room is empty."""
     cr = core.controlroom
+    cr.cells.seed(CELL_ID, [(t, _rsrp_at(t), round(-12 + 2.0 * math.sin(t / 900.0) - (3 if t < _T0 - 2 * 3600 else 0), 1),
+                             round(11 + 3.0 * math.sin(t / 1100.0) - (6 if t < _T0 - 2 * 3600 else 0), 1))
+                            for t in [now - 6 * 3600 + 60 * i for i in range(6 * 60 - 1)]])     # six hours of invented signal, a weaker stretch before the cell change
+    core.store.set_setting("cellular_masts", MASTS)
     if core.store.get_setting("demo_controlroom_seeded", False):
         return
     core.store.set_setting("demo_controlroom_seeded", True)
@@ -98,6 +143,8 @@ def tick(core, now: float, el: float) -> None:
     ids = {row["kind"]: row["id"] for row in core.store.query("SELECT id, kind FROM integrations")}
     if "nut" in ids:
         core.on_event("int:%d" % ids["nut"], ids["nut"], nut_event(now, el))
+    from .controlroom import cellular as cell_mod
+    cr.cells.sample(cell_mod.cards(core, now, False), now)
     wv = cr.wan
     wv.feed_probe({"ok": True, "ms": round(11 + 6 * (0.5 + 0.5 * math.sin(now / 30.0)), 1), "dns_ok": None, "tcp_ok": True}, now)
     wv.step(now)

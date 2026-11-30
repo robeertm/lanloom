@@ -181,13 +181,15 @@ def band_list(rec: dict) -> str:
     return " ".join(seen)
 
 
-def neutral_entry(rec: dict, line: str = "") -> dict:
+def neutral_entry(rec: dict, line: str = "", host: str = "") -> dict:
     """The entry of the neutral ``cellular`` list (flat figures the control-room card reads) plus the full record."""
     sig, cell = rec["signal"], rec["cell"]
     entry = {"id": rec["id"], "line": line, "name": rec["name"], "tech": rec["tech"] or "", "bands": band_list(rec),
              "carrier": rec["operator"]["name"], "rsrp": sig["rsrp"], "rsrq": sig["rsrq"], "sinr": sig["sinr"], "rssi": sig["rssi"],
              "active": True if rec["state"] == "connected" else False if rec["state"] in ("disconnected", "searching") else None,
              "detail": rec}
+    if host:
+        entry["host"] = text(host, 64)                       # address the device was read from: ties the card to its device on the map
     if cell["eci"] is not None:
         entry["cell_id"] = str(cell["eci"])
     if cell["tac"] is not None:
@@ -195,9 +197,9 @@ def neutral_entry(rec: dict, line: str = "") -> dict:
     return entry
 
 
-def to_neutral(records: list, name: str = "", version: str = "") -> dict:
+def to_neutral(records: list, name: str = "", version: str = "", host: str = "") -> dict:
     """Neutral model v2 with the ``cellular`` list (and nothing else: a mobile modem is no switch, no firewall)."""
-    entries = [neutral_entry(r) for r in records[:MAX_RECORDS]]
+    entries = [neutral_entry(r, host=host) for r in records[:MAX_RECORDS]]
     return {"v": 2, "zones": [], "networks": [], "devices": [], "equipment": [], "ports": [], "policies": [], "ssids": [],
             "dhcp_reservations": [], "port_forwards": [], "wans": [], "vpn": [], "raw": [], "allow": [], "known_hosts": [],
             "findings": [], "cellular": entries, "controller": {"version": text(version, 32), "class": "mobile", "apis": ["official"],
