@@ -57,7 +57,7 @@
     desktop: W('desktop|workstation|tower|pc|studio|computer'),
     tablet: W('tablet|pad|tab|e-?reader'),
     phone: W('phone|mobile|handset|smartphone'),
-    speaker: W('speaker|sound ?bar|soundbar|audio|sound|stereo|amp|amplifier|radio'),
+    speaker: W('speaker|sound ?bar|soundbar|audio|sound|stereo|amp|radio'),
     sbc: W('sbc|pi\\d?|pi\\d-\\w+|single[- ]?board|board'),
     minipc: W('mini ?pc|mini|micro|tiny|nano|box ?pc'),
     plug: W('plug|socket|outlet|relay|power ?strip|switch ?plug'),
@@ -95,7 +95,7 @@
       default: return pick(['console', 'laptop', 'tablet', 'phone', 'printer', 'camera', 'tv', 'speaker', 'robot', 'bulb', 'plug', 'sensor', 'sbc', 'desktop']) || 'unknown';
     }
   }
-  const kindLevel = k => (KIND_LEVEL[k] != null ? KIND_LEVEL[k] : 3);
+  const levelOfKind = k => (KIND_LEVEL[k] != null ? KIND_LEVEL[k] : 3);
   const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
   const portNo = v => { const m = String(v == null ? '' : v).match(/(\d+)(?!.*\d)/); return m ? parseInt(m[1], 10) : 0; };
   function bandTone(band) {
@@ -187,7 +187,7 @@
     const nodes = [], byId = new Map(), kids = new Map();
     let looseNow = false;
     const walk = (n, parentLevel, parent) => {
-      const level = n.group ? 3 : Math.max(parentLevel, kindLevel(n.kind));
+      const level = n.group ? 3 : Math.max(parentLevel, levelOfKind(n.kind));
       if (!n.group) {
         const c = comps.get(n.id) || {};
         const node = { id: n.id, kind: n.kind || 'unknown', title: n.title || '', subtitle: n.subtitle || '', status: n.status || 'unknown',

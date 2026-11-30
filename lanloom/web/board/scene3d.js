@@ -809,7 +809,8 @@
       const frame = 1000 / Math.max(1, st.fpsNow), i = STEPS.indexOf(st.fpsNow);
       if (ms > frame * 0.5 || gapNow > frame * 1.8) {
         fastRun = 0;
-        if (++slowRun >= 6) {
+        // far too slow (a frame takes three of its slots or more): step after two frames, not six
+        if (++slowRun >= (gapNow > frame * 3 || ms > frame * 1.5 ? 2 : 6)) {
           slowRun = 0;
           if (i >= 0 && i < STEPS.length - 1) { st.fpsNow = STEPS[i + 1]; st.stats.steps++; }
           else if (st.quality < 2) { st.quality++; st.stats.steps++; buildCables(); instances(); }    // below 10 frames: simpler models, fewer pixels
