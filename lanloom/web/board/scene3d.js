@@ -1,57 +1,60 @@
-/* Lanloom — 3D view of the physical chain (core module, API = 1): the circuit board as a stack of boards, one layer per step of
-   the chain — Internet on top, then the gateway, then switches and access points, then the devices — that can be turned, tilted
-   and zoomed. Every component is a chip on its layer, every physical link a copper trace with a via down to the layer below, and
-   the live traffic runs along the traces as dots, the same way it does on the flat board.
+/* Lanloom — 3D view of the network as a small data centre (core module, API = 2): racks with the network gear, one table per
+   network with little models of the devices, real cables that sag and run along the floor, access points on the ceiling and
+   the radio traffic as packets flying through the air. It is the third face of the Network view, next to the board and the tree.
 
-   It is the third face of the Network view, next to the board and the tree. It needs real graphics acceleration: a browser that
-   only has a software renderer (or no WebGL at all) gets a short note and the flat board instead, so a small host never burns its
-   processor on a picture (the lesson of the frame budget: a browser without acceleration draws every pixel on the processor). "Try anyway" stores ll-3d-soft=1 in this browser.
+   Where things stand and how cables run is board/room3d.js (pure); the models are board/models3d.js (pure). This file draws.
+
+   It needs real graphics acceleration: a browser that only has a software renderer (or no WebGL at all) gets a short note and
+   the flat board instead, so a small host never burns its processor on a picture. "Try anyway" stores ll-3d-soft=1 in this
+   browser; the scene then draws fewer frames, no idle animation and fewer packets.
 
    Pure part (no DOM, tested under Node):
-     layout(view, { zone, only }) → { nodes, links, layers, bounds, order }
-       nodes   { id, kind, title, status, grade, metric, layer, x, y, z, parent, link }  (y is up, the Internet layer is the highest)
-       links   { id (trace id or ''), a, b, kind, pts: [[x, y, z], ...], L }        a = the component above, b = the one below
-       layers  { layer, y, x0, x1, z0, z1 }   one board per used layer, just big enough for its chips
-       order   the ids in the order of the chain (keyboard order: PageDown / PageUp walk it)
-     gpuVerdict(rendererName) → false for software renderers
-     orbit(cam, aspect) → { view, proj, eye } matrices of the orbit camera; project(m, p, w, h) → screen point or null
+     layout(view, { zone, only })        the room (Room3D.arrange): nodes, links, racks, islands, room, order, levels, bounds
+     gpuVerdict(rendererName)             false for software renderers
+     palette(read, dark)                  the colours of the model tokens from the design tokens (read(name) → [r, g, b, a])
+     tube(pts, radius, sides)             the triangles of a round cable along a path
+     dotCount(quanta, carry, cap)         packets to start for one second of traffic on one link (the rest is carried)
+     arrangeLabels(items, w, h, fixed)    names clamped into the picture, lifted or hidden when they would cover each other
+     orbit, project, fitCamera, parseColor, budget, deviceType
    DOM part:
-     available() → 'gpu' | 'soft' (software renderer, only after "Try anyway") | '' (no 3D here)
-     mount(host, { view, t, locale, filter, onSelect, soft }) → { update(view), live(frame), highlight(id), setTheme(), focus(), stats(), destroy() }
+     available() → 'gpu' | 'soft' | ''    canTry() · allowSoft(on)
+     mount(host, { view, t, locale, filter, onSelect, onLost, tokens })
+       → { update(view), live(frame), highlight(id), setTheme(), focus(), stats(), camera(), destroy() }
        The scene is one focusable element (role="application") with its own keys: arrows turn and tilt, Shift+arrows move, + and -
-       zoom, 0 resets the view, PageDown / PageUp walk the chain, Home / End jump to its ends, a letter jumps by name, Enter or Space
-       opens the card of the element in focus. Mouse: drag turns, right drag or Shift+drag moves, the wheel zooms. Touch: one finger
-       turns, two fingers zoom.
-       Frame budget: nothing is drawn while nothing changes; the frame rate follows the motion setting (ll-motion: auto 30, full 60,
-       saver 15, off = no moving dots) and steps down on its own (30 → 20 → 15 → 10) when a frame takes more than half of its time.
-       Nothing is drawn while the tab is hidden or the scene is out of sight. With prefers-reduced-motion the traces only glow. */
+       zoom, 0 resets the view, Page Down / Page Up walk the chain, Home / End jump to its ends, a letter jumps by name, Enter or
+       Space opens the card of the element in focus. Mouse: drag turns, right drag or Shift+drag moves, the wheel zooms. Touch: one
+       finger turns, two fingers zoom.
+       Frame budget: nothing is drawn while nothing changes and nothing moves. The lights blink and the fans turn at a calm idle
+       rate (ll-motion auto 12, full 24, saver 6 frames per second, off none); packets and camera flights draw at the motion
+       ceiling (auto 30, full 60, saver 15, off = no packets) and step down on their own (30 → 20 → 15 → 10, then simpler models
+       and fewer pixels) when a frame takes more than half of its time. Nothing is drawn while the tab is hidden or the scene is
+       out of sight. With prefers-reduced-motion nothing flies, blinks or turns: the cables only glow with their traffic. */
 (function (root, factory) {
-  const T = typeof module === 'object' && module.exports ? require('./tree.js') : null;
-  const S = factory(T);
-
-  if (typeof module === 'object' && module.exports) module.exports = S;
+  const isNode = typeof module === 'object' && module.exports;
+  const S = factory(isNode ? require('./room3d.js') : null, isNode ? require('./models3d.js') : null);
+  if (isNode) module.exports = S;
   else {
     root.Lanloom = root.Lanloom || {};
     root.Lanloom.Scene3D = S;
   }
-})(typeof self !== 'undefined' ? self : this, function (TreeArg) {
+})(typeof self !== 'undefined' ? self : this, function (RoomArg, ModelsArg) {
   'use strict';
 
-  const KIND_LAYER = { internet: 0, router: 1, gateway: 1, firewall: 1, switch: 2, ap: 2 };
-  const CELL = 1.25;                  // distance between two chips on a layer
-  const CHIP = 0.62;                  // edge of a chip
-  const LIFT = 0.012;                 // traces sit a hair above their board (no flicker against the board)
-  const MARGIN = 0.9;                 // board border around its outer chips
+  const room = () => RoomArg || (typeof self !== 'undefined' && self.Lanloom && self.Lanloom.Room3D) || null;
+  const models = () => ModelsArg || (typeof self !== 'undefined' && self.Lanloom && self.Lanloom.Models3D) || null;
   const GRADES = ['realtime', 'near', 'periodic', 'sluggish', 'interrupted', 'unknown'];
   const STEPS = [60, 30, 20, 15, 10];
   const MOTION = { auto: 30, full: 60, saver: 15, off: 0 };
-  const LABELS_ALL = 60;              // up to this many devices every chip has its name; above, only the upper layers and the one in focus
-  const tree = () => TreeArg || (typeof self !== 'undefined' && self.Lanloom && self.Lanloom.Tree) || null;
+  const IDLE = { auto: 12, full: 24, saver: 6, off: 0 };
+  const LABELS_ALL = 90;              // up to this many devices every one has its name; above, the network gear and the one in focus
+  const ZZZ_MAX = 40;                 // sleeping marks at most
+  const NAME_PX = 15;                 // a device on a table shows its name from this size on screen (radius in pixels)
+  const PAL_N = 48;
 
   // ---------------------------------------------------------------- pure part
-  /* Pure part of the labels (inside the factory: mount() draws with it, the module exports it for the Node test): items [{x, y (bottom middle), w, h, pri}] in priority order -> [{item, x, y, hidden}].
-     The label is clamped entirely into the picture (w x h); one that would cover a placed label is lifted up to four times by its own height,
-     and hidden only when it still covers one; the ones in focus (pri) are always shown. */
+  /* Labels: items [{x, y (bottom middle), w, h, pri}] in priority order -> [{item, x, y, hidden}]. The label is clamped entirely into
+     the picture (w x h); one that would cover a placed label is lifted up to four times by its own height, and hidden only when it
+     still covers one; the ones in focus (pri) are always shown. */
   function arrangeLabels(items, w, h, fixed) {
     const boxes = (fixed || []).slice(), out = [];
     const hit = r => boxes.some(b => r[0] < b[2] && r[2] > b[0] && r[1] < b[3] && r[3] > b[1]);
@@ -74,161 +77,6 @@
   function gpuVerdict(name) {
     return !/swiftshader|llvmpipe|softpipe|software|basic render/i.test(String(name || ''));
   }
-
-  const kindLayer = k => (KIND_LAYER[k] != null ? KIND_LAYER[k] : 3);
-
-  // footprint of a subtree on the layers below it (in cells): leaves in a square grid, branches packed in rows
-  function measure(n) {
-    const kids = n.children || [];
-    if (!kids.length) { n._w = 1; n._d = 1; return; }
-    kids.forEach(measure);
-    const leaves = kids.filter(c => !(c.children || []).length), branches = kids.filter(c => (c.children || []).length);
-    const cols = leaves.length ? Math.ceil(Math.sqrt(leaves.length)) : 0, rows = leaves.length ? Math.ceil(leaves.length / cols) : 0;
-    // branches on shelves: a shelf is about as wide as the whole footprint is deep, so the board stays roughly square
-    const area = branches.reduce((s, b) => s + (b._w + 1) * (b._d + 1), 0) + cols * rows;
-    const target = Math.max(cols, Math.ceil(Math.sqrt(area) * 1.15), ...branches.map(b => b._w));
-    const shelves = [];
-    let cur = null;
-    branches.forEach(b => {
-      if (!cur || cur.w + (cur.items.length ? 1 : 0) + b._w > target) { cur = { w: 0, d: 0, items: [] }; shelves.push(cur); }
-      cur.w += (cur.items.length ? 1 : 0) + b._w; cur.d = Math.max(cur.d, b._d); cur.items.push(b);
-    });
-    const bw = shelves.reduce((m, s) => Math.max(m, s.w), 0), bd = shelves.reduce((s, x) => s + x.d, 0) + Math.max(0, shelves.length - 1);
-    n._shelves = shelves; n._leaves = leaves; n._cols = cols; n._rows = rows; n._bd = bd;
-    n._w = Math.max(1, bw, cols);
-    n._d = Math.max(1, bd + (leaves.length && shelves.length ? 1 : 0) + rows);
-    if (n._gap) { n._w += 2 * n._gap; n._d += 2 * n._gap; }    // room around a block that gets a board of its own
-  }
-  function place(n, x0, z0, out) {
-    const g = n._gap || 0, W = n._w - 2 * g;
-    x0 += g; z0 += g;
-    out.set(n.id, [x0 + W / 2, z0 + (n._d - 2 * g) / 2]);
-    if (!(n.children || []).length) return;
-    let z = z0;
-    n._shelves.forEach(s => {
-      let x = x0 + (W - s.w) / 2;
-      s.items.forEach(b => { place(b, x, z + (s.d - b._d) / 2, out); x += b._w + 1; });
-      z += s.d + 1;
-    });
-    if (n._leaves.length) {
-      const lz = z0 + (n._shelves.length ? n._bd + 1 : 0), lx = x0 + (W - n._cols) / 2;
-      n._leaves.forEach((c, i) => out.set(c.id, [lx + (i % n._cols) + 0.5, lz + Math.floor(i / n._cols) + 0.5]));
-    }
-  }
-
-  function layout(view, opts) {
-    const T = tree();
-    const b = T ? T.build(view, opts || {}) : { roots: [], other: null, items: [] };
-    const comps = new Map(((view && view.components) || []).map(c => [c.id, c]));
-    const nodes = [], byId = new Map();
-    // the layer of a component: its kind's layer, never above the one it hangs on (a switch behind a device stays below it)
-    let looseOf = false;
-    const walk = (n, parentLayer, parent) => {
-      const layer = n.group ? 3 : Math.max(parentLayer, kindLayer(n.kind));
-      if (!n.group) {
-        const c = comps.get(n.id) || {};
-        const node = { id: n.id, loose: !!looseOf, kind: n.kind, title: n.title || '', subtitle: n.subtitle || '', status: n.status, grade: GRADES.includes(n.grade) ? n.grade : 'unknown',
-          metric: c.metric || '', layer, x: 0, y: 0, z: 0, parent: parent || null, link: n.link || null, count: n.count || 0 };
-        nodes.push(node); byId.set(n.id, node);
-      }
-      (n.children || []).forEach(ch => walk(ch, layer, n.group ? null : n.id));
-    };
-    const tops = b.roots.concat(b.other ? [b.other] : []);
-    b.roots.forEach(n => walk(n, 0, null));
-    if (b.other) { looseOf = true; walk(b.other, 0, null); looseOf = false; }
-    // one pseudo root holds everything, so the whole stack is laid out as one footprint (the loose devices sit at its back edge)
-    const top = { id: '__top', children: tops };
-    if (b.other) b.other._gap = 1;
-    measure(top);
-    const pos = new Map();
-    place(top, 0, 0, pos);
-    const used = [...new Set(nodes.map(n => n.layer))].sort((a, c) => a - c);
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    nodes.forEach(n => { const p = pos.get(n.id) || [0, 0]; n.x = p[0] * CELL; n.z = p[1] * CELL; x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x); z0 = Math.min(z0, n.z); z1 = Math.max(z1, n.z); });
-    if (!nodes.length) { x0 = x1 = z0 = z1 = 0; }
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, span = Math.max(x1 - x0, z1 - z0, 2);
-    const gap = Math.max(2.4, Math.min(7, span * 0.26));         // height between two boards grows with the size of the network
-    const yOf = new Map(used.map((l, i) => [l, (used.length - 1 - i) * gap]));
-    nodes.forEach(n => { n.x -= cx; n.z -= cz; n.y = yOf.get(n.layer); });
-    // one board per used layer; the devices that sit in no chain yet get a board of their own next to the device board
-    const boardOf = (l, on, loose) => ({ layer: l, loose, y: yOf.get(l), x0: Math.min(...on.map(n => n.x)) - MARGIN, x1: Math.max(...on.map(n => n.x)) + MARGIN,
-      z0: Math.min(...on.map(n => n.z)) - MARGIN, z1: Math.max(...on.map(n => n.z)) + MARGIN });
-    const layers = [];
-    used.forEach(l => {
-      const on = nodes.filter(n => n.layer === l && !n.loose), off = nodes.filter(n => n.layer === l && n.loose);
-      if (on.length) layers.push(boardOf(l, on, false));
-      if (off.length) layers.push(boardOf(l, off, true));
-    });
-    // a trace runs from the chip above straight down (the via) to the board of the chip below, then along x and z on that board
-    const links = [];
-    nodes.forEach(n => {
-      if (!n.parent) return;
-      const p = byId.get(n.parent); if (!p) return;
-      const y = n.y + LIFT;
-      const pts = [[p.x, p.y, p.z]];
-      if (p.y !== n.y) pts.push([p.x, y, p.z]);
-      if (p.x !== n.x) pts.push([n.x, y, p.z]);
-      pts.push([n.x, y, n.z]);
-      const kind = n.link ? n.link.kind : 'cable';
-      const seg = [0];
-      for (let i = 1; i < pts.length; i++) seg.push(seg[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]));
-      links.push({ id: n.link && n.link.id != null ? String(n.link.id) : '', a: p.id, b: n.id, kind, pts, seg, L: seg[seg.length - 1] });
-    });
-    const order = b.items.filter(n => !n.group).map(n => n.id).filter(id => byId.has(id));
-    const top0 = used.length ? yOf.get(used[0]) : 0;
-    return { nodes, links, layers, order, bounds: { span: Math.max(span + 2 * MARGIN, 4), height: top0, x0: x0 - cx, x1: x1 - cx, z0: z0 - cz, z1: z1 - cz } };
-  }
-
-  // point at fraction u (0..1) of a link's polyline
-  function along(link, u) {
-    const d = Math.max(0, Math.min(1, u)) * link.L, s = link.seg, p = link.pts;
-    let i = 1;
-    while (i < s.length - 1 && s[i] < d) i++;
-    const len = s[i] - s[i - 1] || 1, f = (d - s[i - 1]) / len;
-    return [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * f, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * f, p[i - 1][2] + (p[i][2] - p[i - 1][2]) * f];
-  }
-
-  // ---- small matrix helpers (column-major, like WebGL expects)
-  function perspective(fovy, aspect, near, far) {
-    const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
-    return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
-  }
-  function lookAt(e, c, up) {
-    let zx = e[0] - c[0], zy = e[1] - c[1], zz = e[2] - c[2];
-    let l = Math.hypot(zx, zy, zz) || 1; zx /= l; zy /= l; zz /= l;
-    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
-    l = Math.hypot(xx, xy, xz) || 1; xx /= l; xy /= l; xz /= l;
-    const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
-    return new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0,
-      -(xx * e[0] + xy * e[1] + xz * e[2]), -(yx * e[0] + yy * e[1] + yz * e[2]), -(zx * e[0] + zy * e[1] + zz * e[2]), 1]);
-  }
-  function mul(a, b) {
-    const o = new Float32Array(16);
-    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
-      let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
-      o[c * 4 + r] = s;
-    }
-    return o;
-  }
-  function orbit(cam, aspect) {
-    const cp = Math.cos(cam.pitch), eye = [cam.tx + cam.dist * cp * Math.sin(cam.yaw), cam.ty + cam.dist * Math.sin(cam.pitch), cam.tz + cam.dist * cp * Math.cos(cam.yaw)];
-    const view = lookAt(eye, [cam.tx, cam.ty, cam.tz], [0, 1, 0]);
-    const proj = perspective(0.75, Math.max(0.2, aspect), Math.max(0.05, cam.dist / 200), cam.dist * 8 + 200);
-    return { view, proj, vp: mul(proj, view), eye };
-  }
-  function project(m, p, w, h) {
-    const x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13];
-    const ww = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
-    if (ww <= 0.0001) return null;
-    return { x: (x / ww * 0.5 + 0.5) * w, y: (1 - (y / ww * 0.5 + 0.5)) * h, w: ww };
-  }
-  function fitCamera(bounds, aspect) {
-    // a tall screen (a phone upright) needs more distance for the same width
-    const narrow = aspect && aspect < 1.25 ? Math.pow(1.25 / aspect, 0.62) : 1;
-    const dist = Math.max(8, (bounds.span * 1.15 + bounds.height * 0.9) * narrow);
-    return { yaw: 0.62, pitch: 0.52, dist, tx: 0, ty: bounds.height * 0.42, tz: 0, home: dist };
-  }
-
   // a hex colour with 3 or 6 digits or an rgb or rgba value (as the design tokens hold them) → [r, g, b, a] in 0..1
   function parseColor(s, dflt) {
     s = String(s || '').trim();
@@ -239,17 +87,102 @@
     }
     m = s.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+%?))?\s*\)$/i);
     if (m) {
-      let a = m[4] == null ? 1 : (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]));
+      const a = m[4] == null ? 1 : (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]));
       return [+m[1] / 255, +m[2] / 255, +m[3] / 255, a];
     }
     return dflt || [0.5, 0.5, 0.5, 1];
   }
-
-  // dots: q-sized quanta of one second on one link and direction → how many to start (capped), the rest is carried
+  // packets: q-sized quanta of one second on one link and direction → how many to start (capped), the rest is carried
   function dotCount(quanta, carry, cap) {
     const total = Math.max(0, quanta || 0) + Math.max(0, carry || 0);
     const n = Math.min(cap, Math.floor(total));
     return { n, carry: Math.min(total - n, Math.max(8, (quanta || 0) * 4)), big: total > cap * 4 };
+  }
+
+  /* The design tokens the picture reads (another app passes its own names in mount(..., { tokens })): every colour of the room is
+     mixed from these, nothing is a colour of its own, so light, dark and every colour theme follow. */
+  const TOKENS = {
+    surface: '--ll-surface', surface3: '--ll-surface-3', bg: '--ll-bg', text: '--ll-text', text2: '--ll-text-2', accent: '--ll-accent',
+    ok: '--ll-ok', warn: '--ll-warn', danger: '--ll-danger', copper: '--ll-pcb-copper', board: '--ll-pcb-board', core: '--ll-pcb-dot-core',
+    lan: '--ll-pcb-trace-lan', service: '--ll-pcb-trace-service', integration: '--ll-pcb-trace-integration', flow: '--ll-pcb-trace-flow',
+    radio: '--ll-pcb-trace-radio', virtual: '--ll-pcb-trace-virtual', uplink: '--ll-pcb-trace-uplink', near: '--ll-grade-near',
+    g_realtime: '--ll-grade-realtime', g_near: '--ll-grade-near', g_periodic: '--ll-grade-periodic', g_sluggish: '--ll-grade-sluggish',
+    g_interrupted: '--ll-grade-interrupted', g_unknown: '--ll-grade-unknown'
+  };
+  // the token a cable or packet colour comes from (also the swatches of the legend)
+  const TONE_TOKEN = { net0: 'lan', net1: 'service', net2: 'integration', net3: 'flow', net4: 'radio', net5: 'near', uplink: 'uplink',
+    b24: 'warn', b5: 'radio', b6: 'flow', mesh: 'integration', virtual: 'virtual', danger: 'danger' };
+  const mix = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, 1];
+  const lum = c => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+  /* The palette of the model tokens: read(key) → [r, g, b, a] of a design token (keys of TOKENS). Returns { pal: Float32Array(PAL_N * 4)
+     with rgb and the glow (0 = lit like a surface, 1 = a light), and the room colours (floor, lines, sky, ground, fog, shadow) }. */
+  function palette(read, dark) {
+    const M = models();
+    const v = k => read(k) || [0.5, 0.5, 0.5, 1];
+    const sf = v('surface'), s3 = v('surface3'), bg = v('bg'), tx = v('text'), t2 = v('text2'), ac = v('accent'), ok = v('ok'), wa = v('warn'),
+      da = v('danger'), cu = v('copper'), radio = v('radio'), white = [1, 1, 1, 1];
+    const ink = lum(tx) < lum(bg) ? tx : bg, paper = lum(tx) < lum(bg) ? sf : tx;
+    const P = {
+      body: dark ? mix(sf, paper, 0.42) : mix(paper, bg, 0.45), body2: dark ? mix(sf, paper, 0.24) : mix(paper, ink, 0.18),
+      face: mix(ink, paper, dark ? 0.1 : 0.2), port: mix(ink, paper, 0.03), metal: mix(ink, paper, dark ? 0.36 : 0.56), rubber: mix(ink, paper, 0.13),
+      glass: mix(ink, radio, 0.3), lens: mix(radio, white, 0.3), pcb: mix(ok, ink, 0.42), chip: mix(ink, paper, 0.07), gold: cu,
+      paper: dark ? mix(paper, bg, 0.12) : paper, wood: dark ? mix(cu, ink, 0.58) : mix(cu, paper, 0.58), cardboard: dark ? mix(cu, ink, 0.18) : mix(cu, paper, 0.3),
+      fabric: mix(ink, paper, dark ? 0.3 : 0.42), mark: mix(ink, cu, 0.15), wall: dark ? mix(sf, bg, 0.25) : mix(paper, s3, 0.6),
+      white: paper, trunk: mix(t2, ac, 0.3), danger: da,
+      led: v('g_unknown'), blink: ok, screen: dark ? mix(radio, ink, 0.2) : mix(radio, paper, 0.4), beacon: da, ring: ac,
+      lamp: mix(wa, white, 0.55), globe: mix(radio, white, 0.2), accent: ac
+    };
+    P.wall2 = mix(P.wall, ink, 0.22);
+    Object.keys(TONE_TOKEN).forEach(k => { if (!P[k]) P[k] = v(TONE_TOKEN[k]); });
+    GRADES.forEach(g => { P['g_' + g] = v('g_' + g); });
+    const glow = { led: 0.9, blink: 0.95, screen: dark ? 0.8 : 0.55, beacon: 1, ring: 0.85, lamp: 1, globe: 0.45, wall: 0.55, wall2: 0.45 };
+    const pal = new Float32Array(PAL_N * 4);
+    const names = M ? M.TOKENS : Object.keys(P);
+    names.forEach((n, i) => {
+      if (i >= PAL_N) return;
+      const c = P[n] || P.body;
+      pal.set([c[0], c[1], c[2], glow[n] || 0], i * 4);
+    });
+    const floor = dark ? mix(bg, sf, 0.55) : mix(v('board'), paper, 0.35);
+    return {
+      pal, dark, colors: P,
+      floor0: floor, floor1: mix(floor, dark ? paper : ink, 0.035), line: mix(floor, dark ? paper : ink, dark ? 0.1 : 0.12),
+      sky: dark ? mix(paper, ac, 0.08).map((x, i) => (i < 3 ? x * 0.62 : 1)) : mix(white, ac, 0.04).map((x, i) => (i < 3 ? x * 0.78 : 1)),
+      ground: dark ? mix(bg, sf, 0.5).map((x, i) => (i < 3 ? x * 1.6 + 0.08 : 1)) : mix(bg, ink, 0.12).map((x, i) => (i < 3 ? x * 0.5 : 1)),
+      key: dark ? 0.42 : 0.4, rim: dark ? 0.55 : 0.25, fog: bg, shadow: ink, shadowA: dark ? 0.55 : 0.22, hl: ac
+    };
+  }
+
+  /* a round cable along a path: triangles of [x, y, z, nx, ny, nz] (rings of `sides` vertices carried along the path without twisting) */
+  function tube(pts, r, sides) {
+    const out = [];
+    if (!pts || pts.length < 2) return out;
+    sides = sides || 6;
+    const n = pts.length, rings = [];
+    let prevN = null;
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      let t = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const tl = Math.hypot(t[0], t[1], t[2]) || 1; t = [t[0] / tl, t[1] / tl, t[2] / tl];
+      let nn;
+      if (!prevN) { const up = Math.abs(t[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]; nn = [up[1] * t[2] - up[2] * t[1], up[2] * t[0] - up[0] * t[2], up[0] * t[1] - up[1] * t[0]]; }
+      else { const d = prevN[0] * t[0] + prevN[1] * t[1] + prevN[2] * t[2]; nn = [prevN[0] - t[0] * d, prevN[1] - t[1] * d, prevN[2] - t[2] * d]; }
+      const nl = Math.hypot(nn[0], nn[1], nn[2]) || 1; nn = [nn[0] / nl, nn[1] / nl, nn[2] / nl];
+      const bb = [t[1] * nn[2] - t[2] * nn[1], t[2] * nn[0] - t[0] * nn[2], t[0] * nn[1] - t[1] * nn[0]];
+      prevN = nn;
+      const ring = [];
+      for (let k = 0; k < sides; k++) {
+        const th = k / sides * Math.PI * 2, c = Math.cos(th), s = Math.sin(th);
+        const d = [nn[0] * c + bb[0] * s, nn[1] * c + bb[1] * s, nn[2] * c + bb[2] * s];
+        ring.push([pts[i][0] + d[0] * r, pts[i][1] + d[1] * r, pts[i][2] + d[2] * r, d[0], d[1], d[2]]);
+      }
+      rings.push(ring);
+    }
+    for (let i = 0; i < n - 1; i++) for (let k = 0; k < sides; k++) {
+      const a = rings[i][k], b = rings[i][(k + 1) % sides], c = rings[i + 1][(k + 1) % sides], d = rings[i + 1][k];
+      for (const q of [a, b, c, a, c, d]) out.push(q[0], q[1], q[2], q[3], q[4], q[5]);
+    }
+    return out;
   }
 
   // ---------------------------------------------------------------- DOM part
@@ -283,23 +216,74 @@
   const canTry = () => probe() === 'soft-only';
   function allowSoft(on) { try { if (on) localStorage.setItem('ll-3d-soft', '1'); else localStorage.removeItem('ll-3d-soft'); } catch (e) { /* private mode */ } }
 
-  const VS_SOLID = 'attribute vec3 p;attribute vec3 n;attribute vec4 c;uniform mat4 vp;varying vec4 vc;' +
-    'void main(){vec3 L=normalize(vec3(.35,.9,.45));float d=.62+.38*max(dot(normalize(n),L),0.);vc=vec4(c.rgb*d,c.a);gl_Position=vp*vec4(p,1.);}';
-  const FS_SOLID = 'precision mediump float;varying vec4 vc;void main(){gl_FragColor=vc;}';
-  const VS_LINE = 'attribute vec3 p;attribute vec4 c;uniform mat4 vp;varying vec4 vc;void main(){vc=c;gl_Position=vp*vec4(p,1.);}';
-  const FS_LINE = FS_SOLID;
-  const VS_DOT = 'attribute vec3 p;attribute vec4 c;attribute float s;uniform mat4 vp;uniform float k;varying vec4 vc;' +
-    'void main(){vc=c;gl_Position=vp*vec4(p,1.);gl_PointSize=clamp(s*k/gl_Position.w,2.,14.);}';
-  const FS_DOT = 'precision mediump float;varying vec4 vc;void main(){vec2 q=gl_PointCoord*2.-1.;float r=dot(q,q);if(r>1.)discard;' +
-    'gl_FragColor=vec4(mix(vec3(1.),vc.rgb,smoothstep(0.,.55,r)),vc.a*(1.-smoothstep(.7,1.,r)));}';
+  function shaders(M) {
+    const tk = n => M.tok(n) + '';
+    const VS_MESH = 'attribute vec3 a_p;attribute vec3 a_n;attribute vec2 a_t;attribute vec2 a_g;' +
+      'attribute vec4 i_a;attribute vec4 i_b;attribute vec4 i_c;attribute vec4 i_d;' +
+      'uniform mat4 u_vp;uniform vec4 u_pal[' + PAL_N + '];uniform float u_time;uniform float u_anim;uniform vec3 u_eye;' +
+      'uniform vec3 u_sky;uniform vec3 u_gnd;uniform vec2 u_lit;uniform vec3 u_fog;uniform vec2 u_fogr;uniform vec3 u_hl;' +
+      'varying vec3 v_c;' +
+      'void main(){vec3 p=a_p;vec3 n=a_n;' +
+      'if(i_b.z!=0.0||i_b.w!=0.0){float ag=i_b.z+i_b.w*u_time;float c=cos(ag),s=sin(ag);p.xy=vec2(p.x*c-p.y*s,p.x*s+p.y*c);n.xy=vec2(n.x*c-n.y*s,n.x*s+n.y*c);}' +
+      'p*=i_b.x;float cy=cos(i_a.w),sy=sin(i_a.w);p=vec3(p.x*cy+p.z*sy,p.y,-p.x*sy+p.z*cy);n=vec3(n.x*cy+n.z*sy,n.y,-n.x*sy+n.z*cy);' +
+      'float act=i_c.z;float seed=fract(i_c.w);float bob=step(1.5,i_c.w)*u_anim*act*0.016*sin(u_time*8.0+seed*40.0);' +
+      'vec3 w=p+i_a.xyz+vec3(0.0,i_b.y+bob,0.0);gl_Position=u_vp*vec4(w,1.0);' +
+      'int t=int(a_t.x+0.5);vec4 pc=u_pal[t];' +
+      'if(t==' + tk('accent') + ')pc=vec4(u_pal[int(i_c.x+0.5)].rgb,0.0);' +
+      'if(t==' + tk('body') + ')pc.rgb=mix(pc.rgb,u_pal[int(i_c.x+0.5)].rgb,0.13);' +
+      'if(t==' + tk('led') + ')pc=vec4(u_pal[int(i_c.y+0.5)].rgb,0.9);' +
+      'vec3 L=normalize(vec3(0.38,0.86,0.42));vec3 amb=mix(u_gnd,u_sky,0.5+0.5*n.y);float key=max(dot(n,L),0.0)*u_lit.x;' +
+      'vec3 V=normalize(u_eye-w);float rim=pow(1.0-max(dot(n,V),0.0),3.0)*u_lit.y;' +
+      'vec3 lit=pc.rgb*(amb+key)+rim*u_sky*0.3;float e=pc.a;float on=1.0;' +
+      'if(t==' + tk('blink') + '){float rate=0.6+9.0*act;on=u_anim>0.5?mix(0.25,1.0,step(0.42,fract(u_time*rate+a_t.y*7.31+seed*3.1))):1.0;on*=mix(0.35,1.0,min(1.0,act*3.0+0.2));}' +
+      'if(t==' + tk('beacon') + ')on=0.55+0.45*sin(u_time*7.0);' +
+      'if(t==' + tk('ring') + ')on=0.75+0.25*act;' +
+      'vec3 col=mix(lit,pc.rgb*(0.55+0.6*on),e);' +
+      'float sl=i_d.y;float g=dot(col,vec3(0.3,0.59,0.11));' +
+      'col=mix(col,e>0.0?u_pal[' + tk('face') + '].rgb*amb:vec3(g)*0.8,sl*0.88);' +
+      'col=mix(col,u_pal[' + tk('danger') + '].rgb*(e>0.0?1.0:0.6+key),i_d.z*(e>0.0?0.9:0.34));' +
+      'col+=u_hl*0.16*act*(1.0-e)*(1.0-sl);' +
+      'col=mix(col,u_hl*(amb+key)*1.1,0.3*i_d.w);' +
+      'col=mix(col,vec3(1.0),a_g.x*0.38);' +
+      'col=mix(col,u_fog,min(0.6,i_d.x*0.48+a_g.y*0.48));' +
+      'v_c=mix(col,u_fog,clamp((length(u_eye-w)-u_fogr.x)/(u_fogr.y-u_fogr.x),0.0,1.0)*0.5);}';
+    // the fog is mixed in per vertex: a uniform shared by both stages would need the same precision in both
+    const FS_MESH = 'precision mediump float;varying vec3 v_c;void main(){gl_FragColor=vec4(v_c,1.0);}';
+    const VS_FLOOR = 'attribute vec3 a_p;uniform mat4 u_vp;varying vec2 v_w;void main(){v_w=a_p.xz;gl_Position=u_vp*vec4(a_p,1.0);}';
+    const FS_FLOOR = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n' +
+      'varying vec2 v_w;uniform vec3 u_f0;uniform vec3 u_f1;uniform vec3 u_line;uniform vec4 u_room;uniform vec4 u_perf;uniform vec3 u_fog;uniform vec3 u_eye;uniform vec2 u_fogr;' +
+      'void main(){vec2 g=v_w/0.6;vec2 f=fract(g);vec2 id=floor(g);float h=fract(sin(dot(id,vec2(12.9898,78.233)))*43758.5453);' +
+      'vec3 c=mix(u_f0,u_f1,h);float m=min(min(f.x,1.0-f.x),min(f.y,1.0-f.y));float ln=1.0-smoothstep(0.0,0.04,m);c=mix(c,u_line,ln*0.85);' +
+      'float inP=step(u_perf.x,v_w.x)*step(v_w.x,u_perf.z)*step(u_perf.y,v_w.y)*step(v_w.y,u_perf.w);vec2 q=fract(g*5.0)-0.5;float dd=1.0-smoothstep(0.1,0.17,length(q));c=mix(c,u_line,dd*0.6*(1.0-ln)*inP);' +
+      'float e=min(min(v_w.x-u_room.x,u_room.z-v_w.x),min(v_w.y-u_room.y,u_room.w-v_w.y));c*=mix(0.84,1.0,smoothstep(0.0,1.0,e));' +
+      'float fg=clamp((length(u_eye-vec3(v_w.x,0.0,v_w.y))-u_fogr.x)/(u_fogr.y-u_fogr.x),0.0,1.0)*0.5;gl_FragColor=vec4(mix(c,u_fog,fg),1.0);}';
+    const VS_BLOB = 'attribute vec3 a_p;attribute vec3 a_u;uniform mat4 u_vp;varying vec3 v_u;void main(){v_u=a_u;gl_Position=u_vp*vec4(a_p,1.0);}';
+    const FS_BLOB = 'precision mediump float;varying vec3 v_u;uniform vec4 u_sh;void main(){float d=length(v_u.xy);float a=(1.0-smoothstep(0.25,1.0,d))*v_u.z*u_sh.a;if(a<0.004)discard;gl_FragColor=vec4(u_sh.rgb,a);}';
+    const VS_DOT = 'attribute vec3 a_p;attribute vec4 a_c;attribute vec2 a_s;uniform mat4 u_vp;uniform float u_k;uniform float u_min;uniform vec3 u_eye;varying vec4 v_c;varying float v_s;' +
+      'void main(){vec3 p=a_p+normalize(u_eye-a_p)*0.06;gl_Position=u_vp*vec4(p,1.0);gl_PointSize=clamp(a_s.x*u_k/gl_Position.w,u_min,48.0);v_c=a_c;v_s=a_s.y;}';
+    const FS_DOT = 'precision mediump float;varying vec4 v_c;varying float v_s;void main(){vec2 q=gl_PointCoord*2.0-1.0;float r=length(q);vec3 c=v_c.rgb;float a;' +
+      'if(v_s<0.5){vec2 aq=abs(q);float d=length(max(aq-vec2(0.34),0.0))-0.26;a=1.0-smoothstep(-0.06,0.06,d);c=mix(c,vec3(1.0),(1.0-smoothstep(0.0,0.55,max(aq.x,aq.y)))*0.65);}' +
+      'else if(v_s<1.5){a=max((1.0-smoothstep(0.3,0.55,r))*0.95,(1.0-smoothstep(0.05,0.14,abs(r-0.8)))*0.8);c=mix(c,vec3(1.0),(1.0-smoothstep(0.0,0.35,r))*0.6);}' +
+      'else if(v_s<2.5){a=1.0-smoothstep(0.25,1.0,r);}else{a=pow(1.0-smoothstep(0.0,1.0,r),2.0);}' +
+      'a*=v_c.a;if(a<0.01)discard;gl_FragColor=vec4(c,a);}';
+    const VS_RING = 'attribute vec3 a_p;attribute vec4 a_u;attribute vec3 a_c;uniform mat4 u_vp;varying vec4 v_u;varying vec3 v_c;void main(){v_u=a_u;v_c=a_c;gl_Position=u_vp*vec4(a_p,1.0);}';
+    const FS_RING = 'precision mediump float;varying vec4 v_u;varying vec3 v_c;void main(){float d=length(v_u.xy);float a=(1.0-smoothstep(0.02,0.06,abs(d-v_u.z)))*v_u.w;if(a<0.01)discard;gl_FragColor=vec4(v_c,a);}';
+    return { VS_MESH, FS_MESH, VS_FLOOR, FS_FLOOR, VS_BLOB, FS_BLOB, VS_DOT, FS_DOT, VS_RING, FS_RING };
+  }
 
   function mount(host, opts) {
+    const R = room(), M = models();
+    if (!R || !M) return null;
     const doc = host.ownerDocument || document;
+    const win = doc.defaultView || self;
     const t = opts.t || (k => k);
+    const tokens = Object.assign({}, TOKENS, opts.tokens || {});
     const st = { view: opts.view, filter: opts.filter || (() => ({})), onSelect: opts.onSelect || (() => {}), locale: opts.locale, dead: false,
-      L: null, cam: null, aim: null, selected: null, focus: null, hover: null, metrics: {}, grades: {}, level: new Map(),
-      dots: [], carry: new Map(), raf: 0, last: 0, need: true, inView: true, typed: '', typedAt: 0,
-      motion: 'auto', fpsCap: 30, fpsNow: 30, stats: { fps: 0, drawMs: 0, frames: 0, cap: 30, steps: 0, dots: 0, mode: '' }, fpsT: 0, fpsN: 0 };
+      L: null, cam: null, aim: null, selected: null, focus: null, hover: null, metrics: {}, grades: {}, level: new Map(), act: new Map(),
+      dots: [], rings: [], carry: new Map(), raf: 0, last: 0, need: true, inView: true, typed: '', typedAt: 0, lift: new Map(), sig: '',
+      motion: 'auto', fpsCap: 30, fpsNow: 30, idleFps: 12, quality: 0, t0: performance.now(), clock: 0, lastTick: 0, lodKey: '',
+      stats: { fps: 0, drawMs: 0, frames: 0, cap: 30, steps: 0, dots: 0, air: 0, rings: 0, mode: '', idle: 0, quality: 0, verts: 0, gpuBytes: 0, lod: [0, 0] },
+      fpsT: 0, fpsN: 0 };
     const el = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
     const rootEl = el('div', 's3d');
@@ -325,219 +309,337 @@
     };
     tools.append(toolBtn('s3d.zoom_in', '+', () => zoom(1 / 1.25)), toolBtn('s3d.zoom_out', '−', () => zoom(1.25)),
       toolBtn('s3d.turn_left', '⟲', () => turn(-0.35, 0)), toolBtn('s3d.turn_right', '⟳', () => turn(0.35, 0)), toolBtn('s3d.reset', '⌂', () => reset()));
-    const layerKey = el('ol', 's3d-layers'); layerKey.setAttribute('aria-label', t('s3d.layers'));
+    const keyList = el('ul', 's3d-key'); keyList.setAttribute('aria-label', t('s3d.key'));
     const softNote = el('p', 's3d-soft muted'); softNote.hidden = true;
     stage.append(canvas, labels, focusCard);
-    rootEl.append(stage, tools, layerKey, softNote, hint, status);
+    rootEl.append(stage, tools, keyList, softNote, hint, status);
     host.appendChild(rootEl);
 
     // ---- WebGL
-    const gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: false });
-    if (!gl) { rootEl.remove(); return null; }
     st.stats.mode = available() || 'soft';
-    if (st.stats.mode === 'soft') { softNote.hidden = false; softNote.textContent = t('s3d.soft_note'); }
-    const prog = (vs, fs) => {
+    const soft = st.stats.mode === 'soft';
+    const gl = canvas.getContext('webgl', { antialias: !soft, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'default' });
+    if (!gl) { rootEl.remove(); return null; }
+    if (soft) { softNote.hidden = false; softNote.textContent = t('s3d.soft_note'); }
+    const inst = gl.getExtension('ANGLE_instanced_arrays');
+    const SH = shaders(M);
+    const prog = (vs, fs, attrs) => {
       const p = gl.createProgram();
       [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].forEach(([k, src]) => { const s = gl.createShader(k); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); });
+      attrs.forEach((a, i) => gl.bindAttribLocation(p, i, a));
       gl.linkProgram(p);
-      const loc = {};
-      ['p', 'n', 'c', 's'].forEach(a => { loc[a] = gl.getAttribLocation(p, a); });
-      loc.vp = gl.getUniformLocation(p, 'vp'); loc.k = gl.getUniformLocation(p, 'k');
-      return { p, loc };
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
+        const logs = gl.getAttachedShaders(p).map(x => gl.getShaderInfoLog(x)).concat([gl.getProgramInfoLog(p)]).filter(Boolean).join(' | ');
+        if (win.console) win.console.warn('scene3d: shader program not linked: ' + logs.slice(0, 400));
+      }
+      const loc = {}, uni = {};
+      attrs.forEach(a => { loc[a] = gl.getAttribLocation(p, a); });
+      return { p, loc, uni: name => (name in uni ? uni[name] : (uni[name] = gl.getUniformLocation(p, name))) };
     };
-    const P = { solid: prog(VS_SOLID, FS_SOLID), line: prog(VS_LINE, FS_LINE), dot: prog(VS_DOT, FS_DOT) };
+    const P = {
+      mesh: prog(SH.VS_MESH, SH.FS_MESH, ['a_p', 'a_n', 'a_t', 'a_g', 'i_a', 'i_b', 'i_c', 'i_d']),
+      floor: prog(SH.VS_FLOOR, SH.FS_FLOOR, ['a_p']),
+      blob: prog(SH.VS_BLOB, SH.FS_BLOB, ['a_p', 'a_u']),
+      dot: prog(SH.VS_DOT, SH.FS_DOT, ['a_p', 'a_c', 'a_s']),
+      ring: prog(SH.VS_RING, SH.FS_RING, ['a_p', 'a_u', 'a_c'])
+    };
     const buf = () => gl.createBuffer();
-    const B = { chips: buf(), boards: buf(), grid: buf(), traces: buf(), dots: buf() };
-    const N = { chips: 0, boards: 0, grid: 0, traces: 0, dots: 0 };
-    let colors = {};
+    const G = { meshes: new Map(), stat: buf(), statN: 0, walls: [], wallBuf: buf(), cable: buf(), cableG: buf(), cableN: 0, cableRange: [],
+      floor: buf(), blob: buf(), blobN: 0, trail: buf(), trailN: 0, dots: buf(), rings: buf(), one: buf(), inst: new Map() };
+    let theme = null;
+    gl.bindBuffer(gl.ARRAY_BUFFER, G.one);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), gl.STATIC_DRAW);
 
     function readTheme() {
-      const cs = root0 => getComputedStyle(root0);
-      const s = cs(doc.documentElement);
-      const v = (name, d) => parseColor(s.getPropertyValue(name), d);
-      colors = {
-        board: v('--ll-pcb-board', [0.93, 0.95, 0.93, 1]), grid: v('--ll-pcb-grid', [0.15, 0.28, 0.22, 0.14]), tile: v('--ll-pcb-tile', [1, 1, 1, 1]),
-        line: v('--ll-pcb-tile-line', [0.8, 0.84, 0.82, 1]), copper: v('--ll-pcb-copper', [0.69, 0.5, 0.25, 1]), accent: v('--ll-accent', [0.05, 0.48, 0.42, 1]),
-        danger: v('--ll-danger', [0.84, 0.27, 0.27, 1]), silk: v('--ll-pcb-silk', [0.2, 0.27, 0.24, 1]), dot: v('--ll-pcb-dot-core', [1, 1, 1, 1]),
-        zone: v('--ll-pcb-zone', [0.97, 0.98, 0.97, 1]), edge: v('--ll-pcb-zone-line', [0.75, 0.8, 0.77, 1])
-      };
-      GRADES.forEach(g => { colors['g_' + g] = v('--ll-grade-' + g, [0.5, 0.55, 0.58, 1]); });
-      ['uplink', 'cable', 'radio', 'virtual', 'lan'].forEach(k => { colors['t_' + k] = v('--ll-pcb-trace-' + k, colors.copper); });
-      const dark = (colors.board[0] + colors.board[1] + colors.board[2]) / 3 < 0.4;
-      colors.dark = dark;
+      const cs = win.getComputedStyle(doc.documentElement);
+      const read = k => { const name = tokens[k]; const raw = name ? cs.getPropertyValue(name) : ''; return raw && raw.trim() ? parseColor(raw, null) : null; };
+      const bg = read('bg') || [0.95, 0.96, 0.95, 1];
+      theme = palette(read, lum(bg) < 0.4);
       gl.clearColor(0, 0, 0, 0);
     }
+    const meshOf = (type, lod) => {
+      const key = type + ':' + lod;
+      if (!G.meshes.has(key)) {
+        const m = M.mesh(type, lod), b = buf();
+        gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, m.data, gl.STATIC_DRAW);
+        G.meshes.set(key, { buf: b, n: m.count, bytes: m.data.byteLength });
+      }
+      return G.meshes.get(key);
+    };
 
-    // a box (6 faces, 36 vertices) into an array of [x, y, z, nx, ny, nz, r, g, b, a]
-    function box(out, cx, cy, cz, sx, sy, sz, col, top) {
-      const x0 = cx - sx / 2, x1 = cx + sx / 2, y0 = cy, y1 = cy + sy, z0 = cz - sz / 2, z1 = cz + sz / 2;
-      const face = (a, b, c, d, n, k) => { for (const q of [a, b, c, a, c, d]) out.push(q[0], q[1], q[2], n[0], n[1], n[2], k[0], k[1], k[2], k[3]); };
-      const tc = top || col;
-      face([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [0, 1, 0], tc);
-      face([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], col);
-      face([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], col);
-      face([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], col);
-      face([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], col);
-      face([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], col);
-    }
-    const mix = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + ((b[3] == null ? 1 : b[3]) - a[3]) * f];
-    const gradeOf = n => (n.status === 'down' ? 'interrupted' : (st.grades[n.id] || n.grade || 'unknown'));
-
-    function buildBoards() {
-      const L = st.L, out = [], grid = [];
-      // a board: the board colour of the theme with a little of the accent (the green of a circuit board), slightly see-through
-      const board = colors.dark ? mix(colors.board, colors.accent, 0.22) : mix(colors.board, colors.accent, 0.1);
-      board[3] = colors.dark ? 0.88 : 0.92;
-      const looseBoard = mix(board, colors.dark ? [0, 0, 0, 1] : [1, 1, 1, 1], 0.35); looseBoard[3] = board[3] * 0.85;
-      const g = colors.grid.slice(); g[3] = Math.min(0.5, g[3] * (colors.dark ? 3.2 : 1.8));
-      const edge = mix(colors.copper, board, 0.25); edge[3] = 0.95;
-      L.layers.forEach(l => {
-        const w = l.x1 - l.x0, d = l.z1 - l.z0, y = l.y - 0.09;
-        box(out, (l.x0 + l.x1) / 2, y, (l.z0 + l.z1) / 2, w, 0.08, d, l.loose ? looseBoard : board);
-        // grid lines on the board (every two cells) and its outline
-        const step = CELL * 2;
-        for (let x = Math.ceil(l.x0 / step) * step; x <= l.x1; x += step) grid.push(x, l.y + 0.002, l.z0, ...g, x, l.y + 0.002, l.z1, ...g);
-        for (let z = Math.ceil(l.z0 / step) * step; z <= l.z1; z += step) grid.push(l.x0, l.y + 0.002, z, ...g, l.x1, l.y + 0.002, z, ...g);
-        const c = [[l.x0, l.z0], [l.x1, l.z0], [l.x1, l.z1], [l.x0, l.z1]];
-        for (let i = 0; i < 4; i++) { const a = c[i], b2 = c[(i + 1) % 4]; grid.push(a[0], l.y + 0.004, a[1], ...edge, b2[0], l.y + 0.004, b2[1], ...edge); }
+    // ---- static room: walls, racks, tables, rods, floor, shadows, cables, radio trails
+    const pushMesh = (out, m, x, y, z, yaw) => {
+      const d = m.data, c = Math.cos(yaw || 0), s = Math.sin(yaw || 0);
+      for (let i = 0; i < d.length; i += 8) {
+        const px = d[i], pz = d[i + 2], nx = d[i + 3], nz = d[i + 5];
+        out.push(x + px * c + pz * s, y + d[i + 1], z - px * s + pz * c, nx * c + nz * s, d[i + 4], -nx * s + nz * c, d[i + 6], d[i + 7]);
+      }
+    };
+    function buildStatic() {
+      const L = st.L, out = [], TB = M.TABLE;
+      L.racks.forEach(r => pushMesh(out, M.rack(r.used), r.x, 0, r.z, 0));
+      L.islands.forEach(isl => pushMesh(out, M.table(isl.w, isl.d, isl.tone), isl.x, 0, isl.z, 0));
+      L.nodes.filter(n => n.place === 'ceiling').forEach(n => pushMesh(out, M.rod(R.CEIL - n.y - 0.03), n.x, n.y + 0.03, n.z, 0));
+      gl.bindBuffer(gl.ARRAY_BUFFER, G.stat); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW); G.statN = out.length / 8;
+      // walls: one piece per side, drawn only when it stands between nothing and the camera (a doll's house: the near walls open)
+      const rm = L.room, wt = M.tok('wall'), w2 = M.tok('wall2'), H = rm.wall, walls = [], wout = [];
+      const quad = (a, b, c, d, n, tk) => { for (const p of [a, b, c, a, c, d]) wout.push(p[0], p[1], p[2], n[0], n[1], n[2], tk, 0); };
+      const side = (p0, p1, n) => {
+        const start = wout.length / 8, i = [n[0] * 0.012, 0, n[2] * 0.012];
+        quad([p0[0], 0, p0[1]], [p1[0], 0, p1[1]], [p1[0], H, p1[1]], [p0[0], H, p0[1]], n, wt);
+        quad([p0[0] + i[0], 0, p0[1] + i[2]], [p1[0] + i[0], 0, p1[1] + i[2]], [p1[0] + i[0], 0.13, p1[1] + i[2]], [p0[0] + i[0], 0.13, p0[1] + i[2]], n, w2);
+        quad([p0[0] + i[0], H - 0.05, p0[1] + i[2]], [p1[0] + i[0], H - 0.05, p1[1] + i[2]], [p1[0] + i[0], H, p1[1] + i[2]], [p0[0] + i[0], H, p0[1] + i[2]], n, w2);
+        // the top edge of the wall (seen from above)
+        quad([p0[0], H, p0[1]], [p1[0], H, p1[1]], [p1[0] - n[0] * 0.1, H, p1[1] - n[2] * 0.1], [p0[0] - n[0] * 0.1, H, p0[1] - n[2] * 0.1], [0, 1, 0], w2);
+        walls.push({ start, n: wout.length / 8 - start, p: [(p0[0] + p1[0]) / 2, H / 2, (p0[1] + p1[1]) / 2], nrm: n });
+      };
+      side([rm.x0, rm.z0], [rm.x1, rm.z0], [0, 0, 1]);
+      side([rm.x1, rm.z1], [rm.x0, rm.z1], [0, 0, -1]);
+      side([rm.x0, rm.z1], [rm.x0, rm.z0], [1, 0, 0]);
+      side([rm.x1, rm.z0], [rm.x1, rm.z1], [-1, 0, 0]);
+      G.walls = walls;
+      gl.bindBuffer(gl.ARRAY_BUFFER, G.wallBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(wout), gl.STATIC_DRAW);
+      // floor
+      gl.bindBuffer(gl.ARRAY_BUFFER, G.floor);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([rm.x0, 0, rm.z0, rm.x1, 0, rm.z0, rm.x1, 0, rm.z1, rm.x0, 0, rm.z0, rm.x1, 0, rm.z1, rm.x0, 0, rm.z1]), gl.STATIC_DRAW);
+      // soft shadows under the racks, tables and the devices on them
+      const bl = [], blob = (x, y, z, rx, rz, a) => {
+        const v = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]];
+        v.forEach(q => bl.push(x + q[0] * rx, y, z + q[1] * rz, q[0], q[1], a));
+      };
+      L.racks.forEach(r => blob(r.x, 0.003, r.z + 0.05, M.RACK.w * 0.75, M.RACK.d * 0.75, 0.9));
+      L.islands.forEach(i => blob(i.x, 0.003, i.z + 0.1, i.w * 0.62, i.d * 0.62, 0.8));
+      L.nodes.forEach(n => {
+        if (n.place !== 'table') return;
+        const sp = M.spec(n.type), s = n.scale;
+        blob(n.x, TB.h + 0.003, n.z, Math.max(0.12, sp.w * s * 0.62), Math.max(0.1, sp.d * s * 0.62), 0.75);
       });
-      gl.bindBuffer(gl.ARRAY_BUFFER, B.boards); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW); N.boards = out.length / 10;
-      gl.bindBuffer(gl.ARRAY_BUFFER, B.grid); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(grid), gl.STATIC_DRAW); N.grid = grid.length / 7;
+      gl.bindBuffer(gl.ARRAY_BUFFER, G.blob); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(bl), gl.STATIC_DRAW); G.blobN = bl.length / 6;
+      buildCables();
     }
-    const chipHeight = n => (n.layer === 0 ? 0.5 : n.layer === 1 ? 0.42 : n.layer === 2 ? 0.3 : 0.2);
-    function buildChips() {
-      const out = [], chain = chainSet();
-      st.L.nodes.forEach(n => {
-        const g = gradeOf(n), led = colors['g_' + g] || colors.g_unknown;
-        let body = colors.dark ? mix(colors.tile, [1, 1, 1, 1], 0.12) : colors.tile;
-        if (n.status === 'down') body = mix(body, colors.danger, 0.3);
-        const on = n.id === st.selected || n.id === st.focus || n.id === st.hover;
-        const s = CHIP * (n.layer <= 1 ? 1.25 : n.layer === 2 ? 1.1 : 1), h = chipHeight(n);
-        const dim = chain && !chain.has(n.id);
-        const bodyC = dim ? mix(body, colors.board, 0.55) : body;
-        // the copper pad the chip is soldered on, then the chip
-        box(out, n.x, n.y + 0.001, n.z, s * 1.32, 0.014, s * 1.32, dim ? mix(colors.copper, colors.board, 0.6) : colors.copper);
-        box(out, n.x, n.y + 0.015, n.z, s, h, s, on ? mix(bodyC, colors.accent, 0.35) : bodyC, on ? colors.accent : mix(bodyC, colors.silk, 0.08));
-        // the status light on top (like the light on a tile of the flat board)
-        box(out, n.x + s * 0.27, n.y + 0.015 + h, n.z - s * 0.27, s * 0.22, 0.03, s * 0.22, dim ? mix(led, colors.board, 0.5) : led);
-      });
-      gl.bindBuffer(gl.ARRAY_BUFFER, B.chips); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.DYNAMIC_DRAW); N.chips = out.length / 10;
-    }
-    // the chain of the element in focus (its way up to the Internet and its direct children) is lit, the rest steps back
-    function chainSet() {
-      const id = st.focus || st.hover || st.selected;
-      if (!id || !st.L) return null;
-      const by = st.nodeById, n = by.get(id); if (!n) return null;
-      const s = new Set([id]);
-      for (let p = n.parent; p; p = by.get(p) ? by.get(p).parent : null) s.add(p);
-      st.L.nodes.forEach(c => { if (c.parent === id) s.add(c.id); });
-      return s;
-    }
-    // traces are copper strips on the boards (flat ribbons) and vias between them (thin columns), so they keep their width at any
-    // zoom (WebGL draws lines one pixel wide); wireless links are dashed, virtual ones dotted, like on the flat board
-    const TRACE_W = { uplink: 0.11, cable: 0.075, lan: 0.075, radio: 0.06, virtual: 0.05 };
-    function ribbon(out, p, q, w, col) {
-      let dx = q[0] - p[0], dz = q[2] - p[2];
-      const len = Math.hypot(dx, dz); if (len < 1e-6) return;
-      dx /= len; dz /= len;
-      const nx = -dz * w / 2, nz = dx * w / 2, ex = dx * w / 2, ez = dz * w / 2, y = p[1];
-      const a = [p[0] - ex + nx, y, p[2] - ez + nz], b = [p[0] - ex - nx, y, p[2] - ez - nz], c = [q[0] + ex - nx, y, q[2] + ez - nz], d = [q[0] + ex + nx, y, q[2] + ez + nz];
-      for (const v of [a, b, c, a, c, d]) out.push(v[0], v[1], v[2], 0, 1, 0, col[0], col[1], col[2], col[3]);
-    }
-    function buildTraces() {
-      const out = [], chain = chainSet();
-      st.L.links.forEach(lk => {
-        const base = colors['t_' + lk.kind] || colors.t_cable;
-        const lit = st.level.get(lk.id || lk.b) || 0;
-        const on = !chain || (chain.has(lk.a) && chain.has(lk.b));
-        const c = mix(on ? base : mix(base, colors.board, 0.7), [1, 1, 1, 1], on ? lit * 0.35 : 0);
-        c[3] = on ? 0.9 : 0.45;
-        const w = (TRACE_W[lk.kind] || 0.075) * (on && chain ? 1.25 : 1);
-        const dash = lk.kind === 'radio' ? [0.24, 0.14] : lk.kind === 'virtual' ? [0.07, 0.12] : null;
-        for (let i = 1; i < lk.pts.length; i++) {
-          const p = lk.pts[i - 1], q = lk.pts[i];
-          if (Math.abs(p[1] - q[1]) > 1e-6) {
-            // the via: a thin column down to the board below, with a small pad where it lands
-            const lo = Math.min(p[1], q[1]), hi = Math.max(p[1], q[1]);
-            box(out, p[0], lo, p[2], w * 0.9, hi - lo, w * 0.9, c);
-            box(out, q[0], q[1] - LIFT + 0.004, q[2], w * 2.4, 0.012, w * 2.4, mix(colors.copper, c, 0.5));
-            continue;
-          }
-          if (!dash) { ribbon(out, p, q, w, c); continue; }
-          const len = Math.hypot(q[0] - p[0], q[2] - p[2]);
-          for (let u = 0; u < len; u += dash[0] + dash[1]) {
-            const f0 = u / len, f1 = Math.min(1, (u + dash[0]) / len);
-            ribbon(out, [p[0] + (q[0] - p[0]) * f0, p[1], p[2] + (q[2] - p[2]) * f0], [p[0] + (q[0] - p[0]) * f1, p[1], p[2] + (q[2] - p[2]) * f1], w, c);
-          }
+    function buildCables() {
+      const L = st.L, out = [], ranges = [], trail = [], bud = R.budget(L.nodes.length, L.links.length, st.stats.mode);
+      L.links.forEach((lk, i) => {
+        const start = out.length / 8;
+        if (lk.medium === 'cable' || lk.medium === 'virtual') {
+          const tk = M.tok(lk.tone), sides = st.quality >= 2 ? 3 : bud.tubeSides;
+          const pieces = [];
+          if (lk.medium === 'virtual') {          // guests: a dashed line
+            for (let d = 0; d < lk.L; d += 0.2) {
+              const a = R.along(lk, d / lk.L), b = R.along(lk, Math.min(lk.L, d + 0.11) / lk.L);
+              pieces.push([a, b]);
+            }
+          } else pieces.push(lk.pts);
+          pieces.forEach(pts => {
+            const tri = tube(pts, lk.width / 2, sides);
+            for (let k = 0; k < tri.length; k += 6) out.push(tri[k], tri[k + 1], tri[k + 2], tri[k + 3], tri[k + 4], tri[k + 5], tk, i);
+          });
+        } else {
+          // radio: a faint dotted trail shows which access point a device talks to; packets fly along it
+          const c = theme.pal.subarray(M.tok(lk.tone) * 4, M.tok(lk.tone) * 4 + 3);
+          for (let d = 0.1; d < lk.L - 0.05; d += 0.16) { const p = R.along(lk, d / lk.L); trail.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.16 + 0.2 * lk.quality, 0.04, 2); }
         }
+        ranges.push([start, out.length / 8 - start]);
       });
-      gl.bindBuffer(gl.ARRAY_BUFFER, B.traces); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.DYNAMIC_DRAW); N.traces = out.length / 10;
+      G.cableRange = ranges;
+      gl.bindBuffer(gl.ARRAY_BUFFER, G.cable); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW); G.cableN = out.length / 8;
+      G.cableGlow = new Float32Array(G.cableN * 2);
+      gl.bindBuffer(gl.ARRAY_BUFFER, G.cableG); gl.bufferData(gl.ARRAY_BUFFER, G.cableGlow, gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, G.trail); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(trail), gl.STATIC_DRAW); G.trailN = trail.length / 9;
+      cableState();
+    }
+    // the glow of a cable (its measured traffic) and the step back of cables outside the chain in focus
+    function cableState() {
+      if (!G.cableGlow) return;
+      const chain = chainSet(), g = G.cableGlow;
+      st.L.links.forEach((lk, i) => {
+        const r = G.cableRange[i]; if (!r || !r[1]) return;
+        const glow = st.level.get(lk.id || lk.b) || 0, dim = chain && !(chain.has(lk.a) && chain.has(lk.b)) ? 1 : 0;
+        for (let k = r[0]; k < r[0] + r[1]; k++) { g[k * 2] = glow; g[k * 2 + 1] = dim; }
+      });
+      gl.bindBuffer(gl.ARRAY_BUFFER, G.cableG); gl.bufferSubData(gl.ARRAY_BUFFER, 0, g);
     }
 
-    // ---- labels (DOM: crisp text; only placed again when the camera moves)
+    // ---- instances: one list per model (near: full model, far: the simple one)
+    const gradeOf = n => (n.status === 'down' ? 'interrupted' : (st.grades[n.id] || n.grade || 'unknown'));
+    const asleep = n => (n.status === 'down' || n.status === 'off') && !n.infra;
+    const alarm = n => (n.status === 'down' || n.status === 'off') && n.infra;
+    function instances() {
+      const L = st.L, chain = chainSet(), lists = new Map(), bud = R.budget(L.nodes.length, L.links.length, st.stats.mode);
+      const eye = st.eye || [0, 10, 10];
+      const add = (type, lod, row) => { const k = type + ':' + lod; if (!lists.has(k)) lists.set(k, []); lists.get(k).push(row); };
+      let hi = 0, lo = 0;
+      L.nodes.forEach(n => {
+        const lift = st.lift.get(n.id) || 0;
+        let x = n.x, y = n.y, z = n.z;
+        if (n.place === 'rack') z += 0.16 * lift; else if (n.place === 'ceiling') y -= 0.1 * lift; else y += 0.1 * lift;
+        const far = st.quality >= 2 || Math.hypot(eye[0] - x, eye[1] - y, eye[2] - z) > bud.lodFrom * (st.cam ? Math.max(1, st.cam.home / 14) : 1);
+        const act = Math.min(1, st.act.get(n.id) || 0), seed = (n.id.length * 0.137 + (n.x * 1.7 + n.z * 2.3)) % 1;
+        const on = n.id === st.selected || n.id === st.focus ? 1 : n.id === st.hover ? 0.6 : 0;
+        // a device takes a hint of its table's colour; containers are as colourful as real ones
+        const tone = n.type === 'container' ? R.NET_TONES[Math.floor(Math.abs(seed) * 997) % R.NET_TONES.length] : n.place === 'table' ? (L.islands[n.island] || {}).tone || 'net0' : 'body';
+        const row = [x, y, z, n.yaw || 0, n.scale || 1, 0, 0, 0,
+          M.tok(tone), M.tok('g_' + gradeOf(n)), act, Math.abs(seed) + (n.place === 'table' ? 2 : 0),
+          chain && !chain.has(n.id) ? 1 : 0, asleep(n) ? 1 : 0, alarm(n) ? 1 : 0, on];
+        add(n.type, far ? 1 : 0, row);
+        if (far) lo++; else hi++;
+        // the fans of a server turn, and a network device that is gone gets a warning light (on its rack, under its disc, on top)
+        if (n.type === 'server' && bud.rotors && st.quality < 2) M.spec('server').fans.forEach((f, k) => add('rotor', 0, [x + f[0], y + f[1], z + f[2], 0, 1, 0, k * 0.7 + seed * 6, (asleep(n) ? 0 : 7 + 9 * act) * (k ? -1 : 1), 0, 0, 0, 0, row[12], row[13], 0, on]));
+      });
+      const racksDown = new Set(L.nodes.filter(n => n.place === 'rack' && alarm(n)).map(n => n.rack));
+      L.racks.forEach(r => { if (racksDown.has(r.i)) add('beacon', 0, [r.x + 0.3, M.RACK.h + 0.01, r.z + 0.25, 0, 1.4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0]); });
+      L.nodes.forEach(n => {
+        if (!alarm(n) || n.place === 'rack') return;
+        if (n.place === 'ceiling') add('beacon', 0, [n.x, n.y - 0.17, n.z, 0, 1.2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0]);
+        else add('beacon', 0, [n.x, n.y + n.top + 0.01, n.z, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0]);
+      });
+      G.inst.forEach(v => { v.n = 0; });
+      lists.forEach((rows, k) => {
+        let v = G.inst.get(k);
+        if (!v) { v = { buf: buf(), cap: 0, n: 0 }; G.inst.set(k, v); }
+        const data = new Float32Array(rows.length * 16);
+        rows.forEach((r, i) => data.set(r, i * 16));
+        gl.bindBuffer(gl.ARRAY_BUFFER, v.buf);
+        if (data.length > v.cap) { gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); v.cap = data.length; } else gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+        v.n = rows.length; v.data = data;
+      });
+      st.stats.lod = [hi, lo];
+    }
+
+    // ---- labels (DOM: crisp text; placed again only when the camera moves)
     const labelEls = new Map();
     function buildLabels() {
       labels.replaceChildren(); labelEls.clear();
-      st.boardLabels = st.L.layers.filter(l => l.loose).map(l => {
-        const e = el('span', 's3d-label s3d-label--board', t('tree.other.title'));
+      const L = st.L, many = L.nodes.length > LABELS_ALL;
+      st.signs = L.islands.map(isl => {
+        // the sign: the network's name in bold, the rest of its title (VLAN, address range) small below
+        const title = isl.title || (isl.loose ? t('tree.other.title') : t('zone.other_net'));
+        const parts = title.split(' · ');
+        const e = el('span', 's3d-sign');
+        e.append(el('b', 's3d-sign__name', parts[0]));
+        if (parts.length > 1) e.append(el('span', 's3d-sign__sub', parts.slice(1).join(' · ')));
+        e.style.setProperty('--s3d-tone', 'var(' + (tokens[TONE_TOKEN[isl.tone]] || tokens.text2) + ')');
         labels.appendChild(e);
-        return { e, p: [l.x0 + 0.2, l.y, l.z1] };
+        return { e, p: [isl.x, M.TABLE.h, isl.z1 + 0.02], a: [isl.x0, M.TABLE.h, isl.z1], b: [isl.x1, M.TABLE.h, isl.z1], i: isl.i };
       });
-      const many = st.L.nodes.length > LABELS_ALL;
-      st.L.nodes.forEach(n => {
-        const e = el('span', 's3d-label s3d-label--l' + n.layer, n.title || n.id);
-        e.dataset.id = n.id; e.dataset.always = (!many || n.layer <= 2) ? '1' : '';
+      L.nodes.forEach(n => {
+        const e = el('span', 's3d-label s3d-label--l' + n.level, n.title || n.id);
+        e.dataset.id = n.id; e.dataset.always = (!many || n.level <= 2) ? '1' : '';
         labels.appendChild(e); labelEls.set(n.id, e);
       });
+      st.zzz = [];
+      stateLabels();
     }
-    /* size of a label, measured once (a hidden label has no size: it is shown invisibly for the measurement and remembered) */
+    // the names of devices that sleep or are gone, and the "zzz" above a sleeping device
+    function stateLabels() {
+      const L = st.L;
+      labelEls.forEach((e, id) => {
+        const n = st.nodeById.get(id); if (!n) return;
+        e.classList.toggle('is-asleep', asleep(n)); e.classList.toggle('is-alarm', alarm(n));
+      });
+      (st.zzz || []).forEach(z => z.e.remove());
+      st.zzz = L.nodes.filter(asleep).slice(0, ZZZ_MAX).map(n => {
+        const e = el('span', 's3d-zzz');
+        ['z', 'z', 'z'].forEach(ch => e.appendChild(el('span', '', ch)));
+        labels.appendChild(e);
+        return { e, n };
+      });
+    }
     function measure(e) {
       if (e._size) return e._size;
       const wasHidden = e.hidden, vis = e.style.visibility;
       if (wasHidden) { e.style.visibility = 'hidden'; e.hidden = false; }
       const r = { w: e.offsetWidth, h: e.offsetHeight };
       if (wasHidden) { e.hidden = true; e.style.visibility = vis; }
-      if (r.w > 0 && r.h > 0) e._size = r;          // no layout yet (zero): measure again next frame
+      if (r.w > 0 && r.h > 0) e._size = r;
       return r.w > 0 && r.h > 0 ? r : { w: Math.min(160, 7 * e.textContent.length + 10), h: 22 };
     }
+    const liftY = n => { const l = st.lift.get(n.id) || 0; return n.place === 'table' ? 0.1 * l : n.place === 'ceiling' ? -0.1 * l : 0; };
     function placeLabels(m, w, h) {
-      const boards = [], items = [];
-      (st.boardLabels || []).forEach(b => {
-        const p = project(m, b.p, w, h);
-        if (!p) { b.e.hidden = true; return; }
-        const sz = measure(b.e); boards.push({ e: b.e, x: p.x, y: p.y, w: sz.w, h: sz.h });
+      const signs = [];
+      const focusIsl = new Set([st.focus, st.hover, st.selected].map(id => id && st.nodeById.get(id)).filter(Boolean).map(n => n.island));
+      (st.signs || []).forEach(s => {
+        const p = R.project(m, s.p, w, h), pa = R.project(m, s.a, w, h), pb = R.project(m, s.b, w, h);
+        if (!p || p.x < -80 || p.x > w + 80 || p.y < -20 || p.y > h + 20) { s.e.hidden = true; return; }
+        const sz = measure(s.e);
+        // a table too small on screen for its sign keeps quiet (zoom in and it speaks), unless it holds the device in focus
+        const span = pa && pb ? Math.hypot(pa.x - pb.x, pa.y - pb.y) : 0;
+        if (span < sz.w * 0.7 && !focusIsl.has(s.i)) { s.e.hidden = true; return; }
+        signs.push({ s, x: p.x, y: p.y, w: sz.w, h: sz.h });
       });
-      const want = [...st.L.nodes].sort((a, b) => a.layer - b.layer);
-      const pri = new Set([st.focus, st.hover, st.selected].filter(Boolean));
-      // the ones in focus first, then layer by layer
-      want.sort((a, b) => (pri.has(b.id) ? 1 : 0) - (pri.has(a.id) ? 1 : 0));
+      const items = [], pri = new Set([st.focus, st.hover, st.selected].filter(Boolean));
+      const want = [...st.L.nodes].sort((a, b) => (pri.has(b.id) ? 1 : 0) - (pri.has(a.id) ? 1 : 0) || a.level - b.level);
+      const f = lastM ? lastM.proj[5] * h / 2 : h;
       want.forEach(n => {
         const e = labelEls.get(n.id); if (!e) return;
-        const p = project(m, [n.x, n.y + chipHeight(n) + 0.12, n.z], w, h);
-        const show = p && (pri.has(n.id) || e.dataset.always === '1') && p.x > -40 && p.x < w + 40 && p.y > -10 && p.y < h + 10;
+        const top = n.place === 'ceiling' ? n.y + 0.13 : n.place === 'wall' ? n.y + 0.32 : n.y + n.top + 0.1;
+        const p = R.project(m, [n.x, top + liftY(n), n.place === 'rack' ? n.z + 0.4 : n.z], w, h);
+        // a device on a table gets its name once it is large enough on screen to be told apart (zoom in and the names come)
+        const big = p && n.place === 'table' ? n.pick * f / p.w >= NAME_PX : true;
+        const show = p && (pri.has(n.id) || (e.dataset.always === '1' && big)) && p.x > -40 && p.x < w + 40 && p.y > -10 && p.y < h + 10;
         if (!show) { if (!e.hidden) e.hidden = true; return; }
         const sz = measure(e);
         items.push({ e, id: n.id, x: p.x, y: p.y - 2, w: sz.w, h: sz.h, pri: pri.has(n.id) });
       });
-      const out = arrangeLabels(items, w, h, boards.map(b => [b.x, b.y + 4, b.x + b.w, b.y + 4 + b.h]));
-      boards.forEach(b => { b.e.hidden = false; b.e.style.transform = 'translate(' + Math.round(b.x) + 'px,' + Math.round(b.y) + 'px) translate(0,4px)'; });
+      // the signs first (always shown, lifted when two would cover each other), then the names around them
+      const sr = stage.getBoundingClientRect(), chrome = [];
+      [keyList, tools, focusCard, softNote].forEach(e2 => {
+        if (e2.hidden || !e2.isConnected) return;
+        const r = e2.getBoundingClientRect();
+        if (r.width && r.height) chrome.push([r.left - sr.left - 4, r.top - sr.top - 4, r.right - sr.left + 4, r.bottom - sr.top + 4]);
+      });
+      const placedSigns = arrangeLabels(signs.map(sg => ({ sg, x: sg.x, y: sg.y + sg.h, w: sg.w, h: sg.h, pri: true })), w, h, []);
+      const fixed = chrome.concat(placedSigns.map(o => [o.x - o.item.w / 2, o.y - o.item.h, o.x + o.item.w / 2, o.y]));
+      const out = arrangeLabels(items, w, h, fixed);
+      placedSigns.forEach(o => { const e = o.item.sg.s.e; e.hidden = false; e.style.transform = 'translate(' + Math.round(o.x) + 'px,' + Math.round(o.y) + 'px) translate(-50%,-100%)'; });
       out.forEach(o => {
         const e = o.item.e;
         if (o.hidden) { if (!e.hidden) e.hidden = true; return; }
         e.hidden = false;
         e.classList.toggle('is-focus', o.item.pri);
-        // the anchor is the middle of the bottom edge (translate -50% / -100%); the label stays entirely in the picture
         e.style.transform = 'translate(' + Math.round(o.x) + 'px,' + Math.round(o.y) + 'px) translate(-50%,-100%)';
+      });
+      (st.zzz || []).forEach(z => {
+        const n = z.n, p = R.project(m, [n.x + 0.12, n.y + n.top + 0.05, n.z], w, h);
+        if (!p || p.x < -20 || p.x > w + 20 || p.y < -20 || p.y > h + 20) { z.e.hidden = true; return; }
+        z.e.hidden = false;
+        z.e.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)';
       });
     }
 
+    // ---- the legend: what the colours and marks mean (only what the room shows)
+    function renderKey() {
+      const L = st.L, items = [];
+      const sw = (cls, tok) => { const s = el('span', 's3d-key__sw ' + cls); if (tok) s.style.setProperty('--s3d-c', 'var(' + tokens[tok] + ')'); return s; };
+      const item = (swatch, text) => { const li = el('li', 's3d-key__item'); li.append(swatch, el('span', '', text)); items.push(li); };
+      if (L.links.some(l => l.medium === 'cable' && /^net/.test(l.tone))) item(sw('s3d-key__sw--cable', 'lan'), t('s3d.key.cable'));
+      if (L.links.some(l => l.tone === 'uplink')) item(sw('s3d-key__sw--uplink', 'uplink'), t('s3d.key.uplink'));
+      ['b24', 'b5', 'b6'].forEach(b => {
+        if (L.links.some(l => l.medium === 'air' && l.tone === b)) item(sw('s3d-key__sw--air', TONE_TOKEN[b]), t('s3d.key.band', { band: fmtBand(b === 'b24' ? 2.4 : b === 'b5' ? 5 : 6) }));
+      });
+      if (L.links.some(l => l.medium === 'air' && l.tone === 'mesh')) item(sw('s3d-key__sw--air', TONE_TOKEN.mesh), t('s3d.key.mesh'));
+      if (L.links.some(l => l.medium === 'virtual')) item(sw('s3d-key__sw--virtual', 'virtual'), t('s3d.key.virtual'));
+      if (L.nodes.some(asleep)) item(sw('s3d-key__sw--zzz'), t('s3d.key.asleep'));
+      if (L.nodes.some(alarm)) item(sw('s3d-key__sw--alarm', 'danger'), t('s3d.key.alarm'));
+      keyList.replaceChildren(...items);
+      keyList.hidden = !items.length;
+    }
+    function fmtBand(f) { try { return new Intl.NumberFormat(st.locale || undefined).format(f); } catch (e) { return String(f); } }
+
     // ---- the element in focus: a small card in the corner and an announcement
+    function placeOf(n) {
+      if (n.loose) return t('tree.other.title');
+      if (n.place === 'rack') return t('s3d.place.rack', { n: n.rack + 1 });
+      if (n.place === 'ceiling') return t('s3d.place.ceiling');
+      if (n.place === 'wall') return t('s3d.place.wall');
+      const isl = st.L.islands[n.island];
+      return isl && isl.title ? t('s3d.place.table', { name: isl.title }) : '';
+    }
     function describe(n) {
       const g = gradeOf(n);
       const kind = t('board.kind.' + n.kind) !== 'board.kind.' + n.kind ? t('board.kind.' + n.kind) : '';
       const m = st.metrics[n.id] != null ? st.metrics[n.id] : n.metric;
-      const layer = n.loose ? t('tree.other.title') : t('s3d.layer.' + n.layer);
-      return [n.title || n.id, kind, layer !== kind ? layer : '', m ? localiseMetric(String(m)) : '', (n.status === 'down' ? t('board.status.down') + ' · ' : '') + t('board.grade.' + g)].filter(Boolean).join(', ');
+      return [n.title || n.id, kind, placeOf(n), m ? localiseMetric(String(m)) : '', (n.status === 'down' ? t('board.status.down') + ' · ' : '') + t('board.grade.' + g)].filter(Boolean).join(', ');
     }
     function localiseMetric(s) {
       if (!/\d\.\d/.test(s)) return s;
@@ -552,34 +654,40 @@
       focusCard.replaceChildren(el('strong', '', n.title || n.id), el('span', 'muted', describe(n).split(', ').slice(1).join(' · ')));
     }
 
-    // ---- camera
+    // ---- structure
+    const signature = v => {
+      const L = R.arrange(v, st.filter());
+      return { L, sig: JSON.stringify([L.nodes.map(n => [n.id, n.type, n.place, n.parent, n.island, n.rack, n.title, n.loose]), L.links.map(l => [l.id, l.tone, Math.round(l.L * 100)]), L.islands.map(i => i.title)]) };
+    };
     function setLayout(L, keepCam) {
       st.L = L;
       st.nodeById = new Map(L.nodes.map(n => [n.id, n]));
       st.linkIdx = new Map();
       L.links.forEach((lk, i) => { if (lk.id) st.linkIdx.set(lk.id, i); });
-      if (!keepCam || !st.cam) { st.cam = fitCamera(L.bounds, aspectNow()); st.aim = null; }
-      st.dots = st.dots.filter(d => d.li < L.links.length && L.links[d.li] && L.links[d.li].id === d.id);
-      buildBoards(); buildChips(); buildTraces(); buildLabels(); renderLayerKey();
+      if (!keepCam || !st.cam) {
+        st.cam = R.fitCamera(L.bounds, aspectNow());
+        st.aim = null;
+        if (!reduced() && !keepCam) {             // a short flight into the room
+          const h = st.cam;
+          st.aim = { yaw: h.yaw, pitch: h.pitch, dist: h.dist, tx: h.tx, ty: h.ty, tz: h.tz };
+          st.cam = Object.assign({}, h, { yaw: h.yaw - 0.75, pitch: 1.05, dist: h.dist * 1.45 });
+        }
+      }
+      st.dots = st.dots.filter(d => L.links[d.li] && L.links[d.li].id === d.id);
+      st.rings = [];
+      buildStatic(); instances(); buildLabels(); renderKey();
       if (st.focus && !st.nodeById.has(st.focus)) st.focus = null;
       showFocusCard();
+      st.stats.verts = G.statN + G.cableN + [...G.meshes.values()].reduce((s, m) => s + m.n, 0);
       want();
-    }
-    function renderLayerKey() {
-      layerKey.replaceChildren(...st.L.layers.map((l, i) => {
-        const li = el('li', 's3d-layers__item' + (l.loose ? ' is-loose' : ''));
-        li.append(el('span', 's3d-layers__n', l.loose ? '·' : String(i + 1)), el('span', '', t(l.loose ? 'tree.other.title' : 's3d.layer.' + l.layer)));
-        return li;
-      }));
     }
     const aspectNow = () => (stage.clientWidth && stage.clientHeight ? stage.clientWidth / stage.clientHeight : 16 / 10);
     const clampCam = () => {
-      const c = st.cam;
-      c.pitch = Math.max(0.12, Math.min(1.5, c.pitch));
-      c.dist = Math.max(2.5, Math.min(c.home * 3, c.dist));
-      const lim = st.L.bounds.span;
-      c.tx = Math.max(-lim, Math.min(lim, c.tx)); c.tz = Math.max(-lim, Math.min(lim, c.tz));
-      c.ty = Math.max(-2, Math.min(st.L.bounds.height + 3, c.ty));
+      const c = st.cam, b = st.L.bounds, rm = st.L.room;
+      c.pitch = Math.max(0.16, Math.min(1.45, c.pitch));
+      c.dist = Math.max(2.2, Math.min(c.home * 2.5, c.dist));
+      c.tx = Math.max(rm.x0, Math.min(rm.x1, c.tx)); c.tz = Math.max(rm.z0, Math.min(rm.z1, c.tz));
+      c.ty = Math.max(0, Math.min(b.height + 1, c.ty));
     };
     function turn(dy, dp) { st.cam.yaw += dy; st.cam.pitch += dp; clampCam(); st.aim = null; want(); }
     function zoom(f) { st.cam.dist *= f; clampCam(); st.aim = null; want(); }
@@ -588,143 +696,301 @@
       c.tx += (Math.cos(c.yaw) * dx - Math.sin(c.yaw) * dz) * s; c.tz += (-Math.sin(c.yaw) * dx - Math.cos(c.yaw) * dz) * s;
       clampCam(); st.aim = null; want();
     }
-    function reset() { const h = fitCamera(st.L.bounds, aspectNow()); st.aim = { yaw: h.yaw, pitch: h.pitch, dist: h.dist, tx: h.tx, ty: h.ty, tz: h.tz }; want(); }
+    function fly(to) {
+      if (reduced()) { Object.assign(st.cam, to); clampCam(); st.aim = null; } else st.aim = to;
+      want();
+    }
+    function reset() { const h = R.fitCamera(st.L.bounds, aspectNow()); fly({ yaw: h.yaw, pitch: h.pitch, dist: h.dist, tx: h.tx, ty: h.ty, tz: h.tz }); }
     function aimAt(id) {
       const n = st.nodeById.get(id); if (!n) return;
       const c = st.cam;
-      st.aim = { yaw: c.yaw, pitch: c.pitch, dist: Math.min(c.dist, Math.max(6, c.home * 0.55)), tx: n.x, ty: n.y, tz: n.z };
-      want();
+      fly({ yaw: c.yaw, pitch: Math.min(c.pitch, 0.9), dist: Math.min(c.dist, Math.max(4.5, c.home * 0.42)), tx: n.x, ty: Math.max(0.4, n.y + n.top / 2), tz: n.place === 'rack' ? n.z + 0.4 : n.z });
     }
-    const reduced = () => !!(root0win().matchMedia && root0win().matchMedia('(prefers-reduced-motion: reduce)').matches);
-    function root0win() { return doc.defaultView || self; }
+    const reduced = () => !!(win.matchMedia && win.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
     // ---- frame loop
     function readMotion() {
       let m = 'auto';
       try { const v = localStorage.getItem('ll-motion'); if (MOTION[v] != null) m = v; } catch (e) { /* default */ }
       st.motion = m;
-      st.fpsCap = m === 'auto' && st.stats.mode === 'soft' ? 15 : MOTION[m];
+      st.fpsCap = m === 'auto' && soft ? 15 : MOTION[m];
+      st.idleFps = reduced() || soft ? 0 : IDLE[m];
       if (st.fpsNow > st.fpsCap || !st.fpsNow) st.fpsNow = st.fpsCap || 15;
+      st.stats.idle = st.idleFps;
     }
     function want() { st.need = true; wake(); }
     function wake() {
       if (st.raf || st.dead || doc.hidden || !st.inView) return;
-      st.raf = root0win().requestAnimationFrame(loop);
+      st.raf = win.requestAnimationFrame(loop);
     }
     function size() {
-      const dpr = Math.min(2, root0win().devicePixelRatio || 1);
+      const dpr = Math.min(2, win.devicePixelRatio || 1);
       const w = Math.max(1, stage.clientWidth), h = Math.max(1, stage.clientHeight);
-      // software rendering draws every pixel on the processor: half the pixels there
-      const k = st.stats.mode === 'soft' ? Math.min(1, dpr) * 0.75 : dpr;
+      // software rendering draws every pixel on the processor: fewer pixels there, and on the lower quality steps
+      const k = soft ? Math.min(1, dpr) * 0.75 : st.quality >= 2 ? Math.min(1, dpr) * 0.8 : st.quality >= 1 ? Math.min(1.25, dpr) : dpr;
       const cw = Math.round(w * k), ch = Math.round(h * k);
       if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
       return { w, h, k };
     }
+    const lifting = () => {
+      let moving = false;
+      st.L.nodes.forEach(n => {
+        const want2 = n.id === st.selected || n.id === st.focus ? 1 : n.id === st.hover ? 0.5 : 0, cur = st.lift.get(n.id) || 0;
+        if (Math.abs(want2 - cur) > 0.01) moving = true;
+      });
+      return moving;
+    };
+    function stepLift(dt) {
+      let changed = false;
+      const k = reduced() ? 1 : 1 - Math.exp(-dt / 90);
+      st.L.nodes.forEach(n => {
+        const want2 = n.id === st.selected || n.id === st.focus ? 1 : n.id === st.hover ? 0.5 : 0, cur = st.lift.get(n.id) || 0;
+        if (Math.abs(want2 - cur) > 0.005) { st.lift.set(n.id, cur + (want2 - cur) * k); changed = true; }
+        else if (cur !== want2) { if (want2) st.lift.set(n.id, want2); else st.lift.delete(n.id); changed = true; }
+      });
+      return changed;
+    }
     function loop(now) {
       st.raf = 0;
       if (st.dead) return;
-      const gapMs = st.fpsNow ? 1000 / st.fpsNow - 2 : 1000 / 15;
-      if (now - st.last < gapMs) { st.raf = root0win().requestAnimationFrame(loop); return; }
+      const busy = !!st.aim || st.dots.length > 0 || st.rings.length > 0 || lifting();
+      const rate = busy || st.need ? (st.fpsNow || 15) : st.idleFps;
+      if (!rate) { st.stats.fps = 0; return; }
+      const gapMs = 1000 / rate - 2;
+      if (now - st.last < gapMs) { st.raf = win.requestAnimationFrame(loop); return; }
+      const dt = Math.min(200, st.last ? now - st.last : 16);
       st.last = now;
-      let moving = false;
+      if (st.idleFps || busy) st.clock += dt / 1000;
+      let camMoved = st.need;
       if (st.aim) {
-        const c = st.cam, a = st.aim; let done = true;
-        ['yaw', 'pitch', 'dist', 'tx', 'ty', 'tz'].forEach(k => { const d = a[k] - c[k]; if (Math.abs(d) > 0.002) { c[k] += d * 0.22; done = false; } else c[k] = a[k]; });
-        if (done) st.aim = null; else moving = true;
-        st.need = true;
+        const c = st.cam, a = st.aim, k = 1 - Math.exp(-dt / 170);
+        let done = true;
+        ['yaw', 'pitch', 'dist', 'tx', 'ty', 'tz'].forEach(key => { const d = a[key] - c[key]; if (Math.abs(d) > 0.002) { c[key] += d * k; done = false; } else c[key] = a[key]; });
+        if (done) st.aim = null;
+        camMoved = true;
       }
+      if (stepLift(dt)) { instances(); camMoved = true; }
       st.dots = st.dots.filter(d => now < d.t0 + d.du);
-      const dotsOn = st.dots.length > 0;
-      if (st.need || dotsOn) {
-        const t0 = performance.now();
-        draw(now, !!st.need);
-        const ms = performance.now() - t0;
-        st.stats.drawMs = Math.round(ms * 10) / 10; st.stats.frames++;
-        // a frame costs what the script spends plus what the graphics side needs before the next one can come: judge both
-        const gapNow = st.prevDraw && now - st.prevDraw < 1500 ? now - st.prevDraw : 0;
-        st.prevDraw = now;
-        budget(ms, gapNow);
-      }
+      st.rings = st.rings.filter(r => now < r.t0 + r.du);
+      const t0 = performance.now();
+      draw(now, camMoved);
+      const ms = performance.now() - t0;
+      st.stats.drawMs = Math.round(ms * 10) / 10; st.stats.frames++;
+      const gapNow = st.prevDraw && now - st.prevDraw < 1500 ? now - st.prevDraw : 0;
+      st.prevDraw = now;
+      if (busy) budget(ms, gapNow);
       st.need = false;
       st.fpsN++;
       if (now - st.fpsT >= 1000) { st.stats.fps = Math.round(st.fpsN * 1000 / (now - st.fpsT)); st.fpsT = now; st.fpsN = 0; }
-      if (moving || dotsOn) st.raf = root0win().requestAnimationFrame(loop);
+      const more = !!st.aim || st.dots.length > 0 || st.rings.length > 0 || lifting() || st.idleFps > 0;
+      if (more) st.raf = win.requestAnimationFrame(loop);
       else st.stats.fps = 0;
     }
     let slowRun = 0, fastRun = 0;
     function budget(ms, gapNow) {
       if (!st.fpsCap) return;
       const frame = 1000 / Math.max(1, st.fpsNow), i = STEPS.indexOf(st.fpsNow);
-      if (ms > frame * 0.5 || gapNow > frame * 1.8) { fastRun = 0; if (++slowRun >= 6) { slowRun = 0; if (i >= 0 && i < STEPS.length - 1) { st.fpsNow = STEPS[i + 1]; st.stats.steps++; } } }
-      else if (ms < frame * 0.2 && (!gapNow || gapNow < frame * 1.2)) { slowRun = 0; if (++fastRun >= 90) { fastRun = 0; if (i > 0 && STEPS[i - 1] <= st.fpsCap) st.fpsNow = STEPS[i - 1]; } }
-      st.stats.cap = st.fpsNow;
+      if (ms > frame * 0.5 || gapNow > frame * 1.8) {
+        fastRun = 0;
+        if (++slowRun >= 6) {
+          slowRun = 0;
+          if (i >= 0 && i < STEPS.length - 1) { st.fpsNow = STEPS[i + 1]; st.stats.steps++; }
+          else if (st.quality < 2) { st.quality++; st.stats.steps++; buildCables(); instances(); }    // below 10 frames: simpler models, fewer pixels
+        }
+      } else if (ms < frame * 0.2 && (!gapNow || gapNow < frame * 1.2)) {
+        slowRun = 0;
+        if (++fastRun >= 90) { fastRun = 0; if (i > 0 && STEPS[i - 1] <= st.fpsCap) st.fpsNow = STEPS[i - 1]; }
+      }
+      st.stats.cap = st.fpsNow; st.stats.quality = st.quality;
     }
     let lastM = null;
+    function bindMesh(m) {
+      const p = P.mesh, l = p.loc;
+      gl.bindBuffer(gl.ARRAY_BUFFER, m);
+      gl.enableVertexAttribArray(l.a_p); gl.vertexAttribPointer(l.a_p, 3, gl.FLOAT, false, 32, 0);
+      gl.enableVertexAttribArray(l.a_n); gl.vertexAttribPointer(l.a_n, 3, gl.FLOAT, false, 32, 12);
+      gl.enableVertexAttribArray(l.a_t); gl.vertexAttribPointer(l.a_t, 2, gl.FLOAT, false, 32, 24);
+    }
+    const IN = ['i_a', 'i_b', 'i_c', 'i_d'];
+    function drawInst(b, n, count) {
+      const l = P.mesh.loc;
+      if (inst) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, b);
+        IN.forEach((a, k) => { gl.enableVertexAttribArray(l[a]); gl.vertexAttribPointer(l[a], 4, gl.FLOAT, false, 64, k * 16); inst.vertexAttribDivisorANGLE(l[a], 1); });
+        inst.drawArraysInstancedANGLE(gl.TRIANGLES, 0, count, n);
+        IN.forEach(a => { inst.vertexAttribDivisorANGLE(l[a], 0); gl.disableVertexAttribArray(l[a]); });
+      } else {
+        // no instancing in this browser: one draw per instance with the instance values as constant attributes
+        const d = b === G.one ? new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) : (b.__data || null);
+        if (!d) return;
+        IN.forEach(a => gl.disableVertexAttribArray(l[a]));
+        for (let i = 0; i < n; i++) { IN.forEach((a, k) => gl.vertexAttrib4f(l[a], d[i * 16 + k * 4], d[i * 16 + k * 4 + 1], d[i * 16 + k * 4 + 2], d[i * 16 + k * 4 + 3])); gl.drawArrays(gl.TRIANGLES, 0, count); }
+      }
+    }
     function draw(now, camChanged) {
       const sz = size();
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      const m = orbit(st.cam, sz.w / sz.h);
-      lastM = { vp: m.vp, w: sz.w, h: sz.h };
-      gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
-      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      const bindSolid = (b) => {
-        const p = P.solid; gl.useProgram(p.p); gl.uniformMatrix4fv(p.loc.vp, false, m.vp);
-        gl.bindBuffer(gl.ARRAY_BUFFER, b);
-        gl.enableVertexAttribArray(p.loc.p); gl.vertexAttribPointer(p.loc.p, 3, gl.FLOAT, false, 40, 0);
-        gl.enableVertexAttribArray(p.loc.n); gl.vertexAttribPointer(p.loc.n, 3, gl.FLOAT, false, 40, 12);
-        gl.enableVertexAttribArray(p.loc.c); gl.vertexAttribPointer(p.loc.c, 4, gl.FLOAT, false, 40, 24);
-      };
-      const bindLine = (b) => {
-        const p = P.line; gl.useProgram(p.p); gl.uniformMatrix4fv(p.loc.vp, false, m.vp);
-        gl.bindBuffer(gl.ARRAY_BUFFER, b);
-        gl.enableVertexAttribArray(p.loc.p); gl.vertexAttribPointer(p.loc.p, 3, gl.FLOAT, false, 28, 0);
-        gl.enableVertexAttribArray(p.loc.c); gl.vertexAttribPointer(p.loc.c, 4, gl.FLOAT, false, 28, 12);
-      };
-      // chips (opaque) first, then the traces, then the see-through boards without writing depth, then the dots on top
-      if (N.chips) { bindSolid(B.chips); gl.drawArrays(gl.TRIANGLES, 0, N.chips); }
-      if (N.traces) { bindSolid(B.traces); gl.drawArrays(gl.TRIANGLES, 0, N.traces); }
-      gl.depthMask(false);
-      if (N.grid) { bindLine(B.grid); gl.drawArrays(gl.LINES, 0, N.grid); }
-      if (N.boards) { bindSolid(B.boards); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.drawArrays(gl.TRIANGLES, 0, N.boards); gl.disable(gl.CULL_FACE); }
-      gl.depthMask(true);
-      [P.solid, P.line].forEach(p => ['p', 'n', 'c'].forEach(a => { if (p.loc[a] >= 0) gl.disableVertexAttribArray(p.loc[a]); }));
+      const m = R.orbit(st.cam, sz.w / sz.h), eye = m.eye;
+      if (camChanged) {
+        st.eye = eye;
+        // far devices switch to the simple model: decided again when the camera has moved a little
+        const key = Math.round(eye[0] * 2) + ':' + Math.round(eye[1] * 2) + ':' + Math.round(eye[2] * 2);
+        if (key !== st.lodKey && st.L.nodes.length > 40) { st.lodKey = key; instances(); }
+      }
+      lastM = { vp: m.vp, proj: m.proj, w: sz.w, h: sz.h };
+      const th = theme, fogr = [st.cam.dist * 1.15, st.cam.dist * 3.2];
+      gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND); gl.depthMask(true);
+      // floor
+      let p = P.floor; gl.useProgram(p.p);
+      gl.uniformMatrix4fv(p.uni('u_vp'), false, m.vp);
+      gl.uniform3fv(p.uni('u_f0'), th.floor0.slice(0, 3)); gl.uniform3fv(p.uni('u_f1'), th.floor1.slice(0, 3)); gl.uniform3fv(p.uni('u_line'), th.line.slice(0, 3));
+      const rm = st.L.room;
+      gl.uniform4f(p.uni('u_room'), rm.x0, rm.z0, rm.x1, rm.z1);
+      gl.uniform4f(p.uni('u_perf'), rm.x0 + 0.4, rm.aisle[0] + 0.25, rm.x1 - 0.4, rm.aisle[1] - 0.2);
+      gl.uniform3fv(p.uni('u_fog'), th.fog.slice(0, 3)); gl.uniform3fv(p.uni('u_eye'), eye); gl.uniform2fv(p.uni('u_fogr'), fogr);
+      gl.bindBuffer(gl.ARRAY_BUFFER, G.floor);
+      gl.enableVertexAttribArray(p.loc.a_p); gl.vertexAttribPointer(p.loc.a_p, 3, gl.FLOAT, false, 12, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      // everything solid with the model shader
+      p = P.mesh; gl.useProgram(p.p);
+      gl.uniformMatrix4fv(p.uni('u_vp'), false, m.vp);
+      gl.uniform4fv(p.uni('u_pal'), th.pal);
+      gl.uniform1f(p.uni('u_time'), st.clock);
+      gl.uniform1f(p.uni('u_anim'), st.idleFps > 0 ? 1 : 0);
+      gl.uniform3fv(p.uni('u_eye'), eye);
+      gl.uniform3fv(p.uni('u_sky'), th.sky.slice(0, 3)); gl.uniform3fv(p.uni('u_gnd'), th.ground.slice(0, 3));
+      gl.uniform2f(p.uni('u_lit'), th.key, th.rim);
+      gl.uniform3fv(p.uni('u_fog'), th.fog.slice(0, 3)); gl.uniform2fv(p.uni('u_fogr'), fogr); gl.uniform3fv(p.uni('u_hl'), th.hl.slice(0, 3));
+      const l = p.loc;
+      gl.disableVertexAttribArray(l.a_g); gl.vertexAttrib2f(l.a_g, 0, 0);
+      // walls that face the camera
+      bindMesh(G.wallBuf);
+      G.walls.forEach(w => {
+        const d = (eye[0] - w.p[0]) * w.nrm[0] + (eye[2] - w.p[2]) * w.nrm[2];
+        if (d > 0) drawRange(w.start, w.n);
+      });
+      if (G.statN) { bindMesh(G.stat); drawRange(0, G.statN); }
+      G.inst.forEach((v, key) => {
+        if (!v.n) return;
+        const [type, lod] = key.split(':');
+        const mm = meshOf(type, +lod);
+        bindMesh(mm.buf);
+        if (!inst) v.buf.__data = v.data;
+        drawInst(v.buf, v.n, mm.n);
+      });
+      if (G.cableN) {
+        bindMesh(G.cable);
+        gl.bindBuffer(gl.ARRAY_BUFFER, G.cableG);
+        gl.enableVertexAttribArray(l.a_g); gl.vertexAttribPointer(l.a_g, 2, gl.FLOAT, false, 8, 0);
+        drawRange(0, G.cableN);
+        gl.disableVertexAttribArray(l.a_g); gl.vertexAttrib2f(l.a_g, 0, 0);
+      }
+      ['a_p', 'a_n', 'a_t'].forEach(a => gl.disableVertexAttribArray(l[a]));
+      // soft shadows, then the radio rings, the trails and the packets (see-through, no depth written)
+      gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+      if (G.blobN && st.quality < 2 && !soft) {
+        p = P.blob; gl.useProgram(p.p);
+        gl.uniformMatrix4fv(p.uni('u_vp'), false, m.vp);
+        gl.uniform4f(p.uni('u_sh'), th.shadow[0], th.shadow[1], th.shadow[2], th.shadowA);
+        gl.bindBuffer(gl.ARRAY_BUFFER, G.blob);
+        gl.enableVertexAttribArray(p.loc.a_p); gl.vertexAttribPointer(p.loc.a_p, 3, gl.FLOAT, false, 24, 0);
+        gl.enableVertexAttribArray(p.loc.a_u); gl.vertexAttribPointer(p.loc.a_u, 3, gl.FLOAT, false, 24, 12);
+        gl.drawArrays(gl.TRIANGLES, 0, G.blobN);
+        gl.disableVertexAttribArray(p.loc.a_u);
+      }
+      drawRings(now, m);
       drawDots(now, m);
+      gl.depthMask(true);
       if (camChanged) placeLabels(m.vp, sz.w, sz.h);
     }
-    let dotBuf = new Float32Array(0);
+    // the static draws use one identity instance
+    function drawRange(start, n) {
+      const l = P.mesh.loc;
+      if (inst) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, G.one);
+        IN.forEach((a, k) => { gl.enableVertexAttribArray(l[a]); gl.vertexAttribPointer(l[a], 4, gl.FLOAT, false, 64, k * 16); inst.vertexAttribDivisorANGLE(l[a], 1); });
+        inst.drawArraysInstancedANGLE(gl.TRIANGLES, start, n, 1);
+        IN.forEach(a => { inst.vertexAttribDivisorANGLE(l[a], 0); gl.disableVertexAttribArray(l[a]); });
+      } else {
+        IN.forEach(a => gl.disableVertexAttribArray(l[a]));
+        gl.vertexAttrib4f(l.i_a, 0, 0, 0, 0); gl.vertexAttrib4f(l.i_b, 1, 0, 0, 0); gl.vertexAttrib4f(l.i_c, 0, 0, 0, 0); gl.vertexAttrib4f(l.i_d, 0, 0, 0, 0);
+        gl.drawArrays(gl.TRIANGLES, start, n);
+      }
+    }
+    let dotBuf = new Float32Array(0), ringBuf = new Float32Array(0);
     function drawDots(now, m) {
       const live = st.dots.filter(d => now >= d.t0);
-      st.stats.dots = live.length;
-      if (!live.length) return;
-      if (dotBuf.length < live.length * 8) dotBuf = new Float32Array(Math.max(256, live.length * 2) * 8);
-      let k = 0;
-      for (const d of live) {
-        const lk = st.L.links[d.li]; if (!lk) continue;
-        const u = (now - d.t0) / d.du, p = along(lk, d.rev ? 1 - u : u);
-        const c = colors['t_' + lk.kind] || colors.t_cable;
-        dotBuf[k++] = p[0]; dotBuf[k++] = p[1] + 0.03; dotBuf[k++] = p[2];
-        dotBuf[k++] = c[0]; dotBuf[k++] = c[1]; dotBuf[k++] = c[2]; dotBuf[k++] = 0.95; dotBuf[k++] = d.big ? 2 : 1;
+      st.stats.dots = live.length; st.stats.air = live.filter(d => d.air).length;
+      const n = live.length + G.trailN;
+      if (!n) return;
+      const p = P.dot; gl.useProgram(p.p);
+      gl.uniformMatrix4fv(p.uni('u_vp'), false, m.vp);
+      gl.uniform1f(p.uni('u_k'), canvas.height * m.proj[5] / 2);
+      const dpr = canvas.height / Math.max(1, stage.clientHeight);
+      gl.uniform3fv(p.uni('u_eye'), st.eye || [0, 10, 10]);
+      const bindDot = b => {
+        gl.bindBuffer(gl.ARRAY_BUFFER, b);
+        gl.enableVertexAttribArray(p.loc.a_p); gl.vertexAttribPointer(p.loc.a_p, 3, gl.FLOAT, false, 36, 0);
+        gl.enableVertexAttribArray(p.loc.a_c); gl.vertexAttribPointer(p.loc.a_c, 4, gl.FLOAT, false, 36, 12);
+        gl.enableVertexAttribArray(p.loc.a_s); gl.vertexAttribPointer(p.loc.a_s, 2, gl.FLOAT, false, 36, 28);
+      };
+      if (G.trailN) { gl.uniform1f(p.uni('u_min'), 1.5 * dpr); bindDot(G.trail); gl.drawArrays(gl.POINTS, 0, G.trailN); }
+      gl.uniform1f(p.uni('u_min'), 4 * dpr);
+      if (live.length) {
+        if (dotBuf.length < live.length * 9) dotBuf = new Float32Array(Math.max(256, live.length * 2) * 9);
+        let k = 0;
+        const pal = theme.pal;
+        for (const d of live) {
+          const lk = st.L.links[d.li]; if (!lk) continue;
+          const u = (now - d.t0) / d.du, pt = R.along(lk, d.rev ? 1 - u : u), ti = M.tok(lk.tone) * 4;
+          dotBuf[k++] = pt[0]; dotBuf[k++] = pt[1]; dotBuf[k++] = pt[2];
+          dotBuf[k++] = pal[ti]; dotBuf[k++] = pal[ti + 1]; dotBuf[k++] = pal[ti + 2];
+          dotBuf[k++] = d.air ? (0.45 + 0.55 * lk.quality) * Math.min(1, Math.sin(Math.PI * Math.min(1, u)) * 3) : 0.96;
+          dotBuf[k++] = (d.air ? 0.16 : 0.11) * (d.big ? 1.4 : 1); dotBuf[k++] = d.air ? 1 : 0;
+        }
+        bindDot(G.dots);
+        gl.bufferData(gl.ARRAY_BUFFER, dotBuf.subarray(0, k), gl.STREAM_DRAW);
+        gl.drawArrays(gl.POINTS, 0, k / 9);
       }
-      const n = k / 8, p = P.dot;
-      gl.useProgram(p.p); gl.uniformMatrix4fv(p.loc.vp, false, m.vp);
-      gl.uniform1f(p.loc.k, canvas.height * 0.09);
-      gl.bindBuffer(gl.ARRAY_BUFFER, B.dots); gl.bufferData(gl.ARRAY_BUFFER, dotBuf.subarray(0, k), gl.STREAM_DRAW);
-      gl.enableVertexAttribArray(p.loc.p); gl.vertexAttribPointer(p.loc.p, 3, gl.FLOAT, false, 32, 0);
-      gl.enableVertexAttribArray(p.loc.c); gl.vertexAttribPointer(p.loc.c, 4, gl.FLOAT, false, 32, 12);
-      gl.enableVertexAttribArray(p.loc.s); gl.vertexAttribPointer(p.loc.s, 1, gl.FLOAT, false, 32, 28);
-      gl.drawArrays(gl.POINTS, 0, n);
-      ['p', 'c', 's'].forEach(a => gl.disableVertexAttribArray(p.loc[a]));
+      ['a_p', 'a_c', 'a_s'].forEach(a => gl.disableVertexAttribArray(p.loc[a]));
+    }
+    // wave rings around an access point that sends: horizontal circles that grow and fade
+    function drawRings(now, m) {
+      st.stats.rings = st.rings.length;
+      if (!st.rings.length) return;
+      if (ringBuf.length < st.rings.length * 54) ringBuf = new Float32Array(st.rings.length * 54 * 2);
+      let k = 0;
+      const R0 = 1.25, pal = theme.pal;
+      st.rings.forEach(r => {
+        const u = Math.max(0, Math.min(1, (now - r.t0) / r.du)), ti = M.tok(r.tone) * 4;
+        const v = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]];
+        v.forEach(q => {
+          ringBuf[k++] = r.x + q[0] * R0; ringBuf[k++] = r.y; ringBuf[k++] = r.z + q[1] * R0;
+          ringBuf[k++] = q[0]; ringBuf[k++] = q[1]; ringBuf[k++] = 0.12 + u * 0.82; ringBuf[k++] = (1 - u) * 0.75 * r.a;
+          ringBuf[k++] = pal[ti]; ringBuf[k++] = pal[ti + 1]; ringBuf[k++] = pal[ti + 2];
+        });
+      });
+      const p = P.ring; gl.useProgram(p.p);
+      gl.uniformMatrix4fv(p.uni('u_vp'), false, m.vp);
+      gl.bindBuffer(gl.ARRAY_BUFFER, G.rings); gl.bufferData(gl.ARRAY_BUFFER, ringBuf.subarray(0, k), gl.STREAM_DRAW);
+      gl.enableVertexAttribArray(p.loc.a_p); gl.vertexAttribPointer(p.loc.a_p, 3, gl.FLOAT, false, 40, 0);
+      gl.enableVertexAttribArray(p.loc.a_u); gl.vertexAttribPointer(p.loc.a_u, 4, gl.FLOAT, false, 40, 12);
+      gl.enableVertexAttribArray(p.loc.a_c); gl.vertexAttribPointer(p.loc.a_c, 3, gl.FLOAT, false, 40, 28);
+      gl.drawArrays(gl.TRIANGLES, 0, k / 10);
+      ['a_p', 'a_u', 'a_c'].forEach(a => gl.disableVertexAttribArray(p.loc[a]));
     }
 
-    // ---- picking: the chip nearest to the pointer on screen
+    // ---- picking: the device nearest to the pointer on screen (within its own size)
     function pick(x, y) {
       if (!lastM) return null;
-      let best = null, bd = 26 * 26;
+      let best = null, bd = Infinity;
+      const f = lastM.proj[5] * lastM.h / 2;
       st.L.nodes.forEach(n => {
-        const p = project(lastM.vp, [n.x, n.y + chipHeight(n) / 2, n.z], lastM.w, lastM.h); if (!p) return;
-        const d = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y);
-        if (d < bd) { bd = d; best = n.id; }
+        const p = R.project(lastM.vp, [n.x, n.y + (n.place === 'ceiling' ? 0 : n.top / 2) + liftY(n), n.place === 'rack' ? n.z + 0.3 : n.z], lastM.w, lastM.h); if (!p) return;
+        const r = Math.max(22, n.pick * f / p.w * (n.place === 'rack' ? 0.5 : 0.9));
+        const d = Math.hypot(p.x - x, p.y - y);
+        if (d < r && d - r < bd) { bd = d - r; best = n.id; }
       });
       return best;
     }
@@ -737,15 +1003,10 @@
       drag = { x: ev.clientX, y: ev.clientY, moved: 0, panMode: ev.button === 2 || ev.shiftKey, pinch: ptrs.size === 2 ? pinchDist() : 0 };
     });
     const pinchDist = () => { const a = [...ptrs.values()]; return a.length < 2 ? 0 : Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); };
+    const hoverTo = id => { if (id === st.hover) return; st.hover = id; stage.style.cursor = id ? 'pointer' : ''; instances(); cableState(); want(); };
     stage.addEventListener('pointermove', ev => {
       const r = stage.getBoundingClientRect();
-      if (!drag) {
-        if (ev.pointerType === 'mouse') {
-          const id = pick(ev.clientX - r.left, ev.clientY - r.top);
-          if (id !== st.hover) { st.hover = id; stage.style.cursor = id ? 'pointer' : ''; buildChips(); buildTraces(); want(); }
-        }
-        return;
-      }
+      if (!drag) { if (ev.pointerType === 'mouse') hoverTo(pick(ev.clientX - r.left, ev.clientY - r.top)); return; }
       if (!ptrs.has(ev.pointerId)) return;
       ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       if (ptrs.size === 2) {
@@ -771,18 +1032,28 @@
     };
     stage.addEventListener('pointerup', end);
     stage.addEventListener('pointercancel', end);
-    stage.addEventListener('pointerleave', () => { if (st.hover && !drag) { st.hover = null; stage.style.cursor = ''; buildChips(); buildTraces(); want(); } });
+    stage.addEventListener('pointerleave', () => { if (st.hover && !drag) hoverTo(null); });
     stage.addEventListener('contextmenu', ev => ev.preventDefault());
     stage.addEventListener('wheel', ev => { ev.preventDefault(); zoom(Math.exp(Math.max(-60, Math.min(60, ev.deltaY)) * 0.004)); }, { passive: false });
 
-    function select(id) { st.selected = id; buildChips(); buildTraces(); want(); st.onSelect(id); }
+    function select(id) { st.selected = id; instances(); cableState(); want(); st.onSelect(id); }
     function setFocus(id, move) {
       st.focus = id || null;
-      buildChips(); buildTraces(); showFocusCard();
+      instances(); cableState(); showFocusCard();
       if (id && move !== false) aimAt(id);
       const n = id && st.nodeById.get(id);
       if (n) status.textContent = describe(n);
       want();
+    }
+    // the chain of the element in focus (its way up to the Internet and its direct children) stays bright, the rest steps back
+    function chainSet() {
+      const id = st.focus || st.hover || st.selected;
+      if (!id || !st.L) return null;
+      const by = st.nodeById, n = by.get(id); if (!n) return null;
+      const s = new Set([id]);
+      for (let p = n.parent; p; p = by.get(p) ? by.get(p).parent : null) s.add(p);
+      st.L.nodes.forEach(c => { if (c.parent === id) s.add(c.id); });
+      return s;
     }
     stage.addEventListener('keydown', ev => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -815,30 +1086,66 @@
       }
       if (handled) ev.preventDefault();
     });
-    stage.addEventListener('focus', () => { if (!st.focus && st.L.order.length) setFocus(st.selected && st.nodeById.has(st.selected) ? st.selected : st.L.order[0], false); });
+    stage.addEventListener('focus', () => {
+      // only a keyboard arrival picks an element; a click or a finger that turns the room leaves the room as it is
+      let kb = true;
+      try { kb = stage.matches(':focus-visible'); } catch (e) { /* old browsers: as before */ }
+      if (kb && !st.focus && st.L.order.length) setFocus(st.selected && st.nodeById.has(st.selected) ? st.selected : st.L.order[0], false);
+    });
 
-    // ---- sight, size, theme, lost context
+    // ---- sight, size, theme, motion setting, lost context
     const io = typeof IntersectionObserver === 'function' ? new IntersectionObserver(es => { st.inView = es.some(e => e.isIntersecting); if (st.inView) want(); }) : null;
     if (io) io.observe(stage);
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => want()) : null;
     if (ro) ro.observe(stage);
-    const onVis = () => { if (!doc.hidden) want(); };
+    const onVis = () => { if (!doc.hidden) { st.last = 0; want(); } };
     doc.addEventListener('visibilitychange', onVis);
     const onMotion = ev => { if (!ev || ev.key == null || ev.key === 'll-motion') { readMotion(); want(); } };
-    root0win().addEventListener('storage', onMotion);
+    win.addEventListener('storage', onMotion);
+    const mq = win.matchMedia ? win.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    const onReduce = () => { readMotion(); if (reduced()) { st.dots = []; st.rings = []; } want(); };
+    if (mq && mq.addEventListener) mq.addEventListener('change', onReduce);
     canvas.addEventListener('webglcontextlost', ev => { ev.preventDefault(); st.dead = true; if (opts.onLost) opts.onLost(); });
 
     readTheme(); readMotion();
-    setLayout(layout(st.view, st.filter()), false);
+    const first = signature(st.view);
+    st.sig = first.sig;
+    setLayout(first.L, false);
+
+    // the activity of a device: the strongest measured rate on its own links (0..1, log scale)
+    function activity() {
+      const act = new Map();
+      st.L.links.forEach(lk => {
+        const v = st.level.get(lk.id || lk.b) || 0; if (!v) return;
+        act.set(lk.b, Math.max(act.get(lk.b) || 0, v));
+        act.set(lk.a, Math.max(act.get(lk.a) || 0, v * 0.8));
+      });
+      let changed = act.size !== st.act.size;
+      act.forEach((v, k) => { if (Math.abs((st.act.get(k) || 0) - v) > 0.03) changed = true; });
+      st.act = act;
+      return changed;
+    }
     const api = {
-      update(view) { if (st.dead) return; st.view = view; setLayout(layout(view, st.filter()), true); },
+      update(view) {
+        if (st.dead) return;
+        st.view = view;
+        const next = signature(view);
+        if (next.sig === st.sig) {
+          // the same room: only states (online, offline, live grade, signal) change; no geometry is built again
+          next.L.nodes.forEach(n => { const o = st.nodeById.get(n.id); if (o) { o.status = n.status; o.grade = n.grade; o.metric = n.metric; } });
+          next.L.links.forEach((lk, i) => { if (st.L.links[i]) st.L.links[i].quality = lk.quality; });
+          instances(); stateLabels(); renderKey(); showFocusCard(); want();
+          return;
+        }
+        st.sig = next.sig;
+        setLayout(next.L, true);
+      },
       live(frame) {
         if (st.dead || !frame) return;
-        let chips = false;
-        if (frame.grades) for (const id in frame.grades) { const g = GRADES.includes(frame.grades[id]) ? frame.grades[id] : 'unknown'; if (st.grades[id] !== g) { st.grades[id] = g; chips = true; } }
+        let inst2 = false;
+        if (frame.grades) for (const id in frame.grades) { const g = GRADES.includes(frame.grades[id]) ? frame.grades[id] : 'unknown'; if (st.grades[id] !== g) { st.grades[id] = g; inst2 = true; } }
         if (frame.metrics) for (const id in frame.metrics) st.metrics[id] = frame.metrics[id];
-        if (chips) { buildChips(); want(); }
-        // glow: the measured rate of a trace brightens it (log scale, like the flat board); it fades without reports
+        // glow: the measured rate of a link brightens its cable (log scale, like the flat board); it fades without reports
         const q = frame.q || 1, seen = new Set();
         let glow = false;
         if (frame.dots) for (const d of frame.dots) {
@@ -848,35 +1155,56 @@
           else if (v > st.level.get(id)) { st.level.set(id, v); glow = true; }
         }
         st.level.forEach((v, id) => { if (!seen.has(id) && v > 0.01) { st.level.set(id, v * 0.6); glow = true; } });
-        if (glow) { buildTraces(); want(); }
+        if (glow) { cableState(); if (activity()) inst2 = true; }
+        if (inst2) instances();
+        if (glow || inst2) want();
         if (st.focus && frame.metrics && frame.metrics[st.focus] !== undefined) showFocusCard();
-        // dots along the traces, the same quanta as on the board; nothing moves without a live frame, with reduced motion or motion off
+        // packets along the cables and through the air, the same quanta as on the board; nothing flies with reduced motion or motion off
         if (!frame.dots || reduced() || !st.fpsCap || doc.hidden || !st.inView) return;
-        const now = performance.now(), cap = st.motion === 'saver' ? 6 : 14, total = st.stats.mode === 'soft' ? 300 : 1500;
+        const now = performance.now(), bud = R.budget(st.L.nodes.length, st.L.links.length, st.stats.mode);
+        const cap = st.motion === 'saver' ? Math.min(6, bud.perLink) : bud.perLink;
+        const total = Math.round(bud.maxPackets / (st.quality >= 1 ? 2 : 1));
+        const apSend = new Map();
         for (const d of frame.dots) {
           const id = String(d[0]), li = st.linkIdx.get(id); if (li == null) continue;
-          const key = id + (d[1] ? '<' : '>');
+          const lk = st.L.links[li], key = id + (d[1] ? '<' : '>');
           const r = dotCount(d[2], st.carry.get(key), cap);
           st.carry.set(key, r.carry);
-          const lk = st.L.links[li], du = Math.max(900, Math.min(4200, lk.L / 2.4 * 1000));
-          for (let k = 0; k < r.n && st.dots.length < total; k++) st.dots.push({ li, id, rev: !!d[1], t0: now + (k + 0.15 + Math.random() * 0.7) / r.n * 1000, du, big: r.big });
+          if (!r.n) continue;
+          const air = lk.medium === 'air', speed = air ? 1.7 * (0.45 + 0.55 * lk.quality) : 2.6;
+          const du = Math.max(air ? 800 : 700, Math.min(4200, lk.L / speed * 1000));
+          for (let k = 0; k < r.n && st.dots.length < total; k++) st.dots.push({ li, id, rev: !!d[1], t0: now + (k + 0.15 + Math.random() * 0.7) / r.n * 1000, du, big: r.big, air });
+          if (air) { const ap = st.nodeById.get(lk.a); if (ap && ap.place === 'ceiling') { const cur = apSend.get(ap.id) || { n: 0, tone: lk.tone }; cur.n += r.n; apSend.set(ap.id, cur); } }
         }
+        // an access point that sends shows a ring or three per second
+        apSend.forEach((s, id) => {
+          const ap = st.nodeById.get(id), rings = Math.min(3, 1 + Math.floor(s.n / 8));
+          for (let k = 0; k < rings && st.rings.length < 60; k++) st.rings.push({ x: ap.x, y: ap.y - 0.06, z: ap.z, t0: now + k * 1000 / rings, du: 1500, tone: s.tone, a: 1 });
+        });
         wake();
       },
       highlight(id) {
         st.selected = id || null;
         if (id && st.nodeById.has(id)) { st.focus = id; aimAt(id); showFocusCard(); }
-        buildChips(); buildTraces(); want();
+        instances(); cableState(); want();
       },
       focus() { stage.focus({ preventScroll: true }); },
-      setTheme() { if (st.dead) return; readTheme(); buildBoards(); buildChips(); buildTraces(); want(); },
-      stats() { return Object.assign({}, st.stats, { nodes: st.L ? st.L.nodes.length : 0, links: st.L ? st.L.links.length : 0, layers: st.L ? st.L.layers.length : 0 }); },
+      setTheme() { if (st.dead) return; readTheme(); buildCables(); instances(); want(); },
+      stats() {
+        const L = st.L, bytes = [...G.meshes.values()].reduce((s, m) => s + m.bytes, 0) + (G.statN + G.cableN) * 32 + G.cableN * 8 + G.trailN * 36 + G.blobN * 24
+          + [...G.inst.values()].reduce((s, v) => s + v.cap * 4, 0);
+        return Object.assign({}, st.stats, { nodes: L ? L.nodes.length : 0, links: L ? L.links.length : 0, layers: L ? L.levels : 0, racks: L ? L.racks.length : 0,
+          islands: L ? L.islands.length : 0, airLinks: L ? L.links.filter(x => x.medium === 'air').length : 0, asleep: L ? L.nodes.filter(asleep).length : 0,
+          alarms: L ? L.nodes.filter(alarm).length : 0, gpuBytes: bytes, instancing: !!inst, motion: st.motion, reduced: reduced(),
+          types: L ? [...new Set(L.nodes.map(n => n.type))].sort() : [] });
+      },
       camera() { return Object.assign({}, st.cam); },
       destroy() {
         st.dead = true;
-        if (st.raf) root0win().cancelAnimationFrame(st.raf);
+        if (st.raf) win.cancelAnimationFrame(st.raf);
         if (io) io.disconnect(); if (ro) ro.disconnect();
-        doc.removeEventListener('visibilitychange', onVis); root0win().removeEventListener('storage', onMotion);
+        doc.removeEventListener('visibilitychange', onVis); win.removeEventListener('storage', onMotion);
+        if (mq && mq.removeEventListener) mq.removeEventListener('change', onReduce);
         const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
         rootEl.remove();
       }
@@ -885,5 +1213,9 @@
     return api;
   }
 
-  return { layout, along, gpuVerdict, orbit, project, parseColor, dotCount, fitCamera, arrangeLabels, available, canTry, allowSoft, mount };
+  return {
+    API: 2, layout: (v, o) => room().arrange(v, o), along: (l, u) => room().along(l, u), orbit: (c, a) => room().orbit(c, a), project: (m, p, w, h) => room().project(m, p, w, h),
+    fitCamera: (b, a) => room().fitCamera(b, a), budget: (n, l, m) => room().budget(n, l, m), deviceType: (k, ti, l) => room().deviceType(k, ti, l),
+    gpuVerdict, parseColor, dotCount, arrangeLabels, palette, tube, TOKENS, TONE_TOKEN, MOTION, IDLE, available, canTry, allowSoft, mount
+  };
 });

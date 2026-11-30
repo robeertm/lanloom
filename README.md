@@ -155,7 +155,7 @@ All screenshots show the built-in demo network with invented names and addresses
 
 ### The network as a tree
 
-The Network view has three faces: the board, a **3D** stack of boards (below) and a **tree** that folds, Internet, gateway, switches and access points, devices and guests, with the link (cable and port, wireless band, virtual), the live traffic as a number and the state as a word. It is also the text alternative of the picture. Everything can be done with the keyboard (`?` shows the keys), the spoken status for screen readers is throttled, and an automated check allows no serious accessibility finding before a release ([Accessibility](docs/ACCESSIBILITY.md)).
+The Network view has three faces: the board, a **3D** data centre (below) and a **tree** that folds, Internet, gateway, switches and access points, devices and guests, with the link (cable and port, wireless band, virtual), the live traffic as a number and the state as a word. It is also the text alternative of the picture. Everything can be done with the keyboard (`?` shows the keys), the spoken status for screen readers is throttled, and an automated check allows no serious accessibility finding before a release ([Accessibility](docs/ACCESSIBILITY.md)).
 
 <p><img src="docs/screenshots/network-tree-light.png" width="640" alt="Network tree with the card of an access point open"><br><sub>The chain as a tree; the chain of the line under the pointer is lit</sub></p>
 
@@ -166,9 +166,9 @@ The Network view has three faces: the board, a **3D** stack of boards (below) an
 
 ### The network in 3D
 
-The same chain as a stack of circuit boards that you can turn, tilt and zoom: Internet on top, then the gateway, switches and access points, devices at the bottom; copper traces with vias between the boards and the live traffic running along them as dots. It needs graphics acceleration; without it the browser gets a note and the flat board ([Network manual](docs/manual/network.md#the-network-in-3d)).
+The network as a small data centre you can walk around in: racks with the network gear along the back wall, a table per network with little models of the devices, access points on the ceiling. Cables sag and run along the floor with the live traffic as glowing packets, radio packets fly through the air from the access points (coloured by band, slower for a weak signal), offline devices sleep and a network device that is gone gets a warning light. It needs graphics acceleration; without it the browser gets a note and the flat board ([Network manual](docs/manual/network.md#the-network-in-3d)).
 
-<p><img src="docs/screenshots/network-3d-light.png" width="640" alt="The network as a stack of circuit boards in 3D"><br><sub>One board per step of the chain; the element in focus is named in the corner</sub></p>
+<p><img src="docs/screenshots/network-3d-light.png" width="640" alt="The network as a small data centre in 3D: racks, tables per network, cables and radio packets"><br><sub>Racks with the network gear, a table per network, packets on the cables and through the air</sub></p>
 
 <table>
 <tr><td width="50%" align="center" valign="top"><img src="docs/screenshots/network-3d-phone-dark.png" width="150" alt="The 3D view on a phone"><br><sub>One finger turns, two zoom</sub></td><td width="50%"></td></tr>

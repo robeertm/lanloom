@@ -159,10 +159,14 @@ ratio. Results stored before this change are still judged by their hour until th
   steps down (30 → 20 → 15 → 10, then fewer dots) and climbs back after ten seconds with room.
 - **3D view.** The 3D face of the Network view only starts with real graphics acceleration (the browser's own
   *major performance caveat* flag and the renderer name; software renderers get the flat board and a note). It draws only
-  when something changes (camera, structure, a live frame with dots), follows the same motion setting (*Automatic* 30,
-  *Smooth* 60, *Saver* 15, *Off* no dots), steps down 30 → 20 → 15 → 10 when the script or the graphics side takes too long
-  per frame, and rests while hidden or out of view. With *Try anyway* on a software renderer it starts at 15 frames per
-  second, draws three quarters of the pixels and at most 300 dots.
+  when something changes or moves: the lights blink and the fans turn at a calm idle rate (*Automatic* 12, *Smooth* 24,
+  *Saver* 6 frames per second, *Off* and reduced motion none); packets and camera flights draw at most at the motion ceiling
+  (*Automatic* 30, *Smooth* 60, *Saver* 15, *Off* no packets) and step down 30 → 20 → 15 → 10 when the script or the
+  graphics side takes too long per frame, then switch to simpler models and fewer pixels. Every kind of model is one draw
+  call for all its devices (instancing), devices far from the camera use the simple model, cables are built once per layout,
+  and a refresh that changes no structure only updates the states. It rests while hidden or out of view. With *Try anyway*
+  on a software renderer it starts at 15 frames per second, draws three quarters of the pixels, no idle animation, no soft
+  shadows and at most 300 packets.
 - **Nothing drawn that nobody sees.** The animation stops while the tab is hidden and while the board is scrolled or
   hidden out of view; it moves only when a live frame brings measured bytes.
 - **No blur over animated layers.** Translucent panels over the map use a plain background; a blur filter there makes

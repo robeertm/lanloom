@@ -12,6 +12,7 @@ light topology events of the same adapter (ports with counters, every minute). N
   an access point although another one exists (W2) - a hint, never an error.
 * ``fronts``     - the data of the view.
 """
+import re
 import threading
 import time
 
@@ -224,6 +225,15 @@ class RoamWatch:
                     out["stuck"].append({"name": a["name"] or "?", "signal": a["signal"], "band": a["band"],
                                          "since_s": int(now - a["weak_since"])})
         return out
+
+    def signals(self, now: float = None) -> dict:
+        """{client key with only its hex digits, lower case: whole dBm} of the wireless clients with a reading now (the 3D view
+        slows and pales the radio packets of a weak device). Nothing while the controller is silent (see ``live``)."""
+        now = time.time() if now is None else now
+        if not self.live(now):
+            return {}
+        with self._lock:
+            return {re.sub(r"[^0-9a-f]", "", str(k).lower()): a["signal"] for k, a in self.air.items() if a["signal"] is not None}
 
     def stuck(self, aps: dict, now: float = None) -> list:
         """The stuck devices of all access points in ``aps`` {access point key: name}: [{"name", "ap", "signal",

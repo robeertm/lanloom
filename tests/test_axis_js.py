@@ -30,6 +30,7 @@ def test_label_arrangement_lives_inside_the_factory():
     """mount() draws the labels with arrangeLabels: the function has to be defined inside the factory, not in the module wrapper
     around it (there the page threw "arrangeLabels is not defined" on every frame of the 3D view, only the Node test saw it)."""
     src = (WEB / "board" / "scene3d.js").read_text()
-    factory = src[src.index("function (TreeArg) {"):]
+    head = "function (RoomArg, ModelsArg) {"
+    factory = src[src.index(head):]
     assert "function arrangeLabels(" in factory and "arrangeLabels(items" in factory
-    assert "function arrangeLabels(" not in src[:src.index("function (TreeArg) {")]
+    assert "function arrangeLabels(" not in src[:src.index(head)]

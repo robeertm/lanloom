@@ -108,32 +108,59 @@ address (`#/network?bus=1`). The export (PDF, SVG, diagram file) keeps the usual
 
 ### The network in 3D
 
-The third face, **3D**, shows the same chain as a stack of circuit boards: the Internet on top, then the gateway, then
-switches and access points, then the devices, one board per step. Every component is a chip on its board with its status
-light, every cable a copper trace with a via down to the board below (wireless links dashed, guests on a host dotted),
-and the live traffic runs along the traces as dots, as on the flat board. Devices that sit in no chain yet get a board
-of their own beside the device board, labelled *Not in the chain yet*.
+The third face, **3D**, shows the network as a small data centre you can walk around in:
 
-- **Turn, tilt and zoom:** drag with the mouse or one finger; right drag or *Shift* + drag moves the stack; the wheel or
-  two fingers zoom. The buttons on the right zoom, turn and go back to the whole stack.
+- **Racks along the back wall** hold the network gear: the gateway at the top, then the switches, then storage and servers,
+  each as a little 19-inch unit with its port row and blinking lights. A larger network gets a second rack (or more).
+- **One table per network** (VLAN or address range) stands in front of the racks, with a sign in the network's colour and a
+  little model of every device on it. Containers, guests on a host and the devices of a smart-home radio network stand on
+  the table of their network too; a table whose devices are all outside the physical chain says *Not in the chain yet*.
+- **Access points hang from the ceiling** above the table that holds most of their clients; the **Internet** is a plate on
+  the back wall above the gateway's rack.
+- **Every kind of device has its own model**: laptop, desk computer, phone and tablet on a stand, TV, printer, speaker, game
+  console, smart plug, bulb, sensor, robot vacuum, camera, single-board computer, mini PC, hub, container, guest, and an
+  open cardboard box with a question mark for an unknown device. The model follows the kind the classifier gave and neutral
+  words in the name (*laptop*, *speaker*, *console*, *plug*, *light* …); change the kind on the device's card and the model
+  follows. Small things are shown a little larger than life so they stay readable.
+- **Cables run like real ones.** A patch cable sags between two units of a rack; a cable to a table drops from its port to
+  the floor, runs along the aisle in front of the racks and climbs the back edge of its table. Cables have the colour of
+  their network, uplinks are thicker, and the cable of an access point climbs the rack and hangs across to the ceiling.
+  Measured traffic runs along a cable as small glowing packets (more traffic, more packets), and a busy cable glows.
+- **Radio flies through the air.** From the access point, packets fly in arcs to its wireless devices, coloured by band
+  (2.4, 5 and 6 GHz; smart-home radio networks have a colour of their own). A device with a weak signal gets slower,
+  paler packets, and an access point that sends shows wave rings. A faint dotted arc shows which access point a device is on
+  even when it is quiet. Guests on a host hang on it by a dashed arc.
+- **States:** an offline device sleeps (grey, lights off, a little *zzz* above it); a network device that is gone (router,
+  switch, access point) turns red and gets a warning light, on its rack or under its disc; a busy device glows and bobs a
+  little. The legend in the corner names only what the room shows.
+- **Turn, tilt and zoom:** drag with the mouse or one finger; right drag or *Shift* + drag moves the room; the wheel or
+  two fingers zoom. The buttons on the right zoom, turn and go back to the whole room. Switching to 3D flies into the room.
 - **Keyboard:** the scene is one tab stop. Arrows turn and tilt (*Shift* + arrows move), `+` and `-` zoom, `0` goes back
-  to the whole stack, `Page Down` / `Page Up` walk the chain element by element (the camera follows, the element is
-  read out and named in the corner), `Home` and `End` jump to its ends, a letter jumps to the next name that starts with
-  it, `Enter` or `Space` opens the card.
+  to the whole room, `Page Down` / `Page Up` walk the chain element by element (the camera flies there, the element is
+  read out and named in the corner with where it stands, e.g. *In rack 1* or *On the table Main*), `Home` and `End` jump
+  to its ends, a letter jumps to the next name that starts with it, `Enter` or `Space` opens the card. The element in
+  focus lifts a little (a rack unit slides out like a drawer).
 - **Pointer and focus light the chain:** the way of the element up to the Internet and its direct children stay bright,
   the rest steps back.
 - **Graphics acceleration is required.** The 3D view draws with the graphics card of the device. A browser that only has
   a software renderer (some small single-board computers, virtual machines, remote desktops) or no WebGL at all gets a
   short note and the flat board instead, so the processor is never spent on the picture. *Try anyway* stores the choice
-  in this browser; the view then draws fewer frames and dots and says so.
-- **Frame budget:** nothing is drawn while nothing changes; the frame rate follows *Settings › Appearance › Map
-  animation* (*Off* shows no moving dots), steps itself down when frames take too long and rests while the tab is hidden
-  or the view is out of sight. With reduced motion in the system settings the traces only glow.
+  in this browser; the view then draws fewer frames and packets, without idle animation, and says so.
+- **Frame budget:** nothing is drawn while nothing changes and nothing moves. The lights blink and the fans turn at a calm
+  idle rate that follows *Settings › Appearance › Map animation* (*Automatic* 12, *Smooth* 24, *Saver* 6 frames per
+  second, *Off* none); packets and camera flights draw at most at the animation ceiling (30, 60, 15 frames per second) and
+  step down on their own when frames take too long, then use simpler models and fewer pixels. The view rests while the tab
+  is hidden or out of view. With reduced motion in the system settings nothing flies, blinks or turns: the cables only glow
+  with their traffic.
+- **Large networks** stay fluid: every kind of model is drawn once for all its devices, devices far from the camera use a
+  simpler model, and from 60 devices on only the network gear and the device in focus carry a name.
+- The text alternative is the **tree** face (and the announcements of the 3D view); everything the room shows is there as
+  a line.
 - `#/network?v=3d` opens the 3D view directly; the command palette has *Go to 3D view of the network*.
 
-![The network in 3D: Internet, gateway, switches and access points, devices](../screenshots/network-3d-light.png)
+![The network in 3D: racks with the network gear, a table per network, cables and radio packets](../screenshots/network-3d-light.png)
 
-<img src="../screenshots/network-3d-dark-card.png" width="62%" alt="3D view in dark theme, zoomed to an access point with its card open"> <img src="../screenshots/network-3d-phone-dark.png" width="22%" alt="3D view on a phone">
+<img src="../screenshots/network-3d-dark-card.png" width="62%" alt="3D view in dark theme, an access point in focus with its card open"> <img src="../screenshots/network-3d-phone-dark.png" width="22%" alt="3D view on a phone">
 
 ## How to use it
 

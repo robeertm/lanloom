@@ -266,6 +266,10 @@ def build(core, view: str = "overview") -> dict:
         except Exception:      # a broken adapter state never breaks the map
             zinfo = {}
         phys = _physical(core, devices, router)
+        try:
+            signals = core.roamwatch.signals(now)
+        except Exception:      # no wireless readings never break the map
+            signals = {}
         up_of_router = (phys["links"].get(router["id"]) or {}).get("parent") if router else None
         # physical links that carry measured bytes: the port counters of a switch (exact) and this host's flows and internet traffic
         carried = {tid for tid, t in core.port_exact.items() if now - t < 180}
@@ -311,7 +315,7 @@ def build(core, view: str = "overview") -> dict:
                 comp["zone"] = zid
             if link:
                 tid = _phys_trace_id(link)
-                add_trace(tid, link["parent"], dev["id"], _phys_kind(link), tid in carried, phys=_phys_fact(link, phys))
+                add_trace(tid, link["parent"], dev["id"], _phys_kind(link), tid in carried, phys=_phys_fact(link, phys, _signal_of(signals, dev)))
             # no "behind the gateway" guess for the device the gateway itself hangs on: that cable is drawn already
             if (router and not dev["is_gateway"] and up_of_router != dev["id"]
                     and (not link or (dev["is_self"] and not core.phys_path(dev["id"], router["id"])))):
@@ -539,11 +543,19 @@ def _phys_kind(link: dict) -> str:
     return {"radio": "radio", "virtual": "virtual"}.get(link["medium"], "cable")
 
 
-def _phys_fact(link: dict, phys: dict) -> dict:
+def _phys_fact(link: dict, phys: dict, signal=None) -> dict:
     child = link["child"]
     uplink = child in phys["infra"] or child in phys["nodes"] or child in phys["infra_all"]
-    return {"port": link["port"], "own_port": link["own_port"], "medium": link["medium"], "band": link["band"],
+    fact = {"port": link["port"], "own_port": link["own_port"], "medium": link["medium"], "band": link["band"],
             "ssid": link["ssid"], "source": link["source"], "uplink": bool(uplink)}
+    if signal is not None and link["medium"] == "radio":
+        fact["signal"] = signal          # whole dBm of a wireless client now (memory only, see portfront.RoamWatch)
+    return fact
+
+
+def _signal_of(signals: dict, dev: dict):
+    mac = re.sub(r"[^0-9a-f]", "", str(dev.get("mac") or "").lower())
+    return signals.get(mac) if mac else None
 
 
 def _integ_name(core, integ_id) -> str:

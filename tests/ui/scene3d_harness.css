@@ -1,0 +1,3 @@
+/* test bench of the 3D room: the scene fills the window like the board host of the Network view */
+html, body { margin: 0; height: 100%; background: var(--ll-bg); font-family: var(--ll-font); color: var(--ll-text); }
+#host { position: fixed; inset: 0; }
