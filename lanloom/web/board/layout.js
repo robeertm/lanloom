@@ -11,6 +11,9 @@
   const DESKTOP = {
     margin: 24, zoneGap: 24, padX: 24, padTop: 40, padBottom: 24,
     tileW: 196, tileH: 68, gapX: 44, gapY: 36, maxGapX: 96,
+    // bus layout (zones with a parent): length of the drop line from the bus line onto a tile — longer than the port / band tag
+    // that sits on it, so a stretch of the line stays visible above the tag; the zone gets the room (busPadTop, busGapY)
+    drop: 24, busPadTop: 50, busGapY: 40,
     grid: 4, clearance: 2, legend: 72,
     // Router tuning of this board (host option of the core router): large tiles on a 4 px grid make the default, nearly exact
     // search far too slow, so the A* weighting is greedier; all costs stay at the router defaults (bundled traces need its
@@ -20,6 +23,7 @@
   const COMPACT = {
     margin: 12, zoneGap: 18, padX: 12, padTop: 30, padBottom: 14,
     tileW: 0, tileH: 64, gapX: 16, gapY: 22, maxGapX: 16,
+    drop: 11, busPadTop: 30, busGapY: 22,   // the phone layout has no bus lines (rails)
     grid: 3, clearance: 1.5, legend: 0, cols: 2
   };
   const COMPACT_MAX = 700;   // container widths up to this use the compact (phone) layout by default
@@ -45,7 +49,9 @@
   }
 
   const zoneWidth = (m, c) => 2 * m.padX + c * m.tileW + (c - 1) * m.gapX;
-  const zoneHeight = (m, rows) => m.padTop + rows * m.tileH + Math.max(0, rows - 1) * m.gapY + m.padBottom;
+  // metrics of one zone: the boxes of the bus layout (with a parent) get more room for the drop lines onto their tiles
+  const zoneMetrics = (m, z) => (z && z.parent && m.busPadTop ? Object.assign({}, m, { padTop: m.busPadTop, gapY: m.busGapY }) : m);
+  const zoneHeight = (m, rows, z) => { const q = zoneMetrics(m, z); return q.padTop + rows * q.tileH + Math.max(0, rows - 1) * q.gapY + q.padBottom; };
   const colsFit = (m, w) => Math.max(1, Math.floor((w - 2 * m.padX + m.gapX) / (m.tileW + m.gapX)));
 
   // Pack non-full zones into rows: greedy by minimum width, then hand out remaining columns to the tallest zone.
@@ -114,7 +120,8 @@
   }
 
   // Place the tiles of one zone into its box
-  function placeTiles(m, z, box, cols, centre, tiles) {
+  function placeTiles(m0, z, box, cols, centre, tiles) {
+    const m = zoneMetrics(m0, z);
     const parentTile = z.parent ? tiles[z.parent] : null;
     const innerW = box.w - 2 * m.padX;
     const n = z.items.length, rows = Math.ceil(n / cols);
@@ -171,7 +178,7 @@
     if (compact) {
       zs.forEach(z => {
         const rows = Math.ceil(z.items.length / m.cols);
-        const box = { x: m.margin, y, w: inner, h: zoneHeight(m, rows) };
+        const box = { x: m.margin, y, w: inner, h: zoneHeight(m, rows, z) };
         addZone(z, box, m.cols, false);   // never centred: the rails rely on exactly two tile columns
         y += box.h + m.zoneGap;
       });
@@ -190,7 +197,7 @@
         const widths = cols.map(c => zoneWidth(m, c));
         const used = widths.reduce((s, w) => s + w, 0) + (row.length - 1) * m.zoneGap;
         const spare = Math.max(0, inner - used), total = widths.reduce((s, w) => s + w, 0);
-        const h = Math.max(...row.map((z, i) => zoneHeight(m, Math.ceil(z.items.length / cols[i]))));
+        const h = Math.max(...row.map((z, i) => zoneHeight(m, Math.ceil(z.items.length / cols[i]), z)));
         // bus layout: the spare room is shared so that every box reaches under its parent (the middle between two parents is the border)
         const pxs = row.map(px);
         const aligned = row.length > 1 && pxs.every(v => v != null) ? alignedWidths(m, widths, pxs, inner) : null;
@@ -211,8 +218,8 @@
           const cols = Math.min(maxCols, z.items.length);
           const rows = Math.ceil(z.items.length / cols);
           const centre = z.items.length < maxCols;
-          addZone(z, { x: m.margin, y, w: inner, h: zoneHeight(m, rows) }, cols, centre);
-          y += zoneHeight(m, rows) + m.zoneGap;
+          addZone(z, { x: m.margin, y, w: inner, h: zoneHeight(m, rows, z) }, cols, centre);
+          y += zoneHeight(m, rows, z) + m.zoneGap;
           return;
         }
         // zones with a tier (bus layout, board/tiers.js): every tier starts a row of its own, so the rows follow the chain

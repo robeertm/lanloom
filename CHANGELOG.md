@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Network view (bus layout): the line between a bus and the port or band tag of each box is now clearly visible. The drop line from the bus onto a box was only 14 to 18 px long and the tag (port number on wired boxes, 2.4 GHz / 5 GHz on wireless ones) covered most of it, so the tag looked as if it sat right on the bus line. The drop line is now 24 px long (the boxes of a bus get 10 px more room above and between their rows); the tag and the box are unchanged. The phone layout has no bus lines and the other boards keep their spacing.
+
 ## [1.69.2] – 2026-11-30
 
 1.69.0 and 1.69.1 below were not released on their own; they are part of this release.

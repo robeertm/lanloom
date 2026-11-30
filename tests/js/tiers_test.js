@@ -121,6 +121,8 @@ out.trunk_bus = bundledAt(r, 'sw1');
     const k = ly.tiles[x.b], e = x.pts[x.pts.length - 1];
     if (x.bus !== 'bus:sw1:cable') issues.push(x.id + ': not on the bus');
     if (!(Math.abs(e[1] - k.y) < 0.01 && e[0] > k.x && e[0] < k.x + k.w) || x.padB.s !== 't') issues.push(x.id + ': drop does not end on the top of its tile');
+    // the drop line onto the tile is long enough to show above the port / band tag that sits on it (#43)
+    { const q = x.pts[x.pts.length - 2]; if (e[1] - q[1] < 23.9 || Math.abs(e[0] - q[0]) > 0.01) issues.push(x.id + ': drop line too short (' + (e[1] - q[1]) + ' px)'); }
     if (Math.hypot(x.pts[0][0] - x.padA.x, x.pts[0][1] - x.padA.y) > 0.01) issues.push(x.id + ': does not start at its pad');
     if (!R.isOctilinear(x.pts, 0.05)) issues.push(x.id + ': not octilinear');
     // the part inside the box never crosses a foreign tile

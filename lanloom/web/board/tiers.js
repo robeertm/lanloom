@@ -163,7 +163,8 @@
     const pb = P.y + P.h;
     const ks = members.map(t => ctx.layout.tiles[t.b]);
     const tops = [...new Set(ks.map(t => t.y))].sort((a, b) => a - b);
-    const lineY = tops.map((y, r) => (r === 0 ? y - Math.round((m.padTop || 40) * 0.35) : y - Math.round((m.gapY || 36) / 2)));
+    const drop = m.drop || 24;                                    // length of the drop line onto a tile (longer than the port / band tag on it)
+    const lineY = tops.map(y => y - drop);
     if (pb + 6 > lineY[0]) return null;                           // the parent is not above the box
     const last = lineY[lineY.length - 1];
     const skip = new Set([P.id]);
