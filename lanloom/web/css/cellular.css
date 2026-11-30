@@ -111,5 +111,5 @@ li.cl-car--danger { border-left-color: var(--ll-danger); }
   .cl-seg { max-width: 100%; }
 }
 @media (max-width: 700px) {
-  .cl-seg .sn-seg__btn { min-height: 44px; min-width: 44px; }        /* a fingertip, not 42 px (the page-wide rule in handy.css) */
+  .cl-seg .sn-seg__btn, .cl-mastrow > .btn.btn--sm, .cl-form .btn.btn--sm, .cl-more.btn--sm { min-height: 44px; min-width: 44px; }        /* a fingertip, not 42 px (the page-wide rule in handy.css) */
 }
