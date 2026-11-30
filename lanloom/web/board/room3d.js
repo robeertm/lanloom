@@ -42,7 +42,9 @@
   const NET_DEVICES = new Set(['router', 'gateway', 'firewall', 'switch', 'ap']);     // gone = red with a warning light
   const NET_TONES = ['net0', 'net1', 'net2', 'net3', 'net4', 'net5'];
   const SOFT = { ct: 'virtual', r: 'radio', m: 'radio' };   // links outside the chain that still say where a device belongs
-  const CELL_X = 0.86, CELL_Z = 0.8, PAD = 0.24;      // one device per cell on a table, the border of the table
+  const CELL_X = 0.92, CELL_Z = 0.86, PAD = 0.24;     // one device per cell on a table, the border of the table
+  const TABLE_ZOOM = 1.3;                              // devices on a table are shown this much larger than life (a miniature)
+  const BLADE_X = 0.17, BLADE_Z = 0.62;                // containers stand as blades side by side in a tray
   const AISLE = 1.45;                                  // between the rack fronts and the first row of tables
   const GAP_X = 0.62, GAP_Z = 0.8;                     // between two tables
   const AP_Y = 2.35, CEIL = 2.95, WALL = 2.6;          // access point disc, ceiling (top of the rods), wall height
@@ -238,8 +240,12 @@
       if (n.place === 'rack') n.type = GATEWAYS.has(n.kind) ? 'gateway' : n.kind === 'switch' ? 'switch' : n.kind === 'nas' ? 'nas' : 'server';
       else if (n.place === 'table') n.type = { gateway: 'deskswitch', switch: 'deskswitch', nas: 'nasdesk', server: 'minipc' }[n.type] || n.type;
       n.infra = NET_DEVICES.has(n.kind);
-      const sp = M ? M.spec(n.type) : { top: 0.2, pick: 0.2, scale: 1 };
-      n.scale = n.place === 'table' ? sp.scale || 1 : 1;
+      // a container on the table of its host's containers is a blade in a tray
+      if (n.type === 'container' && /^containers:/.test(n.zone || '')) n.type = 'blade';
+      const sp = M ? M.spec(n.type) : { top: 0.2, pick: 0.2, scale: 1, w: 0.4, d: 0.4 };
+      // larger than life on a table, but never wider or deeper than its cell
+      n.scale = n.place !== 'table' || n.type === 'blade' ? 1
+        : Math.max(0.6, Math.min((sp.scale || 1) * TABLE_ZOOM, 1.75, CELL_X * 0.9 / Math.max(0.05, sp.w), CELL_Z * 0.92 / Math.max(0.05, sp.d)));
       n.top = sp.top * n.scale; n.pick = sp.pick * n.scale; n.lift0 = n.place === 'table' ? -(sp.bottom || 0) * n.scale : 0;
     });
 
@@ -288,10 +294,13 @@
       // a table of devices that are all outside the chain says so on its sign
       isl.loose = isl.loose || isl.members.every(m => m.loose);
       const n = isl.members.length;
-      isl.cols = Math.max(1, Math.min(9, Math.ceil(Math.sqrt(n * 1.7))));
+      isl.tray = isl.members.every(m => m.type === 'blade');
+      isl.cx = isl.tray ? BLADE_X : CELL_X; isl.cz = isl.tray ? BLADE_Z : CELL_Z;
+      isl.cols = isl.tray ? Math.min(12, n) : Math.max(1, Math.min(9, Math.ceil(Math.sqrt(n * 1.7))));
       isl.rows = Math.ceil(n / isl.cols);
       isl.cols = Math.min(isl.cols, n);
-      isl.w = isl.cols * CELL_X + 2 * PAD; isl.d = isl.rows * CELL_Z + 2 * PAD; isl.n = n;
+      const pad = isl.tray ? PAD + 0.1 : PAD;
+      isl.w = Math.max(isl.tray ? 1.0 : 0, isl.cols * isl.cx + 2 * pad); isl.d = isl.rows * isl.cz + 2 * PAD; isl.n = n;
       islands.push(isl);
     });
     // rows of tables in front of the racks, about as wide as the whole is deep, so the room stays roughly square
@@ -318,11 +327,20 @@
         const col = k % isl.cols, rw = Math.floor(k / isl.cols);
         // a short last row is centred, so the table does not look half empty on one side
         const inRow = rw === isl.rows - 1 ? isl.n - rw * isl.cols : isl.cols;
-        const off = (isl.cols - inRow) * CELL_X / 2;
-        n.island = isl.i; n.x = isl.x0 + PAD + off + (col + 0.5) * CELL_X; n.z = isl.z0 + PAD + (rw + 0.5) * CELL_Z; n.y = TH + n.lift0;
-        n.yaw = (hash(n.id) - 0.5) * 0.22;
+        const off = (isl.w - isl.cols * isl.cx) / 2 + (isl.cols - inRow) * isl.cx / 2;
+        n.island = isl.i; n.x = isl.x0 + off + (col + 0.5) * isl.cx; n.z = isl.z0 + PAD + (rw + 0.5) * isl.cz; n.y = TH + n.lift0 + (isl.tray ? 0.035 : 0);
+        n.yaw = isl.tray ? 0 : (hash(n.id) - 0.5) * 0.22;
       });
       delete isl.members;
+    });
+
+    // the colour each device carries: its table's network; a container blade the network of its host; a container elsewhere varies
+    const toneOfZone = new Map(islands.filter(i => i.zone).map(i => [i.zone, i.tone]));
+    nodes.forEach(n => {
+      const isl = n.island != null ? islands[n.island] : null;
+      if (n.type === 'blade') { const h = n.parent ? byId.get(n.parent) : null; n.tone = (h && toneOfZone.get(h.zone)) || (isl ? isl.tone : 'net0'); }
+      else if (n.type === 'container') n.tone = NET_TONES[Math.floor(hash(n.id) * NET_TONES.length) % NET_TONES.length];
+      else n.tone = isl ? isl.tone : 'body';
     });
 
     // access points: above the table with most of their clients, spread when several share one; else above the aisle
@@ -372,7 +390,7 @@
     const lanes = new Map();
     const laneOf = id => { if (!lanes.has(id)) lanes.set(id, lanes.size); return lanes.get(id); };
     const links = [];
-    const order = new Map();
+    const order = new Map(), trayArc = new Set();
     nodes.forEach(n => {
       if (!n.parent) return;
       const p = byId.get(n.parent); if (!p) return;
@@ -380,7 +398,7 @@
       const medium = lk.kind === 'radio' ? 'air' : lk.kind === 'virtual' ? 'virtual' : 'cable';
       const sib = (order.get(p.id) || 0) + 1; order.set(p.id, sib);
       const pPort = portNo(lk.port) || sib, cPort = portNo(lk.own_port);
-      let pts, tone, width = WIDTH.cable, band = '', q = 1;
+      let pts, tone, width = WIDTH.cable, band = '', q = 1, hidden = false;
       if (medium === 'air') {
         const bt = bandTone(lk.band); tone = lk.mesh ? 'mesh' : bt.tone; band = lk.mesh ? '' : bt.band; q = quality(lk.signal);
         const a = p.place === 'ceiling' ? [p.x, p.y - 0.05, p.z] : [p.x, p.y + p.top + 0.06, p.z];
@@ -388,8 +406,17 @@
         pts = arc(a, e, n.place === 'ceiling' && p.place === 'ceiling' ? 0.35 : 0.22 + 0.04 * dist3(a, e));
       } else if (medium === 'virtual') {
         tone = 'virtual'; width = WIDTH.patch;
-        const a = [p.x, p.y + p.top + 0.04, p.z], e = [n.x, n.y + n.top + 0.04, n.z];
-        pts = arc(a, e, 0.5 + 0.1 * dist3(a, e));
+        const a = [p.x, p.y + p.top + 0.04, p.z];
+        if (n.type === 'blade' && n.island != null) {
+          // the blades of one host share one dashed arc to the middle of their tray
+          const t = islands[n.island], key = p.id + '>' + n.island;
+          const e = [t.x, n.y + n.top + 0.06, t.z];
+          pts = arc(a, e, 0.5 + 0.1 * dist3(a, e));
+          if (trayArc.has(key)) hidden = true; else trayArc.add(key);
+        } else {
+          const e = [n.x, n.y + n.top + 0.04, n.z];
+          pts = arc(a, e, 0.5 + 0.1 * dist3(a, e));
+        }
       } else {
         const ps = spec(p), cs = spec(n);
         let S = world(p, p.type === 'internet' ? ps.jack : ps.port(pPort));
@@ -415,12 +442,23 @@
           const lane = front + 0.42 + (laneOf(p.id) % 8) * 0.065, x = E[0] + jit;
           pts = roundPath([S, [S[0], S[1], fz], [S[0] + jit * 0.5, 0.16, fz + 0.08], [S[0] + jit * 0.5, FLOOR_Y, lane], [x, FLOOR_Y, lane]].concat(onTable(n.island, x, E)), 0.13);
         } else if (n.place === 'ceiling') {
+          // the cable of an access point climbs to the ceiling and runs along it (nearly taut), then down the rod: it never hangs
+          // through the room in front of the camera
           const top = [n.x, CEIL - 0.03, n.z], rod = [n.x, n.y + 0.05, n.z];
-          let up;
-          if (p.place === 'rack') up = roundPath([S, [S[0], S[1], fz], [S[0], RK.h + 0.16, fz]], 0.1);
-          else up = roundPath([S, [S[0], S[1] + 0.12, S[2]], [S[0], CEIL - 0.25, S[2]]], 0.1);
-          const from = up[up.length - 1];
-          pts = up.concat(hang(from, top, 0.12 + 0.05 * dist3(from, top)).slice(1), [rod]);
+          const ti = n.island != null ? islands[n.island] : null;
+          if (p.place === 'rack' && ti) {
+            // along the floor like a table cable, then up a riser behind the access point's table and across to its rod
+            const lane = front + 0.42 + (laneOf(p.id) % 8) * 0.065, rz = ti.z0 - 0.22, x = n.x;
+            pts = roundPath([S, [S[0], S[1], fz], [S[0], 0.16, fz + 0.08], [S[0], FLOOR_Y, lane], [x, FLOOR_Y, lane], [x, FLOOR_Y, rz],
+              [x, CEIL - 0.03, rz], [x, CEIL - 0.03, n.z], rod], 0.12);
+          } else {
+            let up;
+            if (p.place === 'rack') up = roundPath([S, [S[0], S[1], fz], [S[0], RK.h + 0.16, fz], [S[0], CEIL - 0.03, fz]], 0.1);
+            else up = roundPath([S, [S[0], S[1] + 0.12, S[2]], [S[0], CEIL - 0.03, S[2]]], 0.1);
+            const from = up[up.length - 1];
+            pts = up.concat(hang(from, top, 0.04 + 0.01 * dist3(from, top)).slice(1), [rod]);
+          }
+          width = WIDTH.patch;
         } else if (p.place === 'ceiling') {
           pts = hang([p.x, p.y - 0.05, p.z], E, 0.15);
         } else if (p.place === 'table' && n.place === 'table') {
@@ -435,14 +473,28 @@
           pts = hang(S, E, 0.2 + 0.08 * dist3(S, E));
         }
       }
-      links.push(Object.assign({ id: lk.id != null ? String(lk.id) : '', a: p.id, b: n.id, kind: lk.kind || 'cable', medium, tone, width, band, quality: q }, withLength(pts)));
+      links.push(Object.assign({ id: lk.id != null ? String(lk.id) : '', a: p.id, b: n.id, kind: lk.kind || 'cable', medium, tone, width, band, quality: q, hidden }, withLength(pts)));
     });
 
+    // what the starting camera looks at: the racks and the main table (the network table with most devices), close and slanted
+    const netIsl = islands.filter(i => /^net:/.test(i.zone || '') && !i.loose);
+    const main = (netIsl.length ? netIsl : islands).reduce((a, i) => (!a || i.n > a.n ? i : a), null);
+    const fx = [], fz = [];
+    racks.forEach(r => { fx.push(r.x - RK.w / 2, r.x + RK.w / 2); fz.push(-RK.d / 2, front); });
+    if (main) { fx.push(main.x0, main.x1); fz.push(main.z0, main.z1); }
+    if (!fx.length) { fx.push(x0, x1); fz.push(z0, z1); }
+    const focus = [Math.min(...fx), Math.max(...fx), Math.min(...fz), Math.max(...fz), RK.h + 0.5];
+    // an upright phone: the rack and the middle of the main table (its sides may run off the screen), so the picture uses its height
+    const tx = [], tz = [];
+    racks.forEach(r => { tx.push(r.x - RK.w / 2, r.x + RK.w / 2); tz.push(-RK.d / 2, front); });
+    if (main) { tx.push(main.x - 1.4, main.x + 1.4); tz.push(main.z0, main.z1); }
+    const focusTall = tx.length ? [Math.min(...tx), Math.max(...tx), Math.min(...tz), Math.max(...tz), RK.h + 0.5] : focus;
     const ids = b.items.filter(n => !n.group).map(n => n.id).filter(id => byId.has(id));
     const levels = new Set(nodes.map(n => n.level)).size;
     const span = Math.max(x1 - x0, z1 - z0);
     return { nodes, links, racks, islands, room, order: ids, levels,
-      bounds: { span, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, box: [x0, x1, z0, z1, WALL], height: Math.max(RK.h, nodes.length ? Math.max(...nodes.map(n => n.y + n.top)) : 1) } };
+      main: main ? main.i : null,
+      bounds: { span, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, box: [x0, x1, z0, z1, WALL], focus, focusTall, height: Math.max(RK.h, nodes.length ? Math.max(...nodes.map(n => n.y + n.top)) : 1) } };
   }
 
   // ---------------------------------------------------------------- budget and camera
@@ -484,18 +536,22 @@
     if (ww <= 0.0001) return null;
     return { x: (x / ww * 0.5 + 0.5) * w, y: (1 - (y / ww * 0.5 + 0.5)) * h, w: ww };
   }
-  /* the camera that shows the whole room from the front, a little from the side and above: the distance is the smallest that
-     keeps the floor and the back walls in the picture (with a margin), and the room is centred on the screen; an upright phone
-     looks a little more from above */
+  /* The starting camera: close and slanted on the racks and the main table (the rest of the room runs out of the picture and is
+     reached by zooming out or turning); mode 'room' fits the whole room instead (the farthest the camera may go). The distance is
+     the smallest that keeps the box in the picture with a margin, and the box is centred on the screen. */
   const FOV = 0.72;
-  function fitCamera(bounds, aspect) {
+  function fitCamera(bounds, aspect, mode) {
     aspect = Math.max(0.3, aspect || 1.6);
-    const box = bounds.box || [-(bounds.span || 8) / 2, (bounds.span || 8) / 2, -(bounds.span || 8) / 2, (bounds.span || 8) / 2, WALL];
-    const [x0, x1, z0, z1, h] = box;
+    const half = (bounds.span || 8) / 2;
+    const roomBox = bounds.box || [-half, half, -half, half, WALL];
+    const whole = mode === 'room' || !bounds.focus;
     const tall = aspect < 0.9;
-    const cam = { yaw: tall ? 0.22 : 0.36, pitch: tall ? 0.9 : 0.72, dist: 10, tx: (x0 + x1) / 2, ty: 0.5, tz: (z0 + z1) / 2 };
-    const pts = [[x0, 0, z0], [x1, 0, z0], [x0, 0, z1], [x1, 0, z1], [x0, h, z0], [x1, h, z0], [x0, h * 0.5, z1], [x1, h * 0.5, z1]];
-    const W = 1000 * aspect, H = 1000, mx = W * 0.03, my = H * 0.05;
+    const [x0, x1, z0, z1, h] = whole ? roomBox : (tall && bounds.focusTall) || bounds.focus;
+    const cam = whole ? { yaw: tall ? 0.22 : 0.36, pitch: tall ? 0.9 : 0.72, dist: 10, tx: (x0 + x1) / 2, ty: 0.5, tz: (z0 + z1) / 2 }
+      : { yaw: tall ? 0.3 : 0.62, pitch: tall ? 0.86 : 0.5, dist: 10, tx: (x0 + x1) / 2, ty: 0.7, tz: (z0 + z1) / 2 };
+    const pts = whole ? [[x0, 0, z0], [x1, 0, z0], [x0, 0, z1], [x1, 0, z1], [x0, h, z0], [x1, h, z0], [x0, h * 0.5, z1], [x1, h * 0.5, z1]]
+      : [[x0, 0.6, z0], [x1, 0.6, z0], [x0, 0.6, z1], [x1, 0.6, z1], [x0, h, z0], [x1, h, z0]];
+    const W = 1000 * aspect, H = 1000, mx = W * (whole ? 0.03 : 0.06), my = H * (whole ? 0.05 : 0.1);
     const box2 = () => {
       const m = orbit(cam, aspect).vp;
       let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity, ok = true;
@@ -503,22 +559,21 @@
       return { ok, a, b, c, d };
     };
     for (let pass = 0; pass < 3; pass++) {
-      let lo = 2, hi = 600;
+      let lo = 1.5, hi = 600;
       for (let i = 0; i < 26; i++) {
         cam.dist = (lo + hi) / 2;
         const r = box2();
         if (r.ok && r.a >= mx && r.b <= W - mx && r.c >= my && r.d <= H - my) hi = cam.dist; else lo = cam.dist;
       }
       cam.dist = hi;
-      // centre the room: move the target by the offset of the picture's middle (in world units at the target's distance)
+      // centre the box: move the target by the offset of the picture's middle (in world units at the target's distance)
       const r = box2(), per = 2 * cam.dist * Math.tan(FOV / 2) / H;
       const dx = ((r.a + r.b) / 2 - W / 2) * per, dy = ((r.c + r.d) / 2 - H / 2) * per;
       const rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);                    // the screen's right on the floor
       const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw);                   // forward on the floor (into the screen)
       cam.tx += rx * dx - fx * dy / Math.max(0.3, Math.sin(cam.pitch)); cam.tz += rz * dx - fz * dy / Math.max(0.3, Math.sin(cam.pitch));
     }
-    // an upright phone starts closer, at the racks and the first tables: the whole room there would be a postage stamp
-    if (tall) { cam.dist *= 0.62; cam.tz = z0 + (z1 - z0) * 0.36; cam.tx = (x0 + x1) / 2; }
+    cam.dist = Math.max(4, cam.dist);
     cam.home = cam.dist;
     return cam;
   }

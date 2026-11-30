@@ -10,7 +10,7 @@
  "a11y.help.rail_about": "Afficher ou masquer À propos de cette vue",
  "a11y.help.rail_now": "Afficher ou masquer À l'instant",
  "a11y.help.s3d": "Vue 3D du réseau",
- "a11y.help.s3d_reset": "Revenir à la salle entière",
+ "a11y.help.s3d_reset": "Revenir à la vue de départ",
  "a11y.help.s3d_tilt": "Incliner la salle (avec Maj : la déplacer)",
  "a11y.help.s3d_turn": "Tourner la salle (avec Maj : la déplacer)",
  "a11y.help.s3d_walk": "Aller à l’élément suivant ou précédent de la chaîne",

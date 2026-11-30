@@ -53,15 +53,15 @@
 
   // ---------------------------------------------------------------- pure part
   /* Labels: items [{x, y (bottom middle), w, h, pri}] in priority order -> [{item, x, y, hidden}]. The label is clamped entirely into
-     the picture (w x h); one that would cover a placed label is lifted up to four times by its own height, and hidden only when it
-     still covers one; the ones in focus (pri) are always shown. */
-  function arrangeLabels(items, w, h, fixed) {
-    const boxes = (fixed || []).slice(), out = [];
+     the picture (w x h); one that would cover a placed label is lifted up to `lifts` times (default four) by its own height, and
+     hidden when it still covers one; the ones in focus (pri) are always shown. */
+  function arrangeLabels(items, w, h, fixed, lifts) {
+    const boxes = (fixed || []).slice(), out = [], up = lifts == null ? 4 : lifts;
     const hit = r => boxes.some(b => r[0] < b[2] && r[2] > b[0] && r[1] < b[3] && r[3] > b[1]);
     items.forEach(it => {
       const hw = Math.min(it.w, w) / 2, x = Math.max(hw, Math.min(w - hw, it.x));
       let y = Math.max(it.h, Math.min(h, it.y)), placed = null;
-      for (let k = 0; k <= 4; k++) {
+      for (let k = 0; k <= up; k++) {
         const yy = y - k * (it.h + 2);
         if (yy < it.h) break;                                    // would leave the picture at the top
         const r = [x - hw, yy - it.h, x + hw, yy];
@@ -224,8 +224,9 @@
       'uniform vec3 u_sky;uniform vec3 u_gnd;uniform vec2 u_lit;uniform vec3 u_fog;uniform vec2 u_fogr;uniform vec3 u_hl;' +
       'varying vec3 v_c;' +
       'void main(){vec3 p=a_p;vec3 n=a_n;' +
-      'if(i_b.z!=0.0||i_b.w!=0.0){float ag=i_b.z+i_b.w*u_time;float c=cos(ag),s=sin(ag);p.xy=vec2(p.x*c-p.y*s,p.x*s+p.y*c);n.xy=vec2(n.x*c-n.y*s,n.x*s+n.y*c);}' +
-      'p*=i_b.x;float cy=cos(i_a.w),sy=sin(i_a.w);p=vec3(p.x*cy+p.z*sy,p.y,-p.x*sy+p.z*cy);n=vec3(n.x*cy+n.z*sy,n.y,-n.x*sy+n.z*cy);' +
+      'if(i_b.z!=0.0||i_b.w!=0.0){float ag=i_b.z+i_b.w*u_time;float c=cos(ag),s=sin(ag);' +
+      'if(i_b.x<0.0){p.xz=vec2(p.x*c-p.z*s,p.x*s+p.z*c);n.xz=vec2(n.x*c-n.z*s,n.x*s+n.z*c);}else{p.xy=vec2(p.x*c-p.y*s,p.x*s+p.y*c);n.xy=vec2(n.x*c-n.y*s,n.x*s+n.y*c);}}' +
+      'p*=abs(i_b.x);float cy=cos(i_a.w),sy=sin(i_a.w);p=vec3(p.x*cy+p.z*sy,p.y,-p.x*sy+p.z*cy);n=vec3(n.x*cy+n.z*sy,n.y,-n.x*sy+n.z*cy);' +
       'float act=i_c.z;float seed=fract(i_c.w);float bob=step(1.5,i_c.w)*u_anim*act*0.016*sin(u_time*8.0+seed*40.0);' +
       'vec3 w=p+i_a.xyz+vec3(0.0,i_b.y+bob,0.0);gl_Position=u_vp*vec4(w,1.0);' +
       'int t=int(a_t.x+0.5);vec4 pc=u_pal[t];' +
@@ -238,6 +239,7 @@
       'if(t==' + tk('blink') + '){float rate=0.6+9.0*act;on=u_anim>0.5?mix(0.25,1.0,step(0.42,fract(u_time*rate+a_t.y*7.31+seed*3.1))):1.0;on*=mix(0.35,1.0,min(1.0,act*3.0+0.2));}' +
       'if(t==' + tk('beacon') + ')on=0.55+0.45*sin(u_time*7.0);' +
       'if(t==' + tk('ring') + ')on=0.75+0.25*act;' +
+      'if(t==' + tk('screen') + ')on=0.9+u_anim*(0.08*sin(u_time*1.3+seed*17.0)+0.05*sin(u_time*5.1+seed*41.0)+0.12*act*sin(u_time*9.0+seed*7.0));' +
       'vec3 col=mix(lit,pc.rgb*(0.55+0.6*on),e);' +
       'float sl=i_d.y;float g=dot(col,vec3(0.3,0.59,0.11));' +
       'col=mix(col,e>0.0?u_pal[' + tk('face') + '].rgb*amb:vec3(g)*0.8,sl*0.88);' +
@@ -259,8 +261,8 @@
       'float fg=clamp((length(u_eye-vec3(v_w.x,0.0,v_w.y))-u_fogr.x)/(u_fogr.y-u_fogr.x),0.0,1.0)*0.5;gl_FragColor=vec4(mix(c,u_fog,fg),1.0);}';
     const VS_BLOB = 'attribute vec3 a_p;attribute vec3 a_u;uniform mat4 u_vp;varying vec3 v_u;void main(){v_u=a_u;gl_Position=u_vp*vec4(a_p,1.0);}';
     const FS_BLOB = 'precision mediump float;varying vec3 v_u;uniform vec4 u_sh;void main(){float d=length(v_u.xy);float a=(1.0-smoothstep(0.25,1.0,d))*v_u.z*u_sh.a;if(a<0.004)discard;gl_FragColor=vec4(u_sh.rgb,a);}';
-    const VS_DOT = 'attribute vec3 a_p;attribute vec4 a_c;attribute vec2 a_s;uniform mat4 u_vp;uniform float u_k;uniform float u_min;uniform vec3 u_eye;varying vec4 v_c;varying float v_s;' +
-      'void main(){vec3 p=a_p+normalize(u_eye-a_p)*0.06;gl_Position=u_vp*vec4(p,1.0);gl_PointSize=clamp(a_s.x*u_k/gl_Position.w,u_min,48.0);v_c=a_c;v_s=a_s.y;}';
+    const VS_DOT = 'attribute vec3 a_p;attribute vec4 a_c;attribute vec2 a_s;uniform mat4 u_vp;uniform float u_k;uniform float u_min;uniform float u_max;uniform vec3 u_eye;varying vec4 v_c;varying float v_s;' +
+      'void main(){vec3 p=a_p+normalize(u_eye-a_p)*0.06;gl_Position=u_vp*vec4(p,1.0);gl_PointSize=clamp(a_s.x*u_k/gl_Position.w,u_min,u_max);v_c=a_c;v_s=a_s.y;}';
     const FS_DOT = 'precision mediump float;varying vec4 v_c;varying float v_s;void main(){vec2 q=gl_PointCoord*2.0-1.0;float r=length(q);vec3 c=v_c.rgb;float a;' +
       'if(v_s<0.5){vec2 aq=abs(q);float d=length(max(aq-vec2(0.34),0.0))-0.26;a=1.0-smoothstep(-0.06,0.06,d);c=mix(c,vec3(1.0),(1.0-smoothstep(0.0,0.55,max(aq.x,aq.y)))*0.65);}' +
       'else if(v_s<1.5){a=max((1.0-smoothstep(0.3,0.55,r))*0.95,(1.0-smoothstep(0.05,0.14,abs(r-0.8)))*0.8);c=mix(c,vec3(1.0),(1.0-smoothstep(0.0,0.35,r))*0.6);}' +
@@ -345,7 +347,7 @@
     };
     const buf = () => gl.createBuffer();
     const G = { meshes: new Map(), stat: buf(), statN: 0, walls: [], wallBuf: buf(), cable: buf(), cableG: buf(), cableN: 0, cableRange: [],
-      floor: buf(), blob: buf(), blobN: 0, trail: buf(), trailN: 0, dots: buf(), rings: buf(), one: buf(), inst: new Map() };
+      floor: buf(), blob: buf(), blobN: 0, trail: buf(), trailN: 0, halo: buf(), haloN: 0, dots: buf(), rings: buf(), one: buf(), inst: new Map() };
     let theme = null;
     gl.bindBuffer(gl.ARRAY_BUFFER, G.one);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), gl.STATIC_DRAW);
@@ -379,6 +381,7 @@
       const L = st.L, out = [], TB = M.TABLE;
       L.racks.forEach(r => pushMesh(out, M.rack(r.used), r.x, 0, r.z, 0));
       L.islands.forEach(isl => pushMesh(out, M.table(isl.w, isl.d, isl.tone), isl.x, 0, isl.z, 0));
+      L.islands.filter(isl => isl.tray).forEach(isl => pushMesh(out, M.tray(isl.w - 0.16, isl.d - 0.14), isl.x, 0, isl.z, 0));
       L.nodes.filter(n => n.place === 'ceiling').forEach(n => pushMesh(out, M.rod(R.CEIL - n.y - 0.03), n.x, n.y + 0.03, n.z, 0));
       gl.bindBuffer(gl.ARRAY_BUFFER, G.stat); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW); G.statN = out.length / 8;
       // walls: one piece per side, drawn only when it stands between nothing and the camera (a doll's house: the near walls open)
@@ -418,10 +421,10 @@
       buildCables();
     }
     function buildCables() {
-      const L = st.L, out = [], ranges = [], trail = [], bud = R.budget(L.nodes.length, L.links.length, st.stats.mode);
+      const L = st.L, out = [], ranges = [], trail = [], halo = [], bud = R.budget(L.nodes.length, L.links.length, st.stats.mode);
       L.links.forEach((lk, i) => {
         const start = out.length / 8;
-        if (lk.medium === 'cable' || lk.medium === 'virtual') {
+        if (lk.hidden) { /* drawn once for its group (the blades of one tray) */ } else if (lk.medium === 'cable' || lk.medium === 'virtual') {
           const tk = M.tok(lk.tone), sides = st.quality >= 2 ? 3 : bud.tubeSides;
           const pieces = [];
           if (lk.medium === 'virtual') {          // guests: a dashed line
@@ -437,7 +440,7 @@
         } else {
           // radio: a faint dotted trail shows which access point a device talks to; packets fly along it
           const c = theme.pal.subarray(M.tok(lk.tone) * 4, M.tok(lk.tone) * 4 + 3);
-          for (let d = 0.1; d < lk.L - 0.05; d += 0.16) { const p = R.along(lk, d / lk.L); trail.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.16 + 0.2 * lk.quality, 0.04, 2); }
+          for (let d = 0.1; d < lk.L - 0.05; d += 0.16) { const p = R.along(lk, d / lk.L); trail.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.14 + 0.18 * lk.quality, 0.03, 2); }
         }
         ranges.push([start, out.length / 8 - start]);
       });
@@ -445,7 +448,15 @@
       gl.bindBuffer(gl.ARRAY_BUFFER, G.cable); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW); G.cableN = out.length / 8;
       G.cableGlow = new Float32Array(G.cableN * 2);
       gl.bindBuffer(gl.ARRAY_BUFFER, G.cableG); gl.bufferData(gl.ARRAY_BUFFER, G.cableGlow, gl.DYNAMIC_DRAW);
+      // screens glow a little into the room (a soft halo in front of TVs, monitors and laptops)
+      const sc = theme.pal.subarray(M.tok('screen') * 4, M.tok('screen') * 4 + 3), HALO = { tv: [0, 0.48, 0.06, 0.95], desktop: [-0.12, 0.34, -0.02, 0.7], laptop: [0, 0.2, -0.1, 0.55] };
+      L.nodes.forEach(n => {
+        const hp = HALO[n.type]; if (!hp || asleep(n)) return;
+        const s2 = n.scale || 1, c2 = Math.cos(n.yaw || 0), sn = Math.sin(n.yaw || 0), x = hp[0] * s2, z = hp[2] * s2;
+        halo.push(n.x + x * c2 + z * sn, n.y + hp[1] * s2, n.z - x * sn + z * c2, sc[0], sc[1], sc[2], theme.dark ? 0.32 : 0.14, hp[3] * s2, 3);
+      });
       gl.bindBuffer(gl.ARRAY_BUFFER, G.trail); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(trail), gl.STATIC_DRAW); G.trailN = trail.length / 9;
+      gl.bindBuffer(gl.ARRAY_BUFFER, G.halo); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(halo), gl.STATIC_DRAW); G.haloN = halo.length / 9;
       cableState();
     }
     // the glow of a cable (its measured traffic) and the step back of cables outside the chain in focus
@@ -477,7 +488,7 @@
         const act = Math.min(1, st.act.get(n.id) || 0), seed = (n.id.length * 0.137 + (n.x * 1.7 + n.z * 2.3)) % 1;
         const on = n.id === st.selected || n.id === st.focus ? 1 : n.id === st.hover ? 0.6 : 0;
         // a device takes a hint of its table's colour; containers are as colourful as real ones
-        const tone = n.type === 'container' ? R.NET_TONES[Math.floor(Math.abs(seed) * 997) % R.NET_TONES.length] : n.place === 'table' ? (L.islands[n.island] || {}).tone || 'net0' : 'body';
+        const tone = n.tone || 'body';
         const row = [x, y, z, n.yaw || 0, n.scale || 1, 0, 0, 0,
           M.tok(tone), M.tok('g_' + gradeOf(n)), act, Math.abs(seed) + (n.place === 'table' ? 2 : 0),
           chain && !chain.has(n.id) ? 1 : 0, asleep(n) ? 1 : 0, alarm(n) ? 1 : 0, on];
@@ -485,6 +496,11 @@
         if (far) lo++; else hi++;
         // the fans of a server turn, and a network device that is gone gets a warning light (on its rack, under its disc, on top)
         if (n.type === 'server' && bud.rotors && st.quality < 2) M.spec('server').fans.forEach((f, k) => add('rotor', 0, [x + f[0], y + f[1], z + f[2], 0, 1, 0, k * 0.7 + seed * 6, (asleep(n) ? 0 : 7 + 9 * act) * (k ? -1 : 1), 0, 0, 0, 0, row[12], row[13], 0, on]));
+      });
+      // the fans in the roof of every rack turn, a little faster when the gear in it is busy
+      if (bud.rotors && st.quality < 2) L.racks.forEach(r => {
+        const busy = Math.min(1, Math.max(0, ...L.nodes.filter(n => n.rack === r.i && n.place === 'rack').map(n => st.act.get(n.id) || 0)));
+        M.RACK.fans.forEach((fx, k) => add('fantop', 0, [r.x + fx, M.RACK.h + 0.01, r.z + M.RACK.fanZ, 0, -1, 0, k * 1.1, (5 + 8 * busy) * (k ? 1 : -1), 0, 0, 0, 0, 0, 0, 0, 0]));
       });
       const racksDown = new Set(L.nodes.filter(n => n.place === 'rack' && alarm(n)).map(n => n.rack));
       L.racks.forEach(r => { if (racksDown.has(r.i)) add('beacon', 0, [r.x + 0.3, M.RACK.h + 0.01, r.z + 0.25, 0, 1.4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0]); });
@@ -522,6 +538,14 @@
         labels.appendChild(e);
         return { e, p: [isl.x, M.TABLE.h, isl.z1 + 0.02], a: [isl.x0, M.TABLE.h, isl.z1], b: [isl.x1, M.TABLE.h, isl.z1], i: isl.i };
       });
+      // one card beside each rack names its units from top to bottom (instead of a stack of names over the rack)
+      st.rackCards = L.racks.map(r => {
+        const e = el('ul', 's3d-rack');
+        const units = L.nodes.filter(n => n.place === 'rack' && n.rack === r.i).sort((a, b) => a.unit - b.unit);
+        units.forEach(n => { const li = el('li', 's3d-rack__unit', n.title || n.id); li.dataset.id = n.id; e.appendChild(li); });
+        labels.appendChild(e);
+        return { e, r, units };
+      });
       L.nodes.forEach(n => {
         const e = el('span', 's3d-label s3d-label--l' + n.level, n.title || n.id);
         e.dataset.id = n.id; e.dataset.always = (!many || n.level <= 2) ? '1' : '';
@@ -537,6 +561,11 @@
         const n = st.nodeById.get(id); if (!n) return;
         e.classList.toggle('is-asleep', asleep(n)); e.classList.toggle('is-alarm', alarm(n));
       });
+      (st.rackCards || []).forEach(rc => rc.e.querySelectorAll('li').forEach(li => {
+        const n = st.nodeById.get(li.dataset.id); if (!n) return;
+        li.classList.toggle('is-asleep', asleep(n)); li.classList.toggle('is-alarm', alarm(n));
+        li.style.setProperty('--s3d-dot', 'var(' + tokens['g_' + gradeOf(n)] + ')');
+      }));
       (st.zzz || []).forEach(z => z.e.remove());
       st.zzz = L.nodes.filter(asleep).slice(0, ZZZ_MAX).map(n => {
         const e = el('span', 's3d-zzz');
@@ -587,28 +616,58 @@
       const items = [], pri = new Set([st.focus, st.hover, st.selected].filter(Boolean));
       const want = [...st.L.nodes].sort((a, b) => (pri.has(b.id) ? 1 : 0) - (pri.has(a.id) ? 1 : 0) || a.level - b.level);
       const f = lastM ? lastM.proj[5] * h / 2 : h;
-      want.forEach(n => {
-        const e = labelEls.get(n.id); if (!e) return;
-        const top = n.place === 'ceiling' ? n.y + 0.13 : n.place === 'wall' ? n.y + 0.32 : n.y + n.top + 0.1;
-        const p = R.project(m, [n.x, top + liftY(n), n.place === 'rack' ? n.z + 0.4 : n.z], w, h);
-        // a device on a table gets its name once it is large enough on screen to be told apart (zoom in and the names come)
-        const big = p && n.place === 'table' ? n.pick * f / p.w >= NAME_PX : true;
-        const show = p && (pri.has(n.id) || (e.dataset.always === '1' && big)) && p.x > -40 && p.x < w + 40 && p.y > -10 && p.y < h + 10;
-        if (!show) { if (!e.hidden) e.hidden = true; return; }
-        const sz = measure(e);
-        items.push({ e, id: n.id, x: p.x, y: p.y - 2, w: sz.w, h: sz.h, pri: pri.has(n.id) });
-      });
-      // the signs first (always shown, lifted when two would cover each other), then the names around them
+      // the rack cards: beside the rack (right, or left when there is no room), only while the rack is large enough to read
       const sr = stage.getBoundingClientRect(), chrome = [];
       [keyList, tools, focusCard, softNote].forEach(e2 => {
         if (e2.hidden || !e2.isConnected) return;
         const r = e2.getBoundingClientRect();
         if (r.width && r.height) chrome.push([r.left - sr.left - 4, r.top - sr.top - 4, r.right - sr.left + 4, r.bottom - sr.top + 4]);
       });
-      const placedSigns = arrangeLabels(signs.map(sg => ({ sg, x: sg.x, y: sg.y + sg.h, w: sg.w, h: sg.h, pri: true })), w, h, []);
-      const fixed = chrome.concat(placedSigns.map(o => [o.x - o.item.w / 2, o.y - o.item.h, o.x + o.item.w / 2, o.y]));
-      const out = arrangeLabels(items, w, h, fixed);
-      placedSigns.forEach(o => { const e = o.item.sg.s.e; e.hidden = false; e.style.transform = 'translate(' + Math.round(o.x) + 'px,' + Math.round(o.y) + 'px) translate(-50%,-100%)'; });
+      const cards = [];
+      (st.rackCards || []).forEach(rc => {
+        const RK = M.RACK, fz = rc.r.z + RK.d / 2;
+        const ps = [[rc.r.x - RK.w / 2, RK.h, fz], [rc.r.x + RK.w / 2, RK.h, fz], [rc.r.x - RK.w / 2, 0, fz], [rc.r.x + RK.w / 2, 0, fz],
+          [rc.r.x + RK.w / 2, RK.h, rc.r.z - RK.d / 2]].map(q => R.project(m, q, w, h));
+        if (ps.some(q => !q) || !rc.units.length) { rc.e.hidden = true; return; }
+        const x0 = Math.min(...ps.map(q => q.x)), x1 = Math.max(...ps.map(q => q.x)), y0 = Math.min(...ps.map(q => q.y)), y1 = Math.max(...ps.map(q => q.y));
+        rc.e.hidden = false;
+        const sz = measure(rc.e);
+        if (y1 - y0 < Math.max(80, sz.h * 0.8) || x1 < -20 || x0 > w + 20 || y1 < 0 || y0 > h) { rc.e.hidden = true; return; }
+        let left = x1 + 10;
+        if (left + sz.w > w - 64) left = x0 - 10 - sz.w;
+        const top = Math.max(8, Math.min(h - sz.h - 8, y0 + (y1 - y0) * 0.12));
+        left = Math.max(8, Math.min(w - sz.w - 8, left));
+        rc.e.style.transform = 'translate(' + Math.round(left) + 'px,' + Math.round(top) + 'px)';
+        rc.e.querySelectorAll('li').forEach(li => li.classList.toggle('is-focus', pri.has(li.dataset.id)));
+        cards.push([left - 4, top - 4, left + sz.w + 4, top + sz.h + 4]);
+        rc.shown = true;
+      });
+      const cardUnits = new Set((st.rackCards || []).filter(rc => !rc.e.hidden).flatMap(rc => rc.units.map(n => n.id)));
+      want.forEach(n => {
+        const e = labelEls.get(n.id); if (!e) return;
+        const top = n.place === 'ceiling' ? n.y + 0.13 : n.place === 'wall' ? n.y + 0.32 : n.y + n.top + 0.1;
+        const p = R.project(m, [n.x, top + liftY(n), n.place === 'rack' ? n.z + 0.4 : n.z], w, h);
+        // a device on a table gets its name once it is large enough on screen to be told apart (zoom in and the names come);
+        // a unit in a rack is named on its rack's card (its own name only when it is in focus)
+        const big = p && n.place === 'table' ? n.pick * f / p.w >= NAME_PX : true;
+        const own = !(cardUnits.has(n.id) && !pri.has(n.id));
+        const show = own && p && (pri.has(n.id) || (e.dataset.always === '1' && big)) && p.x > -40 && p.x < w + 40 && p.y > -10 && p.y < h + 10;
+        if (!show) { if (!e.hidden) e.hidden = true; return; }
+        const sz = measure(e);
+        items.push({ e, id: n.id, x: p.x, y: p.y - 2, w: sz.w, h: sz.h, pri: pri.has(n.id) });
+      });
+      // the signs (the main table's and the focused table's always, the others only where they fit), then the names around them;
+      // a name that would cover another is lifted once, otherwise it waits until the camera comes closer
+      const main = st.L.main;
+      signs.sort((a, b) => ((b.s.i === main || focusIsl.has(b.s.i)) - (a.s.i === main || focusIsl.has(a.s.i))) || (st.L.islands[b.s.i].n - st.L.islands[a.s.i].n));
+      const placedSigns = arrangeLabels(signs.map(sg => ({ sg, x: sg.x, y: sg.y + sg.h, w: sg.w, h: sg.h, pri: sg.s.i === main || focusIsl.has(sg.s.i) })), w, h, chrome.concat(cards), 1);
+      const fixed = chrome.concat(cards, placedSigns.filter(o => !o.hidden).map(o => [o.x - o.item.w / 2, o.y - o.item.h, o.x + o.item.w / 2, o.y]));
+      const out = arrangeLabels(items, w, h, fixed, 1);
+      placedSigns.forEach(o => {
+        const e = o.item.sg.s.e;
+        if (o.hidden) { e.hidden = true; return; }
+        e.hidden = false; e.style.transform = 'translate(' + Math.round(o.x) + 'px,' + Math.round(o.y) + 'px) translate(-50%,-100%)';
+      });
       out.forEach(o => {
         const e = o.item.e;
         if (o.hidden) { if (!e.hidden) e.hidden = true; return; }
@@ -690,6 +749,7 @@
           st.cam = Object.assign({}, h, { yaw: h.yaw - 0.75, pitch: 1.05, dist: h.dist * 1.45 });
         }
       }
+      st.cam.far = R.fitCamera(L.bounds, aspectNow(), 'room').dist;     // zooming out reaches the whole room
       st.dots = st.dots.filter(d => L.links[d.li] && L.links[d.li].id === d.id);
       st.rings = [];
       buildStatic(); instances(); buildLabels(); renderKey();
@@ -702,7 +762,7 @@
     const clampCam = () => {
       const c = st.cam, b = st.L.bounds, rm = st.L.room;
       c.pitch = Math.max(0.16, Math.min(1.45, c.pitch));
-      c.dist = Math.max(2.2, Math.min(c.home * 2.5, c.dist));
+      c.dist = Math.max(2.2, Math.min(Math.max(c.far || 0, c.home * 1.6) * 1.12, c.dist));
       c.tx = Math.max(rm.x0, Math.min(rm.x1, c.tx)); c.tz = Math.max(rm.z0, Math.min(rm.z1, c.tz));
       c.ty = Math.max(0, Math.min(b.height + 1, c.ty));
     };
@@ -940,7 +1000,7 @@
     function drawDots(now, m) {
       const live = st.dots.filter(d => now >= d.t0);
       st.stats.dots = live.length; st.stats.air = live.filter(d => d.air).length;
-      const n = live.length + G.trailN;
+      const n = live.length + G.trailN + G.haloN;
       if (!n) return;
       const p = P.dot; gl.useProgram(p.p);
       gl.uniformMatrix4fv(p.uni('u_vp'), false, m.vp);
@@ -953,8 +1013,10 @@
         gl.enableVertexAttribArray(p.loc.a_c); gl.vertexAttribPointer(p.loc.a_c, 4, gl.FLOAT, false, 36, 12);
         gl.enableVertexAttribArray(p.loc.a_s); gl.vertexAttribPointer(p.loc.a_s, 2, gl.FLOAT, false, 36, 28);
       };
-      if (G.trailN) { gl.uniform1f(p.uni('u_min'), 1.5 * dpr); bindDot(G.trail); gl.drawArrays(gl.POINTS, 0, G.trailN); }
-      gl.uniform1f(p.uni('u_min'), 4 * dpr);
+      // the glow of the screens (large and soft), the dotted radio trails (small, never blots up close), then the packets
+      if (G.haloN) { gl.uniform1f(p.uni('u_min'), 2 * dpr); gl.uniform1f(p.uni('u_max'), 150 * dpr); bindDot(G.halo); gl.drawArrays(gl.POINTS, 0, G.haloN); }
+      if (G.trailN) { gl.uniform1f(p.uni('u_min'), 1.5 * dpr); gl.uniform1f(p.uni('u_max'), 3.5 * dpr); bindDot(G.trail); gl.drawArrays(gl.POINTS, 0, G.trailN); }
+      gl.uniform1f(p.uni('u_min'), 4 * dpr); gl.uniform1f(p.uni('u_max'), 40 * dpr);
       if (live.length) {
         if (dotBuf.length < live.length * 9) dotBuf = new Float32Array(Math.max(256, live.length * 2) * 9);
         let k = 0;
@@ -1209,7 +1271,7 @@
       focus() { stage.focus({ preventScroll: true }); },
       setTheme() { if (st.dead) return; readTheme(); buildCables(); instances(); want(); },
       stats() {
-        const L = st.L, bytes = [...G.meshes.values()].reduce((s, m) => s + m.bytes, 0) + (G.statN + G.cableN) * 32 + G.cableN * 8 + G.trailN * 36 + G.blobN * 24
+        const L = st.L, bytes = [...G.meshes.values()].reduce((s, m) => s + m.bytes, 0) + (G.statN + G.cableN) * 32 + G.cableN * 8 + (G.trailN + G.haloN) * 36 + G.blobN * 24
           + [...G.inst.values()].reduce((s, v) => s + v.cap * 4, 0);
         return Object.assign({}, st.stats, { nodes: L ? L.nodes.length : 0, links: L ? L.links.length : 0, layers: L ? L.levels : 0, racks: L ? L.racks.length : 0,
           islands: L ? L.islands.length : 0, airLinks: L ? L.links.filter(x => x.medium === 'air').length : 0, asleep: L ? L.nodes.filter(asleep).length : 0,
@@ -1233,7 +1295,7 @@
 
   return {
     API: 2, layout: (v, o) => room().arrange(v, o), along: (l, u) => room().along(l, u), orbit: (c, a) => room().orbit(c, a), project: (m, p, w, h) => room().project(m, p, w, h),
-    fitCamera: (b, a) => room().fitCamera(b, a), budget: (n, l, m) => room().budget(n, l, m), deviceType: (k, ti, l) => room().deviceType(k, ti, l),
+    fitCamera: (b, a, m) => room().fitCamera(b, a, m), budget: (n, l, m) => room().budget(n, l, m), deviceType: (k, ti, l) => room().deviceType(k, ti, l),
     gpuVerdict, parseColor, dotCount, arrangeLabels, palette, tube, TOKENS, TONE_TOKEN, MOTION, IDLE, available, canTry, allowSoft, mount
   };
 });

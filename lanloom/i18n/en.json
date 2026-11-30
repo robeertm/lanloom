@@ -10,7 +10,7 @@
  "a11y.help.rail_about": "Show or hide About this view",
  "a11y.help.rail_now": "Show or hide Right now",
  "a11y.help.s3d": "3D view of the network",
- "a11y.help.s3d_reset": "Back to the whole room",
+ "a11y.help.s3d_reset": "Back to the starting view",
  "a11y.help.s3d_tilt": "Tilt the room (with Shift: move it)",
  "a11y.help.s3d_turn": "Turn the room (with Shift: move it)",
  "a11y.help.s3d_walk": "Move to the next or previous element of the chain",
