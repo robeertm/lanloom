@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.69.2] – 2026-11-30
+
+1.69.0 and 1.69.1 below were not released on their own; they are part of this release.
+
 ### Fixed
 - Omada: a switch without power over Ethernet no longer shows the power symbol on every port of its front view, and a port's details no longer say *Power over Ethernet: on* there. When the switch's port statistics did not arrive or carried no PoE flag, Lanloom took the stored PoE mode of each port as proof, but a switch without PoE carries that setting as well. Lanloom now also reads the site's list of ports that can deliver power (once every five minutes with the full read) and shows power only on the ports it names; an empty list means the switch has none. Without that list the switch's own PoE flag decides, and with neither the port shows no power rather than a guess. A controller that does not offer the list, or a role that may not read it, changes nothing else.
 - Switch front panels: the uplink port is now marked when the switch hangs off a device the controller does not manage, such as a router or firewall of another make. The controller names an uplink port only for a cable to one of its own devices, so the front view had no *Uplink* marker although the card said *Own port 1*. When the controller names none, the front view now takes the switch's own port of its cable upwards from the network view (wired cables only); a port the controller names still wins. This only changes the display; which ports count as uplinks for changes and power is unchanged.
