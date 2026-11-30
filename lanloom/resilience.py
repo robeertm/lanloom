@@ -22,6 +22,8 @@ Seven axes per component, each a weakness 0 ... 1 (0 = good, None = unknown) wit
   power      own field (or derived): ups 0.1 (0.35 when the UPS asks for a new battery), battery 0.15, mains 1, unknown None.
              PoE follows the switch it hangs on, a guest, container or connection follows its host. A device a battery backup
              reports through is taken as "on the UPS" (derived, the card says so and the field overrides it).
+             A part nothing hangs on (impact none, no infrastructure): power and an own spare entry are shown but do not
+             count (``unrated``) - a battery backup or a spare would keep nothing else running (lanloom#38).
   currency   open vulnerability hint (exploited 1, critical/high 0.8, medium 0.5, low 0.2), updates ended 0.8 (soon 0.3),
              certificate expired/red 1, yellow 0.6.
   watch      two axes: reachability (Lanloom checks presence by address) and a second, fresh source (a connection, a host
@@ -340,6 +342,13 @@ def axis_power(power: Optional[str], source: str, via: str = "", ups: Optional[d
         w = 0.35
         why.append(R("power_replace", name=ups.get("name") or ""))
     return {"axis": "power", "weak": w, "value": power, "why": why, "source": source}
+
+
+def unrated(ax: dict) -> dict:
+    """The same axis, but it does not count in the risk or the advice: a part nothing hangs on (no dependants, no
+    infrastructure) gains nothing for others from a battery backup or a spare (lanloom#38). Value, reasons and weakness
+    stay, so the card still says what is known; one more reason says why it does not count."""
+    return dict(ax, counts=False, why=list(ax.get("why") or []) + [R("leaf_not_counted")])
 
 
 def axis_currency(vulns: list, eol: Optional[dict], certs: list) -> dict:
@@ -693,13 +702,19 @@ class Resilience:
             z = self._counts(g, nid, memo)
             ax = {"impact": axis_impact(z)}
             has_dep = bool(z["sure"])
+            infra = dk in INFRA or kind in ("node", "hub", "connection")
+            leaf = ax["impact"]["value"] == "none" and not infra          # nothing hangs on it, not even likely (#38)
             part = parts.get(nid) or {}
             ax["spare"] = axis_spare(part.get("spare"), has_dep, None, part.get("note") or "")
+            if leaf and part.get("spare") in SPARE_WEAK:
+                ax["spare"] = unrated(ax["spare"])     # an own entry is shown, but a spare would help nobody else
             hosts_guests = any(g.edges[i][2] in ("container", "virtual") for i in g.down.get(nid, ()))
             keeps = dk in DATA_KINDS or kind == "container" or bool(by_dev.get(nid)) or hosts_guests      # a host keeps its guests' disks
             ax["backup"] = axis_backup(cover_of(nid), keeps, dk in NET_GEAR or kind == "node", now)
             pw = power_of(nid)
             ax["power"] = axis_power(pw[0], pw[1], pw[2], pw[3], part.get("note") or "")
+            if leaf:
+                ax["power"] = unrated(ax["power"])     # a battery backup would keep nothing else running
             if kind == "device":
                 ax["currency"] = axis_currency(vulns.get(nid), eol.get(nid), certs.get(nid))
                 d = dev_by.get(nid) or {}
@@ -719,7 +734,6 @@ class Resilience:
                 ax["health"] = axis_health(None, [])
             a = ax["impact"]["weak"]
             risk, weak = risk_of(ax, a)
-            infra = dk in INFRA or kind in ("node", "hub", "connection")
             ranked = has_dep or (kind == "device" and dk in INFRA) or kind == "node"
             if kind in ("connection", "hub") and nid in with_device:
                 ranked = False                         # the device it talks to carries the risk (one row, one tile)

@@ -27,9 +27,9 @@ Each axis gives a weakness from 0 (good) to 1, or *unknown*, with its reasons.
 | Axis | Weakness |
 |---|---|
 | Impact | weighted number of parts that fail with it (device, infrastructure, container, connection, hub device, automation 1; script 0.5; entity 0.05): `a = log(1 + n) / log(1 + 80)`, at most 1. A part's own entry in the hub (the hub device merged with it and that device's entities) is the part itself and does not count; what hangs on that entry from outside (an automation started by one of its entities, the devices behind a merged radio coordinator) does |
-| Spare | own field: second unit takes over 0, spare on the shelf 0.35, partly covered 0.5, none 1; nothing depends on it 0; the internet with a reserve line 0; not noted: unknown |
+| Spare | own field: second unit takes over 0, spare on the shelf 0.35, partly covered 0.5, none 1; nothing depends on it 0 (an own entry on such a part is shown but does not count); the internet with a reserve line 0; not noted: unknown |
 | Backup | covering chain (the devices a chain names, or the host of an agent timer; directly or through its host): ok with a restore tried in the last 90 days 0, ok or running 0.25, late or unknown 0.5, failed 0.9; a part that keeps data (storage, server, hub, broker, container, Lanloom's host, a host with guests) without a chain 1; network gear without a chain: unknown; anything else does not count |
-| Power | UPS 0.1 (0.35 when the UPS asks for a new battery), own battery 0.15, mains only 1, unknown. PoE follows the switch it hangs on; guests, containers and connections follow their host; the device a UPS reports through is taken as on the UPS (derived, the card says so) |
+| Power | UPS 0.1 (0.35 when the UPS asks for a new battery), own battery 0.15, mains only 1, unknown. PoE follows the switch it hangs on; guests, containers and connections follow their host; the device a UPS reports through is taken as on the UPS (derived, the card says so). On a part nothing hangs on (impact *none*, not infrastructure) the power source is shown but does not count: a battery backup would keep nothing else running |
 | Up to date | open vulnerability (exploited 1, critical/high 0.8, medium 0.5, low 0.2), no more updates 0.8 (ending soon 0.3), certificate red/expired 1, yellow 0.6 |
 | Watch | reachability (presence check by address) and a second source that reports from it (a connection, a host agent, the hub, an adapter): both 0, one 0.5, none 1 |
 | Health | availability over 35 days (>= 99.9 % 0, >= 99 % 0.2, >= 97 % 0.5, >= 90 % 0.8, below 1), +0.15 from three outages in 7 days; an early warning at least 0.6; no measurement: unknown; a device marked *often switched off* is not rated by its availability (*off on purpose*, does not count, also its gaps from before the mark), only an early warning still counts |
@@ -40,7 +40,8 @@ Levels: below 15 low, below 30 moderate, below 45 elevated, below 60 high, from 
 at 30 or below. Hub devices are only rated by their impact (`60 × a`), so the lens shows the bridges everything hangs on.
 
 The **recommendation** is the axis with the largest share in the risk (a missing spare only for parts with an impact of 0.55
-or more), worded per case with an effort of small, medium or large.
+or more), worded per case with an effort of small, medium or large. A part nothing hangs on never gets a power or spare
+recommendation, because those axes do not count there.
 
 ## Score and grade
 

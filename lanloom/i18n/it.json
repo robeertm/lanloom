@@ -7333,6 +7333,7 @@
  "rs.why.health_sleepy": "Segnato come spesso spento: i periodi da spento non contano come guasti.",
  "rs.why.health_warning": "Preavviso: {metric}.",
  "rs.why.health_warning_eta": "Preavviso: {metric} raggiunge il limite tra circa {eta}.",
+ "rs.why.leaf_not_counted": "Nulla ne dipende, quindi questo non conta nel suo rischio.",
  "rs.part.title": "Elemento",
  "rs.part.title_of": "Resilienza di {name}",
  "rs.part.rank": "Punto debole n. {n}",

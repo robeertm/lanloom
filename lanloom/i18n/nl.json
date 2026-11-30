@@ -7333,6 +7333,7 @@
  "rs.why.health_sleepy": "Gemarkeerd als vaak uitgeschakeld: de tijden dat het uit staat tellen niet als storingen.",
  "rs.why.health_warning": "Vroege waarschuwing: {metric}.",
  "rs.why.health_warning_eta": "Vroege waarschuwing: {metric} bereikt over ongeveer {eta} zijn grens.",
+ "rs.why.leaf_not_counted": "Er hangt niets van af, dus dit telt niet mee in het risico.",
  "rs.part.title": "Onderdeel",
  "rs.part.title_of": "Veerkracht van {name}",
  "rs.part.rank": "Zwakke plek nr. {n}",

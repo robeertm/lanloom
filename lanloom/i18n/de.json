@@ -7333,6 +7333,7 @@
  "rs.why.health_sleepy": "Als oft ausgeschaltet markiert: Die Aus-Zeiten zählen nicht als Ausfälle.",
  "rs.why.health_warning": "Frühwarnung: {metric}.",
  "rs.why.health_warning_eta": "Frühwarnung: {metric} erreicht in etwa {eta} seine Grenze.",
+ "rs.why.leaf_not_counted": "Nichts hängt daran, deshalb zählt das nicht zum Risiko.",
  "rs.part.title": "Bauteil",
  "rs.part.title_of": "Ausfallsicherheit von {name}",
  "rs.part.rank": "Schwachstelle Nr. {n}",

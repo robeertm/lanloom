@@ -7333,6 +7333,7 @@
  "rs.why.health_sleepy": "Marked as often switched off: its off times are not counted as outages.",
  "rs.why.health_warning": "Early warning: {metric}.",
  "rs.why.health_warning_eta": "Early warning: {metric} reaches its limit in about {eta}.",
+ "rs.why.leaf_not_counted": "Nothing hangs on it, so this does not count in its risk.",
  "rs.part.title": "Part",
  "rs.part.title_of": "Resilience of {name}",
  "rs.part.rank": "Weak spot no. {n}",

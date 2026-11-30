@@ -187,7 +187,7 @@
       if (el) { el.scrollIntoView({ block: 'nearest' }); el.focus({ preventScroll: true }); }
     };
     if (a.axis === 'impact') return a.value === 'parts' && LL.failure ? btn('rs.part.show_chain', () => LL.failure.show(node.id, 'down')) : null;
-    if ((a.axis === 'spare' || a.axis === 'power') && may && weak >= 0.5) return btn('rs.part.link.' + a.axis, field(a.axis));
+    if ((a.axis === 'spare' || a.axis === 'power') && a.counts !== false && may && weak >= 0.5) return btn('rs.part.link.' + a.axis, field(a.axis));
     if (a.axis === 'backup' && a.value === 'none') return h('a', { class: 'rs-axis__link', href: '#/backups' }, t('rs.part.link.backup'));
     if (a.axis === 'health' && a.value === 'measured' && weak >= 0.8 && node.kind === 'device' && !node.self)
       return h('a', { class: 'rs-axis__link', href: '#/devices/' + enc(node.id) }, t('rs.part.link.sleepy'));

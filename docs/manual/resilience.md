@@ -76,6 +76,9 @@ internet going down*; on a device hit the action *Risk and resilience*. An incid
 - The score rates the parts that matter (infrastructure and everything others depend on); a phone that nobody depends on
   is not part of it. Neither is a printer or a smart plug whose only "dependants" are its own device and entities in the
   hub: they go offline with it (the failure chain shows that), but they are the device itself.
+- On the card of such a leaf device, Power and Spare read *does not count here*: a battery backup or a spare would keep
+  nothing else running, so they neither raise its risk nor become its recommendation. A value you noted stays visible; set
+  the field back to *Not noted* to drop it.
 
 ## Privacy
 

@@ -131,6 +131,26 @@ def test_risk_counts_unknown_as_half_and_skips_what_does_not_count():
     assert rs.risk_of({k: {"weak": 1.0} for k in rs.WEIGHT}, 0.0)[0] == pytest.approx(30.0)   # nothing hangs on it: at most 30
 
 
+def test_power_and_spare_of_a_part_nothing_hangs_on_do_not_count_or_advise():
+    """lanloom#38 (after 1.68.0): a printer nothing hangs on still read "Put it on the battery backup", Power "mains only" in
+    red and an own Spare "none". A battery backup or a spare would keep nothing else running: the axes stay visible, but
+    neither the risk nor the recommendation uses them."""
+    power = rs.axis_power("mains", "own")
+    off = rs.unrated(power)
+    assert off["counts"] is False and off["value"] == "mains" and off["weak"] == 1.0
+    assert off["why"][0] == power["why"][0] and off["why"][-1]["key"] == "leaf_not_counted"
+    assert "counts" not in power and len(power["why"]) == 1                    # the original is not changed
+    base = {"impact": rs.axis_impact({"sure": {}, "likely": 0}), "backup": {"weak": None, "counts": False},
+            "currency": {"weak": 0.0}, "watch": {"weak": 0.5}, "health": {"weak": 0.0}}
+    counted = dict(base, power=power, spare=rs.axis_spare("none", False))
+    assert rs.recommendation(counted, False)["key"] == "power"                 # before: the battery backup advice
+    leaf = dict(base, power=off, spare=rs.unrated(rs.axis_spare("none", False)))
+    assert rs.recommendation(leaf, False)["key"] == "watch"
+    assert rs.risk_of(leaf, 0.0)[0] < rs.risk_of(counted, 0.0)[0]
+    unknown = dict(base, power=rs.unrated(rs.axis_power(None, "none")), spare=rs.axis_spare(None, False))
+    assert rs.recommendation(unknown, False)["key"] == "watch"                 # no "note the power source" either
+
+
 def test_spare_backup_power_currency_watch_health():
     assert rs.axis_spare(None, False)["value"] == "not_needed"
     assert rs.axis_spare(None, True)["weak"] is None
@@ -303,7 +323,35 @@ def test_a_merged_leaf_device_of_the_demo_is_no_part_that_matters(demo):
     axes = {a["axis"]: a for a in part["axes"]}
     assert axes["impact"]["value"] == "none" and axes["impact"]["weak"] == 0
     assert axes["spare"]["value"] == "not_needed"
-    assert not part.get("rec") or part["rec"]["key"] != "power"
+    assert axes["power"]["counts"] is False and axes["power"]["why"][-1]["key"] == "leaf_not_counted"
+    assert not part.get("rec") or part["rec"]["axis"] not in ("power", "spare")
+
+
+def test_own_power_and_spare_on_a_leaf_device_are_shown_but_do_not_count(demo):
+    """lanloom#38 (after 1.68.0): noted "mains only" and "no spare" on a part nothing hangs on stay on its card, but read "does
+    not count here" and give no battery advice; on infrastructure the same entry still counts."""
+    app, as_ = demo
+    c = as_("operator")
+    washer = "d-024c4c00003c"
+    before = c.get("/api/resilience").json()
+    r = c.put("/api/resilience/part/" + washer, json={"power": "mains", "spare": "none"}, headers=HDR)
+    assert r.status_code == 200
+    try:
+        part = c.get("/api/resilience/part/" + washer).json()
+        axes = {a["axis"]: a for a in part["axes"]}
+        assert axes["power"]["value"] == "mains" and axes["power"]["counts"] is False
+        assert axes["spare"]["value"] == "none" and axes["spare"]["counts"] is False
+        assert axes["spare"]["why"][-1]["key"] == "leaf_not_counted"
+        assert not part.get("rec") or part["rec"]["axis"] not in ("power", "spare")
+        assert part["risk"] <= 30
+        after = c.get("/api/resilience").json()
+        assert after["score"]["score"] == before["score"]["score"] and after["ranked_n"] == before["ranked_n"]
+    finally:
+        c.put("/api/resilience/part/" + washer, json={"power": None, "spare": None}, headers=HDR)
+    # the virtualization host carries guests and the hub, with the same entry in the sample data: there it counts
+    host = {a["axis"]: a for a in c.get("/api/resilience/part/" + ip(app, 15)).json()["axes"]}
+    assert host["power"]["value"] == "mains" and host["power"].get("counts", True) is True and host["power"]["weak"] == 1.0
+    assert host["spare"]["value"] == "none" and host["spare"].get("counts", True) is True
 
 
 def test_power_follows_poe_and_guests(demo):
