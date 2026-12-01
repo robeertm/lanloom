@@ -9,9 +9,9 @@
 .s3d-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .s3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 
-/* names of the devices */
-.s3d-label { position: absolute; left: 0; top: 0; max-width: 168px; padding: 1px 7px; border-radius: var(--ll-radius-sm); white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis; font-size: var(--ll-fs-xs); line-height: 16px; color: var(--ll-pcb-silk); background: var(--ll-pcb-legend-bg);
+/* names of the devices: a long name breaks onto a second line instead of being cut (the label is measured, so its box follows) */
+.s3d-label { position: absolute; left: 0; top: 0; width: max-content; max-width: 240px; padding: 1px 7px; border-radius: var(--ll-radius-sm); white-space: normal;
+  overflow-wrap: anywhere; text-align: center; overflow: hidden; font-size: var(--ll-fs-xs); line-height: 16px; color: var(--ll-pcb-silk); background: var(--ll-pcb-legend-bg);
   border: 1px solid var(--ll-pcb-tile-line); box-shadow: var(--ll-shadow-1); will-change: transform; }
 .s3d-label--l0, .s3d-label--l1, .s3d-label--l2 { font-weight: var(--ll-fw-semibold); }
 .s3d-label--l0, .s3d-label--l1 { font-size: var(--ll-fs-sm); line-height: 18px; }
@@ -90,6 +90,7 @@
 
 @media (max-width: 640px) {
   .s3d-key { display: none; }
+  .s3d-label { max-width: 180px; }
   .s3d-tools { right: 8px; top: 8px; }
   .s3d-tool { width: 44px; height: 44px; }
   .s3d-focus { left: 8px; bottom: 8px; max-width: calc(100% - 16px); }
