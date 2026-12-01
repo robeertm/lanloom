@@ -246,7 +246,7 @@
     const id = card.id;
     if (parts.has(id)) return parts.get(id);
     const body = h('div', { class: 'cm-body' });
-    const mapBox = h('div', { class: 'cm-mapbox' });
+    const mapFrame = h('div', { class: 'cm-mapframe' });
     const part = h('details', { class: 'cl-part cl-part--map cm', dataset: { part: 'map' }, open: !!ui.open[id], ontoggle: ev => { ui.open[id] = ev.target.open; if (ev.target.open) load(); else destroy(id); } },
       h('summary', { class: 'cm-sum' }, h('h4', {}, t('cmap.title')), h('span', { class: 'muted' }, t('cmap.optin'))), body);
     let pending = 0, timer = 0;
@@ -267,8 +267,8 @@
       const note = view.found === false && cellsHere ? h('p', { class: 'cl-hint muted' }, t('cmap.nocell')) : null;
       if (!hasMap) { destroy(id); body.replaceChildren(...head, h('p', { class: 'cl-empty muted' }, note ? t('cmap.nocell') : t('cmap.empty'))); return; }
       if (!webgl2()) { destroy(id); body.replaceChildren(...head, h('p', { class: 'cl-empty muted' }, t('cmap.nowebgl'))); return; }
-      body.replaceChildren(...[...head, mapBox, note, legend(view), attribution(state, view)].filter(Boolean));
-      draw(mapBox, card, state, view);
+      body.replaceChildren(...[...head, mapFrame, note, legend(view), attribution(state, view)].filter(Boolean));
+      draw(mapFrame, card, state, view);
     }
     if (part.open) load();
     parts.set(id, part);
