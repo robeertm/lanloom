@@ -1,0 +1,34 @@
+/* Lanloom — the opt-in map under the cellular card (M3). Colours from the tokens only; the map itself takes them from the same tokens in js/cellmap.js. */
+.cl-part[data-part="map"] { grid-column: 1 / -1; }
+.cm { border: 1px solid var(--ll-border); border-radius: var(--ll-radius-sm); background: var(--ll-surface); }
+.cm > summary { cursor: pointer; padding: 10px 12px; display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; min-height: 44px; align-items: center; }
+.cm > summary h4 { margin: 0; }
+.cm[open] > summary { border-bottom: 1px solid var(--ll-border); }
+.cm-body { display: flex; flex-direction: column; gap: 12px; padding: 12px; min-width: 0; }
+.cm-set { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cm-set + .cm-set { padding-top: 12px; border-top: 1px solid var(--ll-border); }
+.cm-set h5 { margin: 0; font-size: var(--ll-fs-sm); font-weight: var(--ll-fw-semibold); color: var(--ll-text-2); }
+.cm-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px 14px; }
+.cm-file { max-width: 100%; min-height: 36px; font-size: var(--ll-fs-sm); color: var(--ll-text-2); }
+.cm-progress { width: 100%; height: 8px; accent-color: var(--ll-accent); }
+.cm-job.is-error { color: var(--ll-danger); }
+.cm-mapbox { min-width: 0; }
+.cm-map { position: relative; width: 100%; height: 380px; border: 1px solid var(--ll-border); border-radius: var(--ll-radius-sm); overflow: hidden; background: var(--ll-surface-2); }
+.cm-map .maplibregl-canvas { outline: none; }
+.cm-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: var(--ll-fs-xs); color: var(--ll-text-2); }
+.cm-legend li { display: flex; align-items: center; gap: 6px; }
+.cm-key { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--ll-surface); box-shadow: 0 0 0 1px var(--ll-border); }
+.cm-key--serving { background: var(--ll-accent); }
+.cm-key--mast { background: var(--ll-text-2); }
+.cm-key--router { background: var(--ll-text); }
+.cm-key--range { background: var(--ll-accent-soft, transparent); border: 1.5px dashed var(--ll-accent); box-shadow: none; }
+.cm-attr { margin: 0; font-size: var(--ll-fs-xs); overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .cm-map { height: 300px; }
+  .cm-grid { grid-template-columns: minmax(0, 1fr); }
+  .cm-setup .btn.btn--sm, .cm .btn.btn--sm { min-height: 44px; }
+}
+@media (max-width: 700px) {
+  .cm-map .maplibregl-ctrl-group button { width: 44px; height: 44px; }
+  .cm-file { min-height: 44px; }        /* a fingertip, not 29 px */
+}

@@ -11,6 +11,14 @@ probe targets (the only traffic the control room makes by itself).
 * ``PUT /api/cellular/mast {id, bearing, distance_m?}`` or ``{id, router:{lat,lon}, mast:{lat,lon}}``  place the serving cell's mast (admin;
                                                  coordinates are turned into bearing and distance and forgotten at once)
 * ``DELETE /api/cellular/mast/{key}``            take a mast out of the sketch (admin)
+* ``GET /api/cellmap``                           state of the opt-in map: tile file, cell list, whether a token is stored (never the token), job (admin)
+* ``GET /api/cellmap/view?id=<card>``            masts around the modem's serving cell from the user's own cell list, the router's estimated place (admin)
+* ``GET /api/cellmap/tiles.pmtiles``             the user's tile file with HTTP range requests (admin)
+* ``PUT /api/cellmap/tiles`` / ``DELETE``        upload (raw body, checked, size capped) or remove the tile file (admin)
+* ``PUT /api/cellmap/token {token}`` / ``DELETE``  store or forget the user's own token of the cell database provider (admin, encrypted at rest)
+* ``POST /api/cellmap/cells/import``             build the local cell list from the CSV files in the data folder (admin, runs in the background)
+* ``POST /api/cellmap/cells/download {mcc}``     fetch one country's list from the provider with the stored token, then import it (admin)
+* ``DELETE /api/cellmap/cells``                  remove the local cell list and its files (admin)
 * ``GET /api/nas``                               storage-box cards
 * ``GET /api/ups``                               battery backups
 * ``GET /api/backups``                           backup chains with status, progress and "restore last checked"
@@ -24,13 +32,16 @@ probe targets (the only traffic the control room makes by itself).
                                                  total, never comes back by itself) or used again; a declared chain is deleted instead
 """
 import asyncio
+import os
 from dataclasses import dataclass
 from typing import Any, Callable
 
 from fastapi import FastAPI, Request
 
 from . import access
-from .controlroom import cellbook, cellular
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+
+from .controlroom import cellbook, cellmap, cellular
 
 
 @dataclass
@@ -92,6 +103,141 @@ def register(app: FastAPI, c: Ctx) -> None:
         c.note(request, target="cellular.mast")
         if not c.state.core.controlroom.cells.remove_mast(key[:64]):
             return c.err("cell.err.missing", 404)
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ opt-in map (administrators only: positions are location data)
+    def cmap():
+        return c.state.core.controlroom.cellmap
+
+    @app.get("/api/cellmap")
+    async def cellmap_state():
+        return await asyncio.to_thread(cmap().state)
+
+    @app.get("/api/cellmap/view")
+    async def cellmap_view(id: str = ""):
+        core = c.state.core
+        detail = cellular.detail_of(core, id[:80])
+        if detail is None:
+            return c.err("cell.err.no_cell", 404)
+        masts = core.controlroom.cells.masts()
+        return await asyncio.to_thread(cmap().view, detail, masts, cellbook.cell_key(detail))
+
+    @app.get("/api/cellmap/tiles.pmtiles")
+    async def cellmap_tiles(request: Request):
+        info = await asyncio.to_thread(cmap().tiles_info)
+        if not info.get("present"):
+            return JSONResponse({"error": "cmap.err.no_tiles"}, status_code=404, headers={"Cache-Control": "no-store"})
+        path = cmap().tiles
+        size = info["bytes"]
+        head = {"ETag": info["etag"], "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=0, must-revalidate", "Content-Type": "application/octet-stream"}
+        rng = request.headers.get("range")
+        if request.headers.get("if-range") and request.headers.get("if-range") != info["etag"]:
+            rng = None                                              # the file was replaced: the whole new one, not a piece of it
+        part = cellmap.byte_range(rng, size)
+        if part == "bad":
+            return Response(status_code=416, headers=dict(head, **{"Content-Range": "bytes */%d" % size}))
+        first, last = (0, size - 1) if part is None else part
+        length = last - first + 1
+        head["Content-Length"] = str(length)
+        if part is not None:
+            head["Content-Range"] = "bytes %d-%d/%d" % (first, last, size)
+
+        def chunks():
+            left = length
+            with open(path, "rb") as f:
+                f.seek(first)
+                while left > 0:
+                    b = f.read(min(256 * 1024, left))
+                    if not b:
+                        break
+                    left -= len(b)
+                    yield b
+        return StreamingResponse(chunks(), status_code=200 if part is None else 206, headers=head)
+
+    @app.put("/api/cellmap/tiles")
+    async def cellmap_tiles_put(request: Request):
+        c.note(request, target="cellmap.tiles")
+        try:
+            declared = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            declared = 0
+        m = cmap()
+        try:
+            part = m.begin_upload(declared)
+        except cellmap.MapError as exc:
+            return c.err(str(exc), 413 if str(exc) == "cmap.err.too_large" else 400)
+        n, ok = 0, False
+        try:
+            with open(part, "wb") as f:
+                async for chunk in request.stream():
+                    n += len(chunk)
+                    if n > cellmap.MAX_TILES_BYTES:
+                        return c.err("cmap.err.too_large", 413)
+                    await asyncio.to_thread(f.write, chunk)
+            info = await asyncio.to_thread(m.finish_upload, part)
+            ok = True
+        except cellmap.MapError as exc:
+            return c.err(str(exc))
+        finally:
+            if not ok:
+                try:
+                    os.unlink(part)
+                except OSError:
+                    pass
+        return {"ok": True, "tiles": info}
+
+    @app.delete("/api/cellmap/tiles")
+    async def cellmap_tiles_delete(request: Request):
+        c.note(request, target="cellmap.tiles")
+        if not cmap().remove_tiles():
+            return c.err("cmap.err.no_tiles", 404)
+        return {"ok": True}
+
+    @app.put("/api/cellmap/token")
+    async def cellmap_token_put(request: Request):
+        data = await c.body(request)
+        c.note(request, target="cellmap.token")                     # the token itself is never part of an audit line
+        try:
+            cmap().set_token(data.get("token"))
+        except cellmap.MapError as exc:
+            return c.err(str(exc))
+        return {"ok": True}
+
+    @app.delete("/api/cellmap/token")
+    async def cellmap_token_delete(request: Request):
+        c.note(request, target="cellmap.token")
+        cmap().clear_token()
+        return {"ok": True}
+
+    @app.post("/api/cellmap/cells/import")
+    async def cellmap_cells_import(request: Request):
+        c.note(request, target="cellmap.cells", detail={"action": "import"})
+        try:
+            cmap().start("import")
+        except cellmap.MapError as exc:
+            return c.err(str(exc), 409 if str(exc) == "cmap.err.busy" else 400)
+        return {"ok": True}
+
+    @app.post("/api/cellmap/cells/download")
+    async def cellmap_cells_download(request: Request):
+        data = await c.body(request)
+        c.note(request, target="cellmap.cells", detail={"action": "download"})
+        try:
+            mcc = int(str(data.get("mcc") or "").strip())
+        except ValueError:
+            return c.err("cmap.err.mcc")
+        try:
+            cmap().start("download", mcc)
+        except cellmap.MapError as exc:
+            return c.err(str(exc), 409 if str(exc) == "cmap.err.busy" else 400)
+        return {"ok": True}
+
+    @app.delete("/api/cellmap/cells")
+    async def cellmap_cells_delete(request: Request):
+        c.note(request, target="cellmap.cells", detail={"action": "remove"})
+        if cmap().running():
+            return c.err("cmap.err.busy", 409)
+        await asyncio.to_thread(cmap().remove_cells)
         return {"ok": True}
 
     @app.put("/api/wan/probe")

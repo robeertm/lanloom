@@ -201,7 +201,7 @@ writes, compose snippets in the documentation and the containers the updater cre
 
 | Header | Value | Why |
 |---|---|---|
-| Content-Security-Policy | `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'` | no inline or foreign script, the page talks only to its own server; inline styles stay allowed for layout values the board computes (they cannot run code) |
+| Content-Security-Policy | `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'` | no inline or foreign script, the page talks only to its own server; inline styles stay allowed for layout values the board computes (they cannot run code) |
 | Strict-Transport-Security | `max-age=31536000` | only over real HTTPS; no `includeSubDomains`, so other hosts of a local domain are not affected |
 | Referrer-Policy | `no-referrer` | addresses in the URL never leak |
 | Permissions-Policy | camera, microphone, geolocation, USB, serial, HID, MIDI, payment, screen capture and motion sensors off | the page needs none of them; passkeys and clipboard stay available |

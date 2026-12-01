@@ -22,6 +22,11 @@
    "purpose": "executor: asks the system which own address reaches the controller (a datagram socket is connected, nothing is sent), for the same lockout check"
   },
   {
+   "site": "lanloom/controlroom/cellmap.py::_fetch::http",
+   "category": "optional-download",
+   "purpose": "opt-in map (cellular card, Map): one country's public cell list, only when an administrator stored a token of their own and pressed Download; streams one file from the provider's host, no redirect elsewhere; the token travels in the address as the provider requires, is never logged, and is encrypted at rest"
+  },
+  {
    "site": "lanloom/controlroom/wan.py::WanWatch.probe_once::dns",
    "category": "own-internet-check",
    "purpose": "optional internet check: one name lookup of the name an administrator picked; off until targets are set"
@@ -438,6 +443,24 @@
    "use": "link",
    "category": "link",
    "purpose": "source link of the bundled cable facts (CC0), shown beside the map in the real cables view and in the settings; opened only when clicked"
+  },
+  {
+   "host": "opencellid.org",
+   "use": "connect",
+   "category": "optional-download",
+   "purpose": "public source of the cell list of the opt-in map; only after an administrator stored a token of their own and requested the download of one country"
+  },
+  {
+   "host": "maplibre.org",
+   "use": "link",
+   "category": "link",
+   "purpose": "project address inside the bundled map library (licence header and default attribution text); the app shows its own attribution, never this link"
+  },
+  {
+   "host": "wiki.openstreetmap.org",
+   "use": "link",
+   "category": "link",
+   "purpose": "help address inside the bundled map library's own message for browsers without WebGL; the app shows its own text"
   }
  ]
 }
