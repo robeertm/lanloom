@@ -430,3 +430,73 @@ def test_cost_now_tile_shows_four_places_and_counts_the_home_without_a_grid_sens
     assert out[7] == "null" and out[8] == "null"
     js = (Path(__file__).resolve().parent.parent / "lanloom/web/js/energy.js").read_text(encoding="utf-8")
     assert "costH(d, nowCost)" in js          # the tile uses the same places as the lanes (€0.065/h)
+
+
+# ---------------------------------------------------------------------------------------------------- lanloom#44: no main meter
+def _plugs_with(counter_value, counter_device="dc"):
+    core, b = book_of([("sensor.p1", "Plug 1 power", "W", 150, "d1"), ("sensor.p2", "Plug 2 power", "W", 166, "d2")])
+    if counter_value is not None:
+        core.hub[1]["snapshot"]["entities"] += [ent("sensor.p1_day", counter_device, "Plug 1 energy today", "kWh")]
+        core.hub[1]["states"]["sensor.p1_day"] = (str(counter_value), T0)
+    return core, b
+
+
+def _run_hour(b, t0=None):
+    t0 = t0 or datetime(2026, 11, 10, 12, 0, 0).timestamp()
+    for i in range(7):
+        b.step(t0 + i * 600)
+    return t0
+
+
+def test_a_today_counter_reading_next_to_nothing_is_not_the_home_once_the_consumers_add_up_more():
+    # the counter of one plug (or a stuck helper) read 0 kWh all day while the consumers drew 316 W: Today, CO2 today and the nightly
+    # report showed 0; the sum of the consumers is counted next to a counter now and wins when the counter is implausibly low
+    core, b = _plugs_with(0)
+    t0 = _run_hour(b)
+    td = b.view(t0 + 3600)["today"]
+    assert td["source"] == "counted" and td["kwh"] == pytest.approx(0.32, abs=0.01) and td["co2_kg"] > 0
+    assert b.day_totals(b.day_key(t0))["kwh"] == pytest.approx(0.32, abs=0.01)           # what the nightly report reads
+    core2, b2 = _plugs_with(None)
+    _run_hour(b2)
+    assert b2.view(t0 + 3600)["today"]["kwh"] == td["kwh"]                              # as without any counter
+
+
+def test_a_plausible_today_counter_still_wins_and_a_fresh_day_trusts_a_zero_counter():
+    core, b = _plugs_with(0.4)                                                           # a counter of the whole home: more than the plugs add up
+    t0 = _run_hour(b)
+    td = b.view(t0 + 3600)["today"]
+    assert td["source"] == "entity" and td["kwh"] == 0.4 and td["counter"]
+    assert b.day_totals(b.day_key(t0))["kwh"] == 0.4
+    core, b = _plugs_with(0)                                                             # just after midnight nothing was counted yet
+    t0 = datetime(2026, 11, 10, 0, 0, 0).timestamp()
+    b.step(t0)
+    b.step(t0 + 120)
+    assert b.view(t0 + 120)["today"]["source"] == "entity"
+
+
+def test_the_own_count_survives_a_restart_and_carries_on_an_older_total():
+    core, b = _plugs_with(None)
+    t0 = _run_hour(b)
+    b.flush()
+    b2 = EnergyBook(core, clock=lambda: T0)
+    assert b2.view(t0 + 3600)["today"]["kwh"] == pytest.approx(0.32, abs=0.01)
+    old = {b.day_key(t0): {"kwh": 5.0, "cost": None, "co2_kg": 1.0, "solar_kwh": 0.0, "export_kwh": 0.0, "since": t0 - 3600}}
+    core.store.set_setting("energy_days", old)                                           # a total saved by an older version
+    b3 = EnergyBook(core, clock=lambda: T0)
+    _run_hour(b3, t0)
+    assert b3.view(t0 + 3600)["today"]["kwh"] == pytest.approx(5.32, abs=0.01)
+
+
+def test_the_today_tile_names_where_the_number_comes_from():
+    script = ("const LL = {};\nconst t = (k, v) => k + (v ? '|' + v.name : '');\n"
+              "const h = (tag, a, ...c) => ({tag, a, c});\n" + _energy_js_functions("todayNote") + "\n"
+              "const note = d => { const n = todayNote(d); return n ? n.c[0] : 'none'; };\n"
+              "console.log(note({today: {kwh: 0.3, source: 'counted'}, home_source: {kind: 'lanes'}}));\n"
+              "console.log(note({today: {kwh: 0.3, source: 'counted'}, home_source: {kind: 'grid'}}));\n"
+              "console.log(note({today: {kwh: 4, source: 'entity', counter: 'Energy today'}, home_source: {kind: 'grid'}}));\n"
+              "console.log(note({today: {kwh: null, source: null}, home_source: {kind: 'lanes'}}));\n")
+    out = _run_node(script)
+    assert out == ["energy.today.lanes", "none", "energy.today.from|Energy today", "none"]
+    for lang in ("en", "de", "fr", "es", "it", "nl"):
+        text = (Path(__file__).resolve().parent.parent / f"lanloom/i18n/{lang}.json").read_text(encoding="utf-8")
+        assert '"energy.today.lanes"' in text and '"energy.today.from": ' in text

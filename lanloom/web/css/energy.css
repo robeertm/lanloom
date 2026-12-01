@@ -120,3 +120,5 @@ a.en-lane-pad:hover .en-pad__name, a.en-lane-pad:focus .en-pad__name { text-deco
   .en-kpi__value { font-size: var(--ll-fs-lg); }
   .en-set__grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.en-today-note { margin: 0; font-size: var(--ll-fs-xs); }

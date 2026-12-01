@@ -7739,6 +7739,8 @@
  "energy.row.use_home": "Usa come totale della casa",
  "energy.row.hide": "Nascondi",
  "energy.home.from": "da {name}",
+ "energy.today.lanes": "Oggi e CO₂ oggi sommano i consumatori (nessun contatore generale trovato).",
+ "energy.today.from": "Oggi e CO₂ oggi vengono da {name}.",
  "energy.home.auto": "Rileva automaticamente",
  "nav.short.running": "Attivi",
  "now.sites.open": "Mostra tutte le sedi",

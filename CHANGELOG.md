@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Energy: **Today, CO₂ today and the nightly report no longer read 0 when there is no main meter.** A "today" energy sensor of the hub that belongs to a single consumer (for example a daily helper of one plug) or that is stuck at 0 was taken for the counter of the whole home, so Today, CO₂ today and the day's total in the nightly report stayed at 0 kWh / 0.00 while *Home now* and *Cost now* were right. The sum of the consumers is now counted next to such a counter, all day; as soon as it adds up to at least 0.05 kWh and the counter reads less than half of it, the counter is not trusted and the day is the sum of the consumers (each counted once, as in *Home now*). A counter of the whole home still wins, and a total saved by an older version carries on.
+
+### Added
+- Energy: a small note under the key figures says where *Today* comes from: *Today and CO₂ today add up the consumers (no main meter found)* or *… are read from <sensor>*. All six languages.
+
 ## [1.70.0] – 2026-12-01
 
 ### Changed

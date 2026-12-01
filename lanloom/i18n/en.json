@@ -7739,6 +7739,8 @@
  "energy.row.use_home": "Use as whole home",
  "energy.row.hide": "Hide",
  "energy.home.from": "from {name}",
+ "energy.today.lanes": "Today and CO₂ today add up the consumers (no main meter found).",
+ "energy.today.from": "Today and CO₂ today are read from {name}.",
  "energy.home.auto": "Detect automatically",
  "nav.short.running": "Running",
  "now.sites.open": "Show all sites",

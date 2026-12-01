@@ -7739,6 +7739,8 @@
  "energy.row.use_home": "Utiliser comme total de la maison",
  "energy.row.hide": "Masquer",
  "energy.home.from": "d'après {name}",
+ "energy.today.lanes": "Aujourd'hui et CO₂ aujourd'hui additionnent les consommateurs (aucun compteur général trouvé).",
+ "energy.today.from": "Aujourd'hui et CO₂ aujourd'hui viennent de {name}.",
  "energy.home.auto": "Détecter automatiquement",
  "nav.short.running": "En cours",
  "now.sites.open": "Afficher tous les sites",

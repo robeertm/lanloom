@@ -33,6 +33,9 @@ KEEP_DAYS = 35
 MAX_LANES = 24
 GAP_S = 600.0                      # a gap between two samples longer than this is not counted
 SAVE_EVERY_S = 300.0
+COUNTER_MIN_OWN_KWH = 0.05         # from this much own count on, a today counter far below it is not the home (lanloom#44)
+COUNTER_MIN_SHARE = 0.5
+OWN_FIELDS = ("kwh", "cost", "co2_kg", "solar_kwh", "export_kwh")
 DEFAULT_CO2 = 400.0                # g/kWh when nothing is configured
 MIN_FLOW_W = 1.0
 POWER_UNITS = {"w": 1.0, "kw": 1000.0, "mw": 1e6}
@@ -524,10 +527,23 @@ class EnergyBook:
             cost = imported * price - (export * feed_in if feed_in else 0.0)
         return cost, imported * g / 1000.0
 
+    @staticmethod
+    def _plausible(counter_kwh: float, own: Optional[dict]) -> bool:
+        """A "today" counter of the hub only stands for the home while it is not far below what the readings add up to: a counter of
+        one consumer (a helper per plug) or a stuck one reads next to nothing while the home draws power all day (lanloom#44)."""
+        mine = (own or {}).get("kwh") or 0.0
+        return not (mine >= COUNTER_MIN_OWN_KWH and counter_kwh < COUNTER_MIN_SHARE * mine)
+
     def _today(self, cl: dict, st: dict, price, co2, now: float) -> dict:
-        t = {"kwh": None, "source": None, "cost": None, "co2_kg": None, "solar_kwh": None, "export_kwh": None, "since": None}
+        with self._lock:
+            return self._today_locked(cl, st, price, co2, now)
+
+    def _today_locked(self, cl: dict, st: dict, price, co2, now: float) -> dict:
+        t = {"kwh": None, "source": None, "cost": None, "co2_kg": None, "solar_kwh": None, "export_kwh": None, "since": None, "counter": None}
         counter = self._counter(cl)
-        if counter is not None:
+        rec = self._load().get(self.day_key(now)) or {}
+        own = rec.get("own")
+        if counter is not None and self._plausible(counter["value"], own):
             solar = next((c["value"] for c in cl["counters"] if c["role"] == "solar"), None)
             export = next((c["value"] for c in cl["counters"] if c["role"] == "export"), None)
             kwh = counter["value"]
@@ -536,15 +552,14 @@ class EnergyBook:
             cost, co2_kg = self._money(imported, export or 0.0, price["value"] if price else None, st["feed_in"], co2["g_kwh"])
             t.update(kwh=round(kwh, 2), source="entity", cost=None if cost is None else round(cost, 2), co2_kg=round(co2_kg, 2),
                      solar_kwh=None if solar is None else round(solar, 2), export_kwh=None if export is None else round(export, 2),
-                     since=self._midnight(now))
+                     since=self._midnight(now), counter=label_of(counter))
             return t
-        with self._lock:
-            rec = self._load().get(self.day_key(now))
-            if rec and rec.get("kwh") is not None:
-                t.update(kwh=round(rec["kwh"], 2), source="counted", cost=None if rec.get("cost") is None else round(rec["cost"], 2),
-                         co2_kg=round(rec.get("co2_kg") or 0.0, 2),
-                         solar_kwh=round(rec["solar_kwh"], 2) if rec.get("solar_kwh") is not None else None,
-                         export_kwh=round(rec["export_kwh"], 2) if rec.get("export_kwh") is not None else None, since=rec.get("since"))
+        src = own if own is not None else rec          # without an own count (an older record) the last total of the day stays
+        if src.get("kwh") is not None:
+            t.update(kwh=round(src["kwh"], 2), source="counted", cost=None if src.get("cost") is None else round(src["cost"], 2),
+                     co2_kg=round(src.get("co2_kg") or 0.0, 2),
+                     solar_kwh=round(src["solar_kwh"], 2) if src.get("solar_kwh") is not None else None,
+                     export_kwh=round(src["export_kwh"], 2) if src.get("export_kwh") is not None else None, since=src.get("since"))
         return t
 
     # ------------------------------------------------------------------ counting
@@ -569,6 +584,34 @@ class EnergyBook:
         with self._lock:
             self._save(self.clock() if now is None else now, force=True)
 
+    def _count(self, days: dict, day: str, now: float, rd: dict, price, co2, st: dict) -> None:
+        """Add the readings since the last sample to the day's own count (kept next to a hub counter, so a counter that does not
+        stand for the home can be told from the count; the lock is held)."""
+        if rd["home"] is None:
+            self._last = None
+            return
+        solar = max(0.0, rd["solar"] or 0.0)
+        grid = rd["grid"] if rd["grid"] is not None else rd["home"] - solar - (rd["battery"] or 0.0)
+        cur = (now, rd["home"], solar, max(0.0, -grid), max(0.0, grid), price["value"] if price else None, st["feed_in"], co2["g_kwh"])
+        last = self._last
+        self._last = cur
+        if last is None or not 0 < now - last[0] <= GAP_S:
+            return
+        dt_h = (now - last[0]) / 3600.0
+        avg = [(a + b) / 2.0 for a, b in zip(last[1:5], cur[1:5])]
+        rec = days.setdefault(day, {})
+        if "own" not in rec:                            # the first count of a day; a total saved by an older version carries on
+            seed = {k: rec.get(k) for k in (*OWN_FIELDS, "since")} if rec.get("kwh") is not None else {}
+            rec["own"] = {"kwh": 0.0, "cost": None, "co2_kg": 0.0, "solar_kwh": 0.0, "export_kwh": 0.0, "since": last[0], **seed}
+        rec = rec["own"]
+        rec["kwh"] = (rec.get("kwh") or 0.0) + avg[0] / 1000.0 * dt_h
+        rec["solar_kwh"] = (rec.get("solar_kwh") or 0.0) + avg[1] / 1000.0 * dt_h
+        rec["export_kwh"] = (rec.get("export_kwh") or 0.0) + avg[2] / 1000.0 * dt_h
+        imported = avg[3] / 1000.0 * dt_h
+        rec["co2_kg"] = (rec.get("co2_kg") or 0.0) + imported * cur[7] / 1000.0
+        if cur[5] is not None:
+            rec["cost"] = (rec.get("cost") or 0.0) + imported * cur[5] - (avg[2] / 1000.0 * dt_h * cur[6] if cur[6] else 0.0)
+
     def step(self, now: Optional[float] = None) -> None:
         """Count one sample. With a "today" counter in the hub that value is the day's total (the last one before midnight stays)."""
         now = self.clock() if now is None else now
@@ -584,36 +627,12 @@ class EnergyBook:
                 days = self._load()
                 changed_day = self._saved_day is not None and self._saved_day != day
                 self._saved_day = day
-                counter = self._counter(cl)
-                if counter is not None:
-                    tdy = self._today(cl, st, price, co2, now)
-                    days[day] = {"kwh": tdy["kwh"], "cost": tdy["cost"], "co2_kg": tdy["co2_kg"], "solar_kwh": tdy["solar_kwh"],
-                                 "export_kwh": tdy["export_kwh"], "since": tdy["since"]}
-                    self._last = None
-                    self._save(now, changed_day)
-                    return
-                rd = self._reading(cl, st)
-                if rd["home"] is None:
-                    self._last = None
-                    return
-                solar = max(0.0, rd["solar"] or 0.0)
-                grid = rd["grid"] if rd["grid"] is not None else rd["home"] - solar - (rd["battery"] or 0.0)
-                cur = (now, rd["home"], solar, max(0.0, -grid), max(0.0, grid), price["value"] if price else None, st["feed_in"], co2["g_kwh"])
-                last = self._last
-                self._last = cur
-                if last is None or not 0 < now - last[0] <= GAP_S:
-                    self._save(now, changed_day)
-                    return
-                dt_h = (now - last[0]) / 3600.0
-                avg = [(a + b) / 2.0 for a, b in zip(last[1:5], cur[1:5])]
-                rec = days.setdefault(day, {"kwh": 0.0, "cost": None, "co2_kg": 0.0, "solar_kwh": 0.0, "export_kwh": 0.0, "since": last[0]})
-                rec["kwh"] = (rec.get("kwh") or 0.0) + avg[0] / 1000.0 * dt_h
-                rec["solar_kwh"] = (rec.get("solar_kwh") or 0.0) + avg[1] / 1000.0 * dt_h
-                rec["export_kwh"] = (rec.get("export_kwh") or 0.0) + avg[2] / 1000.0 * dt_h
-                imported = avg[3] / 1000.0 * dt_h
-                rec["co2_kg"] = (rec.get("co2_kg") or 0.0) + imported * cur[7] / 1000.0
-                if cur[5] is not None:
-                    rec["cost"] = (rec.get("cost") or 0.0) + imported * cur[5] - (avg[2] / 1000.0 * dt_h * cur[6] if cur[6] else 0.0)
+                self._count(days, day, now, self._reading(cl, st), price, co2, st)
+                tdy = self._today_locked(cl, st, price, co2, now)
+                if tdy["kwh"] is not None:                      # the day's total: the hub counter, or the own count with its full precision
+                    rec = days.setdefault(day, {})
+                    shown = rec["own"] if tdy["source"] == "counted" and "own" in rec else tdy
+                    rec.update({k: shown.get(k) for k in (*OWN_FIELDS, "since")})
                 self._save(now, changed_day)
         except Exception:
             log.exception("energy step failed")

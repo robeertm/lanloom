@@ -7739,6 +7739,8 @@
  "energy.row.use_home": "Gebruik als totaal van het huis",
  "energy.row.hide": "Verbergen",
  "energy.home.from": "van {name}",
+ "energy.today.lanes": "Vandaag en CO₂ vandaag tellen de verbruikers op (geen hoofdmeter gevonden).",
+ "energy.today.from": "Vandaag en CO₂ vandaag komen van {name}.",
  "energy.home.auto": "Automatisch herkennen",
  "nav.short.running": "Actief",
  "now.sites.open": "Alle locaties tonen",

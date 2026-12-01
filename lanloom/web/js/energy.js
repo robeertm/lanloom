@@ -236,6 +236,14 @@
       tile('co2', t('energy.kpi.co2_today'), co2kg(td.co2_kg), t('energy.kpi.co2_rate', { g: LL.fmtNum(d.co2.g_kwh, 0) })));
   }
 
+  // where "Today" comes from: the counter of the hub that stands for the home, or the sum of the consumers when there is no main meter
+  function todayNote(d) {
+    const td = d.today || {}, hs = d.home_source || {};
+    if (td.kwh == null) return null;
+    const text = td.source === 'entity' && td.counter ? t('energy.today.from', { name: td.counter }) : td.source === 'counted' && hs.kind === 'lanes' ? t('energy.today.lanes') : null;
+    return text ? h('p', { class: 'muted en-today-note', dataset: { todayNote: td.source } }, text) : null;
+  }
+
   // ------------------------------------------------------------------ what was left out (sums, means, doubles, hidden by a person)
   function skippedCard(d, act) {
     const list = d.skipped || [];
@@ -321,6 +329,7 @@
       const skip = skippedCard(d, LL.can('operate') ? act : null);
       body.replaceChildren(
         kpis(d),
+        ...(todayNote(d) ? [todayNote(d)] : []),
         h('section', { class: 'card en-flow', 'aria-labelledby': 'en-h-flow', dataset: { level: fl.level || 'none' } },
           h('header', { class: 'en-card__head' }, h('h2', { id: 'en-h-flow' }, t('energy.flow.title')), h('span', { class: 'muted en-flow__hint' }, t('energy.flow.hint', { w: LL.fmtNum(DOT_W, 0) }))),
           figure(d, wide())),

@@ -7739,6 +7739,8 @@
  "energy.row.use_home": "Als Haus gesamt nutzen",
  "energy.row.hide": "Ausblenden",
  "energy.home.from": "von {name}",
+ "energy.today.lanes": "Heute und CO₂ heute zählen die Verbraucher zusammen (kein Hauptzähler gefunden).",
+ "energy.today.from": "Heute und CO₂ heute stammen von {name}.",
  "energy.home.auto": "Automatisch erkennen",
  "nav.short.running": "Läuft",
  "now.sites.open": "Alle Standorte zeigen",
