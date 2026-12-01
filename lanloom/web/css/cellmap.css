@@ -12,7 +12,7 @@
 .cm-file { max-width: 100%; min-height: 36px; font-size: var(--ll-fs-sm); color: var(--ll-text-2); }
 .cm-progress { width: 100%; height: 8px; accent-color: var(--ll-accent); }
 .cm-job.is-error { color: var(--ll-danger); }
-.cm-mapbox { min-width: 0; }
+.cm-mapframe { min-width: 0; }
 .cm-map { position: relative; width: 100%; height: 380px; border: 1px solid var(--ll-border); border-radius: var(--ll-radius-sm); overflow: hidden; background: var(--ll-surface-2); }
 .cm-map .maplibregl-canvas { outline: none; }
 .cm-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: var(--ll-fs-xs); color: var(--ll-text-2); }
