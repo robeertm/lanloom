@@ -19,7 +19,7 @@
 
   const abs = path => new URL(LL.url(path), location.href).href;
   const GLYPHS = () => abs('/vendor/map/fonts/') + '{fontstack}/{range}.pbf';          // the braces must stay as they are (a URL object would escape them)
-  const cssVar = (name, fallback) => (getComputedStyle(document.documentElement).getPropertyValue(name) || '').trim() || fallback;
+  const cssVar = name => (getComputedStyle(document.documentElement).getPropertyValue(name) || '').trim() || 'gray';     // the colours come from the palette tokens only
   const webgl2 = () => { try { return !!document.createElement('canvas').getContext('webgl2'); } catch (e) { return false; } };
 
   // ------------------------------------------------------------------ library (loaded only when the map is opened)
@@ -53,7 +53,7 @@
   async function baseStyle(tiles, dark) {
     const base = {
       version: 8, glyphs: GLYPHS(), sources: {},
-      layers: [{ id: 'cm-bg', type: 'background', paint: { 'background-color': cssVar('--ll-surface-2', dark ? '#12201A' : '#F7F9F7') } }],
+      layers: [{ id: 'cm-bg', type: 'background', paint: { 'background-color': cssVar('--ll-surface-2') } }],
     };
     if (!tiles) return base;
     const name = dark ? 'dark' : 'light';
@@ -88,7 +88,7 @@
   }
   function addOverlay(map, view) {
     const d = overlayData(view), fc = features => ({ type: 'FeatureCollection', features });
-    const accent = cssVar('--ll-accent', '#0C7A6A'), mute = cssVar('--ll-text-2', '#435049'), surface = cssVar('--ll-surface', '#FFFFFF'), text = cssVar('--ll-text', '#101814');
+    const accent = cssVar('--ll-accent'), mute = cssVar('--ll-text-2'), surface = cssVar('--ll-surface'), text = cssVar('--ll-text');
     const font = ['Noto Sans Medium'];
     [['cm-range', d.range], ['cm-link', d.link], ['cm-sites', d.sites], ['cm-router', d.router]].forEach(([id, f]) => {
       if (map.getSource(id)) map.getSource(id).setData(fc(f)); else map.addSource(id, { type: 'geojson', data: fc(f) });
