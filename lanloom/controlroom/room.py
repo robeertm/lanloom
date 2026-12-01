@@ -15,10 +15,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from pathlib import Path
 from typing import Optional
 
 from . import backups as backups_mod
-from . import cellbook, cellular, nas as nas_mod, ups as ups_mod, wan as wan_mod
+from . import cellbook, cellmap, cellular, nas as nas_mod, ups as ups_mod, wan as wan_mod
 from .levels import ORDER, freshness, item, num, worst
 
 log = logging.getLogger("lanloom")
@@ -34,6 +35,11 @@ class ControlRoom:
         self.ups = ups_mod.UpsBook(core, clock)
         self.backups = backups_mod.BackupWatch(core, clock)
         self.cells = cellbook.CellBook(core, clock)
+        cfg = getattr(core, "cfg", None)
+        data_dir = getattr(cfg, "data_dir", None)
+        demo = bool(getattr(cfg, "demo", False))
+        live = data_dir is not None and not demo and not getattr(cfg, "probe", False)
+        self.cellmap = cellmap.CellMap(core, (Path(data_dir) / "cellmap") if live else None, demo=demo)   # opt-in map (own tile file, own cell list)
         self._cache = (0.0, None)
 
     # ------------------------------------------------------------------ live loop

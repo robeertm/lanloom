@@ -36,7 +36,7 @@ LANGS = tuple(textfmt.languages())
 STATE_CHANGING = ("POST", "PUT", "PATCH", "DELETE")
 # routes reachable without a session (the full table with roles is access.RULES)
 PUBLIC_API = {p for (m, p), r in access.RULES.items() if r.role == "public" and p.startswith("/api/") and "{" not in p}
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; "
        "connect-src 'self'; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 # Response headers on every answer (static files, API, refusals of the guard). HSTS is added only when the request
 # really arrived over HTTPS (directly or from a trusted proxy that says so); plain HTTP in the LAN never gets it.

@@ -53,6 +53,20 @@ Where a package offers a choice of licenses ("OR"), the choice is yours. Copyrig
 | --- | --- |
 | Inter typeface (`lanloom/web/fonts/InterVariable.woff2`), Copyright (c) 2016 The Inter Project Authors | SIL Open Font License, Version 1.1. The license text is in `lanloom/web/fonts/LICENSE.txt`. |
 
+## Map components (optional map under the cellular card)
+
+The map loads only when an administrator opens it and supplies a tile file and/or a cell list of their own. Everything below is served by Lanloom itself; nothing is fetched from a map service. The files live under `lanloom/web/vendor/`.
+
+| Component | License |
+| --- | --- |
+| MapLibre GL JS 6.20.0 (`vendor/maplibre/`: `maplibre-gl.js`, `maplibre-gl-worker.js`, `maplibre-gl.css`, unchanged from the npm package; the worker runs from the own origin) | BSD-3-Clause. The license text is in `vendor/maplibre/LICENSE.txt`. |
+| PMTiles (JavaScript) 4.5.0 (`vendor/pmtiles/pmtiles.js`, unchanged from the npm package; includes the fflate 0.8 decompressor, MIT, Copyright Arjun Barrett), Copyright Protomaps LLC | BSD-3-Clause. The license text is in `vendor/pmtiles/LICENSE.txt`. |
+| Map styles (`vendor/map/style-light.json`, `style-dark.json`), generated from the Protomaps basemaps style package 5.7.2, paths changed to the files of this app | BSD-3-Clause (Protomaps) |
+| Noto Sans glyph ranges (`vendor/map/fonts/`, Regular, Medium and Italic, Latin and punctuation ranges only), Copyright 2022 The Noto Project Authors | SIL Open Font License, Version 1.1. The license text is in `vendor/map/fonts/OFL.txt`. |
+| Map symbols (`vendor/map/sprites/`), derived from the tangrams icon set | MIT |
+| Cell positions of the optional cell list: a local copy of the public database of [OpenCelliD](https://opencellid.org), made by the administrator (CSV files in the data folder, or one download of one country with the administrator's own token, only on request). Not part of the image. Attribution beside every map that shows them: "Cell positions: OpenCelliD, CC BY-SA 4.0". | [Creative Commons Attribution-ShareAlike 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| Map tiles of the administrator's own PMTiles file. Not part of the image. The map shows the attribution text the file carries itself; extracts of community-mapped data are usually under the Open Database License (ODbL) and need that attribution. | The license of the file the administrator supplies |
+
 ## Data
 
 | Component | License |

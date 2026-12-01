@@ -4,7 +4,7 @@
    administrators, PUT /api/cellular/mast, DELETE /api/cellular/mast/<key>. Parts, each a function of one card:
      LL.cellularBlocks(card, onChanged)   carriers with their grade, signal plot with the cell changes marked, change timeline, mast sketch
      LL.cellularSection(deviceId)         the section of the device card (summary + the parts above); it removes itself when the device has no modem
-   The control room page (js/controlroom.js) puts the same parts under its cellular card.
+   The control room page (js/controlroom.js) puts the same parts under its cellular card. Administrators also get the opt-in map (js/cellmap.js, M3).
 
    The signal line lives in the server's memory only. There is no position unless an administrator types a bearing (and a distance) or the
    coordinates of the router and the mast - the coordinates are turned into bearing and distance by the server and forgotten at once. The sketch
@@ -228,7 +228,7 @@
   LL.cellularBlocks = function (card, onChanged) {
     const box = h('div', { class: 'cl-blocks', dataset: { cell: card.id } });
     function draw() {
-      const parts = [carriers(card), plot(card), timeline(card), polar(card, onChanged)].filter(Boolean);
+      const parts = [carriers(card), plot(card), timeline(card), polar(card, onChanged), card.polar && LL.cellmapPart ? LL.cellmapPart(card) : null].filter(Boolean);
       box.replaceChildren(...parts);
     }
     registry.set(card.id, draw);

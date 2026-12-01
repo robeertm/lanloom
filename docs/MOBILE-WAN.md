@@ -41,11 +41,38 @@ The record is shown by the control room (under the mobile-router card) and by th
 - **Change timeline.** The cell, band, technology, carrier and state changes of the record, newest first.
 - **Sketch relative to the router.** North up, the router in the middle, the serving base station at its bearing (and distance when known), earlier stations dimmer. Administrators only, and only for stations whose bearing was typed in (`PUT /api/cellular/mast {id, bearing, distance_m?}`), or whose coordinates were typed in together with the router's (`{id, router:{lat,lon}, mast:{lat,lon}}`): the server computes bearing and distance, stores only these two numbers (setting `cellular_masts`, at most 24 stations, keyed by base station or by physical cell id and band) and forgets the coordinates. Without an entry the card shows no position at all.
 
+## The map (optional)
+
+Under the sketch, administrators find a collapsed part **Map**. It is opt-in and does nothing until you bring something of your own. Lanloom ships **no map data and no cell data**, and the page loads nothing from a map service (the content security policy keeps `connect-src 'self'`). The map library, the tile reader, the fonts and the symbols are files of Lanloom itself (`lanloom/web/vendor/`, licences in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)); they are fetched by the browser only when the part is opened.
+
+| You bring | What you get |
+|---|---|
+| nothing | the part explains the two options below; the sketch keeps working |
+| a **tile file** | a base map under the markers |
+| a **cell list** | the serving mast, the masts around it and the range of the serving mast, on a plain background or on your tile file |
+| both | the full picture; the router is drawn at the bearing and distance you entered for the mast |
+
+**Tile file.** A vector base map in the PMTiles format (version 3) with the layer scheme of the Protomaps basemap (any regional extract works). Upload it in the part (the upload is checked: header, tile type, size; at most 4096 MB, `LANLOOM_CELLMAP_MAX_MB` changes the cap) or, better for large files, put it into the data folder as `cellmap/tiles.pmtiles`. The browser reads it in small pieces with HTTP range requests from Lanloom itself (`GET /api/cellmap/tiles.pmtiles`, administrators only). The attribution text on the map is the one the file carries in its own metadata, shown as plain text; the map never shows a text you did not supply except the notice about the cell data.
+
+**Cell list.** A local copy of the public cell database of one country, which gives the positions of base stations. Two ways, both administrators only:
+
+1. Put the provider's CSV files (plain or gzip, columns `radio, mcc, net, area, cell, unit, lon, lat, range, samples, …`) into `cellmap/cells/` in the data folder and press *Import files*. Lanloom reads them into a local SQLite file (`cellmap/cells.sqlite`); nothing leaves the host.
+2. Store **your own token** of the provider (*Save token*; encrypted at rest like every secret of Lanloom, never shown again, never in an audit line) and press *Download country list* with the three-digit country code (MCC). This is the **only connection the feature can make**: one HTTPS download of one file from the provider's host, size capped, no redirect to anywhere else, and only on that button. The provider's own daily limits apply. Lanloom has no token of its own and uses none for you.
+
+*Remove cell list* deletes the SQLite file and the CSV files. Positions come from the list only: the serving cell is found by its cell identity (or by its base station for LTE), the masts around it within about six kilometres are grouped per base station. A serving cell that is not in the list gives no picture (the part says so).
+
+**Licences, always visible.** Beside every map that shows cell positions the part names the data and its licence: *Cell positions: OpenCelliD, CC BY-SA 4.0*; the line also carries the attribution text of your tile file (extracts of community-mapped data are usually under the Open Database License and require it). Cell data under a share-alike licence never enters this repository or the image, and Lanloom does not redistribute what you download.
+
+**The router's place.** Lanloom still stores no coordinates. When a mast has been placed with a bearing (and a distance) in the sketch, the map draws the router at that bearing and distance from the mast's listed position - an estimate, labelled as one, computed for the answer and not kept.
+
+**Sample network.** The demo shows invented positions at an invented place in open water, on a plain background (no tile file ships). The sample is generated in code; no real cell, place or coordinate of any network is in the repository.
+
 ## Privacy
 
 - **Cell identity, tracking area, physical cell id and channel number** reveal where a router stands. They are in the answer for administrators only; everyone else sees technology, bands, bandwidth and signal.
 - No adapter reads text messages, the SIM's phone number, subscriber or equipment identities, or the device's settings; each allow-list names its few read pages and a test proves that nothing else can be sent.
 - The signal line and the change list are kept in memory; a restart starts it fresh. Nothing is written to disk, and no cell, map or tower data is shipped with Lanloom. A position exists only as a bearing and a distance an administrator typed in; typed coordinates are never stored or logged.
+- The optional map ([above](#the-map-optional)) is the exception that you switch on yourself: the tile file and the cell list you supply sit in the data folder, readable by administrators only (every route refuses everybody else). The router's own place is never stored, only drawn from the mast's listed place and the bearing and distance you entered.
 
 ## Adding a device class
 
