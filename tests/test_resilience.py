@@ -333,7 +333,10 @@ def test_own_power_and_spare_on_a_leaf_device_are_shown_but_do_not_count(demo):
     app, as_ = demo
     c = as_("operator")
     washer = "d-024c4c00003c"
-    before = c.get("/api/resilience").json()
+    engine, t0 = app.state.ll.core.resilience, time.time()
+    # both readings at the same instant and recomputed: the route's 60 s cache answered "before" from an earlier test and "after"
+    # from a later clock, so a reading that ages with time (a late backup, an outage window) moved the score by one in CI
+    before = engine.result(now=t0, fresh=True)
     r = c.put("/api/resilience/part/" + washer, json={"power": "mains", "spare": "none"}, headers=HDR)
     assert r.status_code == 200
     try:
@@ -344,7 +347,7 @@ def test_own_power_and_spare_on_a_leaf_device_are_shown_but_do_not_count(demo):
         assert axes["spare"]["why"][-1]["key"] == "leaf_not_counted"
         assert not part.get("rec") or part["rec"]["axis"] not in ("power", "spare")
         assert part["risk"] <= 30
-        after = c.get("/api/resilience").json()
+        after = engine.result(now=t0, fresh=True)
         assert after["score"]["score"] == before["score"]["score"] and after["ranked_n"] == before["ranked_n"]
     finally:
         c.put("/api/resilience/part/" + washer, json={"power": None, "spare": None}, headers=HDR)
