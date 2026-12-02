@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.72.2] – 2026-12-02
+
+1.72.1 below was not released on its own; it is part of this release.
+
 ### Fixed
 - Network: **a switch no longer drops to the "behind the gateway" guess for a minute every few minutes.** When one controller reading left out the cable of a network device (for example a firewall the controller lists as a client of the switch port facing it), the cable disappeared until the next reading: the board was rebuilt with a dashed LAN line, the front view lost the uplink marker and the failure chain said *no known port, behind the gateway*. The last resolved wired cable of a switch, access point or router now stays for up to ten minutes when a reading leaves it out, and the log notes it once per gap. A cable seen elsewhere, manual entries and wireless links are never held ([docs/TOPOLOGY.md](docs/TOPOLOGY.md)).
 
