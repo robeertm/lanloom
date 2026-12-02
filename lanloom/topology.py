@@ -12,6 +12,9 @@ Sources and their fixed order of precedence (the first one that knows a device w
 4. ``lldp``        - LLDP neighbours read over SNMP (links between switches, access points, routers);
 5. ``fdb``         - the forwarding database of a switch over SNMP (which hardware address was learned on which port).
 
+A cable of a network device that one reading leaves out is kept for a while (``hold()``, the caller keeps the memory): a
+controller that lists the gateway as a client of the switch port only now and then must not rebuild the views (#45).
+
 A gateway that a controller lists as a wired client of a switch port is turned around: the gateway is the root, so the
 switch hangs on the gateway and that port is the switch's own port (the same reading as the forwarding-database case).
 
@@ -35,7 +38,7 @@ After the winners are chosen:
   device. A manual entry and a hypervisor link are never moved; more than one candidate repeater changes nothing.
 
 Core module (stage 2, see docs/ARCHITECTURE-CORE.md): standard library only, no imports from this package, so a downstream
-application can vendor the file unchanged. Stable API = 1: resolve(), subtree(), norm_mac(), is_virtual_mac(), clean_port(),
+application can vendor the file unchanged. Stable API = 1: resolve(), hold(), subtree(), norm_mac(), is_virtual_mac(), clean_port(),
 port_key(), ORDER, MEDIA, BANDS, INFRA_KINDS. Breaking changes raise API.
 """
 import re
@@ -48,6 +51,7 @@ MEDIA = ("wired", "radio", "virtual")
 BANDS = ("2.4ghz", "5ghz", "6ghz")
 INFRA_KINDS = ("router", "switch", "ap")
 STALE_S = 1800.0          # observations older than this are ignored (sources refresh every minute)
+HOLD_S = 600.0            # a network device's cable that one reading left out stays this long (two full controller reads)
 TRUNK_MACS = 12           # a forwarding-database port with this many addresses and no infrastructure is a trunk
 PORT_MAX = 24             # length limit of a port label
 KIND_RANK = {"router": 0, "switch": 1, "ap": 2}
@@ -453,10 +457,64 @@ def resolve(devices, manual=None, observations=None, now=None) -> dict:
         children[p].sort(key=lambda c: (port_key(links[c]["port"]), links[c]["medium"] or "", c))
     used = set(links) | {l["parent"] for l in links.values()}
     nodes = {vid: n for vid, n in ix.nodes.items() if vid in used}
-    sig = repr(sorted((c, l["parent"], l["port"], l["own_port"], l["medium"], l["source"], l["reason"]) for c, l in links.items()))
+    sig = _signature(links)
     return {"links": links, "nodes": nodes, "children": children, "trunks": trunks,
             "unknown": [{"parent": p, "port": port, "count": n} for (p, port), n in sorted(unknown.items(), key=lambda kv: (kv[0][0], port_key(kv[0][1])))],
             "infra": sorted(ix.infra & used), "signature": sig}
+
+
+def _signature(links: dict) -> str:
+    return repr(sorted((c, l["parent"], l["port"], l["own_port"], l["medium"], l["source"], l["reason"]) for c, l in links.items()))
+
+
+def hold(topo: dict, memory: dict, now: float, exists, hold_s: float = HOLD_S) -> dict:
+    """Keeps the wired cable of a network device (switch, access point, router) that one reading briefly left out (#45).
+
+    ``memory`` {child: {"link": link, "seen": time}} is the caller's store, updated in place: every wired, not manual
+    link of an infrastructure device is noted with the time it was last resolved. A noted link that is missing from
+    ``topo`` comes back for up to ``hold_s`` seconds after it was last seen, marked ``held``, when both ends still exist
+    (``exists(id)``, or a virtual node of ``topo``) and it closes no loop; a link the sources resolve differently always
+    wins. The signature stays that of the held picture, so a reading that misses a cable for a minute does not rebuild
+    the views. Returns ``topo`` itself when nothing is held, else a copy with the held links, children and infra."""
+    links = topo.get("links") or {}
+    infra = set(topo.get("infra") or [])
+    for child, l in links.items():
+        if l.get("held"):
+            continue
+        if l.get("source") != "manual" and l.get("medium") in (None, "wired") and child in infra:
+            memory[child] = {"link": dict(l), "seen": now}
+        else:
+            memory.pop(child, None)              # a manual, radio or virtual link, or no infrastructure: nothing to hold
+    nodes = topo.get("nodes") or {}
+    back = {}
+    for child, m in sorted(memory.items()):
+        if child in links:
+            continue
+        link = m["link"]
+        parent = link.get("parent")
+        if now - m["seen"] > hold_s or not (exists(child) or child in nodes) or not (exists(parent) or parent in nodes):
+            continue
+        node, guard = parent, 0
+        while node is not None and node != child and guard < 10000:
+            node, guard = ((links.get(node) or back.get(node)) or {}).get("parent"), guard + 1
+        if node == child:
+            continue
+        back[child] = dict(link, held=True, age_s=round(max(0.0, now - m["seen"]), 1) + (link.get("age_s") or 0.0))
+    for child in [c for c, m in memory.items() if now - m["seen"] > hold_s]:
+        del memory[child]
+    if not back:
+        return topo
+    out = dict(topo)
+    out["links"] = dict(links, **back)
+    children = {p: list(cs) for p, cs in (topo.get("children") or {}).items()}
+    for child, l in back.items():
+        children.setdefault(l["parent"], []).append(child)
+    for p in children:
+        children[p].sort(key=lambda c: (port_key(out["links"][c]["port"]), out["links"][c]["medium"] or "", c))
+    out["children"] = children
+    out["infra"] = sorted(infra | set(back))
+    out["signature"] = _signature(out["links"])
+    return out
 
 
 def _agrees(o, c) -> bool:

@@ -167,6 +167,8 @@ class Core:
         self._ports_light: dict = {}       # integration id -> last time the light poll carried ports
         self._topo_cache = None            # (key, resolved topology)
         self._topo_sig = ""
+        self._topo_held = {}               # child -> last resolved wired cable of a network device (topology.hold)
+        self._topo_held_logged = set()
         self._manual_ver = 0
         self.structure_version = 0
         self.last_frame: dict = {}
@@ -1063,6 +1065,13 @@ class Core:
             return self._topo_cache[1]
         devices = [self.device_view(d) for d in self.store.devices()]
         topo = topology.resolve(devices, self.manual_links(), self.topo_obs)
+        ids = {d["id"] for d in devices}
+        topo = topology.hold(topo, self._topo_held, time.time(), ids.__contains__, topology.HOLD_S)
+        held = {c for c, l in topo["links"].items() if l.get("held")}
+        for child in sorted(held - self._topo_held_logged):      # once per gap: which reading left the cable out shows in the log
+            log.info("topology: the cable of %s to %s is missing from the latest reading, the last one is kept for up to %d s",
+                     child, topo["links"][child]["parent"], int(topology.HOLD_S))
+        self._topo_held_logged = held
         self._topo_cache = (key, topo)
         return topo
 
@@ -1602,6 +1611,7 @@ class Core:
         self.topo_obs.pop("int:%d" % integ_id, None)
         self.live_cfg.pop(integ_id, None)
         self._topo_cache = None
+        self._topo_held.clear()            # a removed source's cables are gone, not left out by one reading
         self.source_status.pop("int:%d" % integ_id, None)
         self.structure_version += 1
         return ok
@@ -1937,6 +1947,7 @@ class Core:
         for key in [k for k in self.source_status if k.startswith("int:")]:
             self.source_status.pop(key, None)
         self._topo_cache = None
+        self._topo_held.clear()
         self._ident_cache = None
         self._manual_ver += 1
         self.structure_version += 1
