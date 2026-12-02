@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.72.1] – 2026-12-02
+
 ### Changed
 - Nightly report, *Availability*: **a wobbly line you ticked off no longer comes back every morning with the same count.** The section is built from the last 7 days, so the same gaps named the same device again each day until they aged out, unticked, which read like something new had happened. A line ticked off in a report (of the last 7 days) is now no point in the next reports while nothing new happens; it is only named in one quiet line *ticked off earlier, nothing new since*. A gap that starts after the report it was ticked in makes it a point again, as *… was away 2 more times since you ticked it off (21 in 7 days)*; tick it again and it is quiet again, untick it and it is an ordinary point. The 7-day window, the wobbly rule and the sums stay the same. All six languages.
 
