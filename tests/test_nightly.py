@@ -257,6 +257,85 @@ def test_availability_section_leaves_out_a_device_marked_often_switched_off(tmp_
     assert ar._build(ctx)["summary"]["vars"]["n"] == 4                    # only the laptop's gaps are in the sum
 
 
+def _gaps(c, av, dev, s0, pattern="uudu" * 4 + "uu"):
+    for k, ch in enumerate(pattern):
+        c.availability.sample("dev:" + dev, ch == "u", (s0 + k) * av.SLOT_S + 10)
+    return s0 + len(pattern)
+
+
+def _avail_items(report):
+    return [i for s in report["sections"] if s["id"] == "availability" for i in s["items"]]
+
+
+def test_a_ticked_wobbly_line_stays_quiet_until_a_new_gap(tmp_path):
+    """lanloom#46: a wobbly line ticked off in one report is no point in the next ones while its gaps are the same; a new
+    gap after the tick makes it a point again, with the gaps since the tick."""
+    from lanloom import availability as av
+    clock = Clock(at(2026, 11, 22, 3, 0))
+    c, rep = make(tmp_path, clock)
+    lap = add_device(c, 20, "Office laptop")
+    nas = add_device(c, 21, "Storage box")
+    s0 = int(clock.t // av.SLOT_S)
+    for dev in (lap, nas):
+        end = _gaps(c, av, dev, s0)                              # four separate gaps for both
+    until1 = (end + 2) * av.SLOT_S
+    r1 = rep.assemble(until1 - 86400, until1, None, "2026-11-22", [])
+    wob1 = sorted(i["vars"]["name"] for i in _avail_items(r1) if i["key"] == "avail.report.wobbly" and i["point"])
+    assert wob1 == ["Office laptop", "Storage box"]
+    rep.save(r1)
+    rep.mark_item("2026-11-22", "av-wob:dev:" + lap, True)       # the laptop is looked at, the storage box is not
+    for k in range(12 * 24):                                     # a quiet day after the report for both
+        for dev in (lap, nas):
+            c.availability.sample("dev:" + dev, True, (end + 2 + k) * av.SLOT_S + 10)
+    until2 = until1 + 86400
+    clock.t = until2
+    r2 = rep.assemble(until1, until2, rep.latest(), "2026-11-23", [])
+    items2 = _avail_items(r2)
+    named = [(i["key"], i["vars"].get("name"), i["point"]) for i in items2 if i["key"].startswith("avail.report.wobbly")]
+    assert named == [("avail.report.wobbly", "Storage box", True)]        # without a tick the reminder stays
+    seen = [i for i in items2 if i["key"] == "avail.report.seen"]
+    assert len(seen) == 1 and seen[0]["point"] is False and seen[0]["vars"]["n"] == 1 and seen[0]["vars"]["names"] == "Office laptop"
+    assert r2["points"] == r1["points"] - 1
+    assert section(r2, "availability")["summary"]["vars"]["n"] == 8                # the 7-day sums stay as they are
+    rep.save(r2)
+    s3 = until2 // av.SLOT_S
+    _gaps(c, av, lap, int(s3), "uduud" + "u" * 4)                # two new gaps after the tick
+    until3 = until2 + 86400
+    clock.t = until3
+    for k in range(int(s3) + 9, int(until3 // av.SLOT_S) + 1):
+        c.availability.sample("dev:" + lap, True, k * av.SLOT_S + 10)
+    r3 = rep.assemble(until2, until3, rep.latest(), "2026-11-24", [])      # the tick of the first report still counts
+    more = [i for i in _avail_items(r3) if i["key"] == "avail.report.wobbly_more"]
+    assert len(more) == 1 and more[0]["point"] and more[0]["id"] == "av-wob:dev:" + lap
+    assert more[0]["vars"]["more"] == 2 and more[0]["vars"]["n"] == 6
+    assert not [i for i in _avail_items(r3) if i["key"] == "avail.report.seen"]
+    rep.save(r3)
+    rep.mark_item("2026-11-24", "av-wob:dev:" + lap, True)       # ticked again: quiet again
+    clock.t = until3 + 86400
+    r4 = rep.assemble(until3, until3 + 86400, rep.latest(), "2026-11-25", [])
+    assert [i["vars"]["names"] for i in _avail_items(r4) if i["key"] == "avail.report.seen"] == ["Office laptop"]
+    rep.mark_item("2026-11-24", "av-wob:dev:" + lap, False)      # untick: the line is a point again
+    rep.mark_item("2026-11-22", "av-wob:dev:" + lap, False)
+    r5 = rep.assemble(until3, until3 + 86400, rep.latest(), "2026-11-25", [])
+    assert "Office laptop" in [i["vars"].get("name") for i in _avail_items(r5) if i["key"] == "avail.report.wobbly"]
+
+
+def test_ticked_wobbly_texts_in_every_language():
+    from lanloom import textfmt
+    langs = textfmt.languages()
+    assert len(langs) >= 6
+    seen = contrib.item("av-seen", "avail.report.seen", "info", False, n=2, names="Office laptop, Storage box")
+    more = contrib.item("av-wob:dev:x", "avail.report.wobbly_more", "warn", True, name="Office laptop", more=2, n=21)
+    one = contrib.item("av-wob:dev:x", "avail.report.wobbly_more", "warn", True, name="Office laptop", more=1, n=4)
+    for lang in langs:
+        rr = render.Renderer(lang, Z, "2026-11-23")
+        for it in (seen, more, one):
+            line = rr.line(it)
+            assert "{" not in line and "}" not in line and "avail.report." not in line, (lang, line)
+            assert "Office laptop" in line
+        assert "21" in rr.line(more) and "2" in rr.line(more)
+
+
 def test_marked_device_back_after_a_short_nap_writes_no_back_row(tmp_path, monkeypatch):
     clock = Clock(at(2026, 11, 15, 20, 0))
     c, rep = make(tmp_path, clock)

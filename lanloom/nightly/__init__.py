@@ -51,6 +51,7 @@ WATCH_EVERY_S = 60
 HEARTBEAT_WRITE_S = 300            # the heartbeat (only read to tell the downtime at the next start) is written this often
 LOOP_EVERY_S = 30
 DELIVERY_RETRIES = 3
+TICK_MEMORY_S = 7 * 86400     # ticks of reports this young reach the next report (a section may keep a ticked line quiet)
 DELIVERY_RETRY_S = 900
 DAY_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z")
 TIME_RE = re.compile(r"\A([01]\d|2[0-3]):([0-5]\d)\Z")
@@ -331,7 +332,7 @@ class Reports:
     def assemble(self, since: float, until: float, prev: Optional[dict], day: str, certs: list, catch_up: bool = False,
                  planned: Optional[float] = None, preview: bool = False) -> dict:
         ctx = Ctx(core=self.core, journal=self.journal, since=since, until=until, prev=prev, certs=certs,
-                  update=self._update(), data_dir=self.data_dir)
+                  update=self._update(), data_dir=self.data_dir, ticked=self._ticked(until - TICK_MEMORY_S))
         sections = []
         for c in list(REGISTRY):
             try:
@@ -406,6 +407,18 @@ class Reports:
 
     def _marks(self, day: str) -> dict:
         return {r["item"]: r["done"] for r in self.store.query("SELECT item, done FROM report_marks WHERE day=?", (day,))}
+
+    def _ticked(self, after: float) -> dict:
+        """Ticks a section may carry into the next report (lanloom#46): {item id: the "until" of the newest saved report,
+        ending after ``after``, in which the item is ticked off}. A tick belongs to one report; this only tells a section
+        what a person has already looked at."""
+        try:
+            rows = self.store.query("SELECT m.item AS item, MAX(r.until) AS until FROM report_marks m JOIN reports r ON r.day = m.day "
+                                    "WHERE r.until > ? GROUP BY m.item", (after,))
+        except Exception:
+            log.exception("nightly report: reading the ticks failed")
+            return {}
+        return {r["item"]: float(r["until"]) for r in rows if r["until"] is not None}
 
     def summary_rows(self) -> list:
         out = []

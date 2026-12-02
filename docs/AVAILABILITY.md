@@ -91,6 +91,12 @@ last 7 days, the gaps in all, the typical repair time, and every wobbly device a
 *often switched off* is not part of this section. The single outages of the night are in the *Devices* section; this one
 is the trend behind them.
 
+Once you tick off a wobbly line, the next reports keep it quiet as long as nothing new happens: it is no point any more
+and only named in one line *ticked off earlier, nothing new since*. A gap that starts after the report you ticked it in
+makes it a point again, as *… was away N more times since you ticked it off (M in 7 days)*; tick it again and it is quiet
+again, untick it and it is an ordinary point. Ticks of reports from the last 7 days count. The 7-day window, the
+wobbly rule (three or more gaps) and the sums of the section stay the same.
+
 ## What is stored
 
 | Table | Content | Size |
