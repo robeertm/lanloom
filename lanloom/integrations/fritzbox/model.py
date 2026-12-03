@@ -16,8 +16,12 @@ Collected replies (every key is optional)::
     lan       {ip, mask, dhcp, first, last}          LANHostConfigManagement GetInfo
     lan_mac   hardware address of the box' LAN side  LANEthernetInterfaceConfig GetInfo
     wans      [{kind, status, uptime_s, error}]      WANIPConnection / WANPPPConnection GetStatusInfo
-    hosts     [{ip, mac, active, name, interface, port, speed, guest, model}]   the host list (every device the box knows)
-    mesh      {schema_version, nodes: [...]}          the mesh topology (JSON)
+    ui        {update, version}                      UserInterface GetInfo: a new firmware is offered for the box (and which
+                                                     version; the download address is never read)
+    hosts     [{ip, mac, active, name, interface, port, speed, guest, model, update}]   the host list (every device the box
+                                                     knows; ``update`` = the box offers a new firmware for that device)
+    mesh      {schema_version, nodes: [...]}          the mesh topology (JSON, every schema version from 1.0 to 8.7: a field a
+                                                     version does not have is unknown, never 0)
     wlan      {aps, clients}                         the wireless side (XF3), see below
     internet  {link, dsl, fiber, flow, ipv6}         the state of the internet line (XF4), see below
     denied    [area, ...]                            areas the account may not read (device, lan, wan, mesh, wlan, guest,
@@ -51,7 +55,10 @@ exactly a home network and a guest network and knows no VLANs. Its range is read
 
 It builds::
 
-    equipment     the box and the mesh devices that are not the box (repeaters, powerline), with uplink and state
+    equipment     the box, the mesh devices that are not the box (repeaters, powerline) and the switches the box learned over
+                  LLDP, with uplink (port, medium, link rate in kbit/s, wireless signal in dBm), state, radios (channel,
+                  width, utilisation, noise per access point interface) and whether a new firmware is offered
+    ports         the LAN ports of the box, the repeaters and the LLDP switches (link, speed, uplink, loop block)
     devices       every host of the box with network, parent device, port or radio band, online flag
     networks      the home network with address range and DHCP
     wans          the internet connection and its state
@@ -66,6 +73,7 @@ import ipaddress
 import re
 import xml.etree.ElementTree as ET
 
+from ... import wifisignal
 from ...sources._ctlmap import _unique, ip_str, name_str, norm_mac
 
 SALT = "lanloom-fritzbox:"
@@ -146,6 +154,51 @@ def _list(value) -> list:
     return [v for v in value[:MAX_ITEMS] if isinstance(v, dict)] if isinstance(value, list) else []
 
 
+# Field readers of the mesh list. A field a schema version does not have, null, 255 ("unknown" in the schema) or a value that
+# cannot be a reading is None - never 0, so "unknown" never shows up as a dead link or a silent radio.
+UNKNOWN_BYTE = 255
+MAX_KBPS = 100_000_000              # 100 Gbit/s: more is not a link rate but a broken field
+
+
+def _int(value):
+    n = num(value)
+    return int(n) if isinstance(n, (int, float)) and n == int(n) else None
+
+
+def kbps(value):
+    """A link rate in kbit/s (the unit of the mesh list), None when it is missing, 0 or senseless."""
+    n = _int(value)
+    return n if n is not None and 0 < n <= MAX_KBPS else None
+
+
+def percent(value):
+    """A percentage 0..100; 255 (the schema's "unknown") and everything else is None."""
+    n = _int(value)
+    return n if n is not None and 0 <= n <= 100 else None
+
+
+def rcpi_dbm(value):
+    """Receive channel power (RCPI, IEEE 802.11 encoding 0..220 in steps of half a dB: dBm = RCPI/2 - 110) as whole dBm.
+    255 is "unknown"; a negative number is taken as dBm already (some firmware versions); both go through the one cleaning
+    rule of the signal readings (-100..-10, else None)."""
+    n = _int(value)
+    if n is None or n == UNKNOWN_BYTE:
+        return None
+    return wifisignal.clean(n / 2.0 - 110 if 0 <= n <= 220 else n if n < 0 else None)
+
+
+def rsni_db(value):
+    """Receive signal to noise indicator (RSNI, IEEE 802.11 encoding: dB = RSNI/2 - 10) in dB, one decimal; 255 is unknown."""
+    n = _int(value)
+    return round(n / 2.0 - 10, 1) if n is not None and 0 <= n <= 220 else None
+
+
+def width_mhz(value):
+    """``80 MHz`` -> 80 (``80+80 MHz`` -> 160); None for ``INVALID``, null or anything else."""
+    m = re.fullmatch(r"(\d{2,3})(?:\+(\d{2,3}))? ?MHz", str(value or "").strip(), re.I)
+    return int(m.group(1)) + int(m.group(2) or 0) if m else None
+
+
 # ---------------------------------------------------------------------------- parsers (bytes -> dicts)
 def _xml_root(data):
     if isinstance(data, bytes):
@@ -200,7 +253,8 @@ def parse_hostlist(data) -> list:
         out.append({"ip": f.get("IPAddress"), "mac": f.get("MACAddress"), "active": flag(f.get("Active")),
                     "name": f.get("HostName") or f.get("FriendlyName"), "interface": f.get("InterfaceType"),
                     "port": num(f.get("X_AVM-DE_Port")), "speed": num(f.get("X_AVM-DE_Speed")),
-                    "guest": flag(f.get("X_AVM-DE_Guest")), "model": f.get("X_AVM-DE_Model")})
+                    "guest": flag(f.get("X_AVM-DE_Guest")), "model": f.get("X_AVM-DE_Model"),
+                    "update": flag(f.get("X_AVM-DE_UpdateAvailable"))})
     return out
 
 
@@ -471,13 +525,52 @@ def fritzos_version(software):
     return "%d.%s" % (int(m.group(1)), m.group(2)) if m else text(software, 32)
 
 
+def _chassis(n):
+    """Chassis id of a node as a hardware address (LLDP chassis id of subtype MAC address), None otherwise."""
+    d = n.get("device_id")
+    if isinstance(d, dict) and str(d.get("subtype") or "").upper() == "MAC_ADDRESS":
+        return norm_mac(d.get("value"))
+    return None
+
+
+def _caps(n) -> set:
+    out = set()
+    for key in ("device_capabilities", "enabled_device_capabilities"):
+        rows = n.get(key)
+        out |= {str(c).strip().lower() for c in rows[:32] if isinstance(c, str)} if isinstance(rows, list) else set()
+    return out
+
+
+def _iface(i) -> dict:
+    """One interface of a node: what the faceplate and the radio view need. Fields of the other kind stay None."""
+    name = text(i.get("name"), 32)
+    typ = str(i.get("type") or "").upper()
+    ch = _d(i.get("current_channel_info"))
+    out = {"uid": text(i.get("uid"), 64), "name": name, "type": typ, "port": _iface_port(name), "band": _iface_band(name),
+           "link": flag(i.get("link_detected")), "rate": kbps(i.get("cur_data_rate")), "upstream": flag(i.get("is_upstream")),
+           "blocked": str(i.get("blocking_state") or "").upper() == "BLOCKED", "lldp": flag(i.get("lldp_active")),
+           "opmode": str(i.get("opmode") or "").upper(), "ssid": text(i.get("ssid"), 32), "channel": _int(i.get("current_channel")),
+           "width": width_mhz(ch.get("channel_width")), "util": percent(i.get("channel_utilization")),
+           "noise": rcpi_dbm(i.get("anpi"))}
+    if out["channel"] is not None and not 0 < out["channel"] < 400:
+        out["channel"] = None
+    return out
+
+
 def mesh_graph(mesh) -> dict:
     """Parsed mesh topology: ``{"nodes": {uid: node}, "links": [...], "root": uid, "parent": {uid: link info}}``.
 
-    A node is ``{uid, mac, macs, ip, name, model, firmware, role, meshed}``. A link carries the two node uids and the
-    two interface names; it is oriented from the box (the mesh master) outwards, whatever order the document lists the
-    two ends in. Links that are not connected are ignored. Empty graph when the document has no usable nodes."""
-    out = {"nodes": {}, "links": [], "root": None, "parent": {}, "schema": None}
+    A node is ``{uid, mac, macs, chassis, ip, name, model, firmware, role, meshed, lldp, switch, ifaces, ifdata}``. A link
+    carries the two node uids, the two interface names and uids and the readings of the link (rates in kbit/s, wireless
+    receive power and signal-to-noise, availability); it is oriented from the box (the mesh master) outwards, whatever order
+    the document lists the two ends in. Links that are not connected are ignored. Empty graph when the document has no
+    usable nodes.
+
+    Fields follow the AVM mesh schema (``Mesh-Topology_Schema_v8.7.json``): ``node_links[]`` ``cur_data_rate_rx`` is the rate
+    from node 2 to node 1 and ``cur_data_rate_tx`` from node 1 to node 2 (kbit/s), ``rx_rcpi`` is the power measured at node 1,
+    ``tx_rcpi`` the one measured at node 2, ``learned_via_lldp`` marks a cable the box learned over LLDP. Older schema versions
+    lack some of these; a missing field is None."""
+    out = {"nodes": {}, "links": [], "root": None, "parent": {}, "schema": None, "if_links": {}}
     m = _d(mesh)
     out["schema"] = text(m.get("schema_version"), 16)
     ifaces = {}                                                  # interface uid -> (node uid, interface)
@@ -486,11 +579,16 @@ def mesh_graph(mesh) -> dict:
         if not uid or uid in out["nodes"]:
             continue
         macs = {norm_mac(n.get("device_mac_address"))} - {None}
+        chassis = _chassis(n)
+        if chassis:
+            macs.add(chassis)
         role = str(n.get("mesh_role") or "").lower()
-        node = {"uid": uid, "mac": norm_mac(n.get("device_mac_address")), "ip": _node_ip(n),
+        node = {"uid": uid, "mac": norm_mac(n.get("device_mac_address")), "chassis": chassis, "ip": _node_ip(n),
                 "name": text(n.get("device_name"), 64), "model": text(n.get("device_model"), 48),
                 "firmware": fritzos_version(n.get("device_firmware_version")), "role": role,
-                "meshed": bool(n.get("is_meshed")) or role in ("master", "slave"), "ifaces": [], "macs": macs}
+                "meshed": bool(n.get("is_meshed")) or role in ("master", "slave"), "ifaces": [], "ifdata": {}, "macs": macs,
+                "lldp": bool(text(n.get("device_name_lldp"), 64)),
+                "klass": str(n.get("device_class_user") or n.get("device_class") or "").upper(), "caps": _caps(n)}
         for i in _list(n.get("node_interfaces")):
             iu = text(i.get("uid"), 64)
             if norm_mac(i.get("mac_address")):
@@ -498,6 +596,7 @@ def mesh_graph(mesh) -> dict:
             if iu:
                 ifaces[iu] = (uid, text(i.get("name"), 32))
                 node["ifaces"].append(iu)
+                node["ifdata"][iu] = _iface(i)
         out["nodes"][uid] = node
     seen = set()
     for n in _list(m.get("nodes")):
@@ -511,8 +610,18 @@ def mesh_graph(mesh) -> dict:
                 seen.add(key)
                 if str(lk.get("state") or "CONNECTED").upper() != "CONNECTED":
                     continue
-                out["links"].append({"a": a, "b": b, "ia": (ifaces.get(ia) or (None, None))[1],
-                                     "ib": (ifaces.get(ib) or (None, None))[1], "type": str(lk.get("type") or "").upper()})
+                row = {"a": a, "b": b, "ia": (ifaces.get(ia) or (None, None))[1], "ib": (ifaces.get(ib) or (None, None))[1],
+                       "ua": ia, "ub": ib, "type": str(lk.get("type") or "").upper(),
+                       "lldp": flag(lk.get("learned_via_lldp")) is True,
+                       "rate_rx": kbps(lk.get("cur_data_rate_rx")), "rate_tx": kbps(lk.get("cur_data_rate_tx")),
+                       "max_rx": kbps(lk.get("max_data_rate_rx")), "max_tx": kbps(lk.get("max_data_rate_tx")),
+                       "avail_rx": percent(lk.get("cur_availability_rx")), "avail_tx": percent(lk.get("cur_availability_tx")),
+                       "rcpi_1": rcpi_dbm(lk.get("rx_rcpi")), "rcpi_2": rcpi_dbm(lk.get("tx_rcpi")),
+                       "rsni_1": rsni_db(lk.get("rx_rsni")), "rsni_2": rsni_db(lk.get("tx_rsni"))}
+                out["links"].append(row)
+                for u in (ia, ib):
+                    if u:
+                        out["if_links"].setdefault(u, []).append(row)
     masters = [u for u, n in out["nodes"].items() if n["role"] == "master"]
     out["root"] = masters[0] if masters else None
     if out["root"]:                                              # breadth first from the box: the parent is the nearer end
@@ -524,10 +633,29 @@ def mesh_graph(mesh) -> dict:
                     for here, there, ih, it in ((lk["a"], lk["b"], lk["ia"], lk["ib"]), (lk["b"], lk["a"], lk["ib"], lk["ia"])):
                         if here == cur and there not in reached:
                             reached.add(there)
-                            out["parent"][there] = {"node": here, "parent_if": ih, "own_if": it, "type": lk["type"]}
+                            out["parent"][there] = {"node": here, "parent_if": ih, "own_if": it, "type": lk["type"],
+                                                    "facts": link_facts(lk, here == lk["a"]), "lldp": lk["lldp"]}
                             nxt.append(there)
             frontier = nxt
+    for uid, n in out["nodes"].items():                          # a switch the box learned over LLDP (not a mesh device)
+        n["switch"] = bool(not n["meshed"] and uid in out["parent"] and (n["klass"] == "NETWORK_SWITCH"
+                           or ((n["lldp"] or out["parent"][uid]["lldp"]) and "bridge" in n["caps"])))
     return out
+
+
+def link_facts(lk: dict, parent_is_first: bool) -> dict:
+    """The readings of a link seen from the parent (the end nearer to the box): rates toward the child (``down``) and from it
+    (``up``) in kbit/s, the wireless receive power at the parent (the access point's reading of its client, W2) with the
+    child's reading as a fallback, the signal-to-noise at the same end and the lower of the two availabilities (percent). ``None`` for every reading the box did not give."""
+    if parent_is_first:       # parent is node 1: tx = node 1 -> node 2 = down; rx at node 1 = the parent's reading
+        down, up, mdown, mup = lk["rate_tx"], lk["rate_rx"], lk["max_tx"], lk["max_rx"]
+        sig, snr = (lk["rcpi_1"], lk["rsni_1"]) if lk["rcpi_1"] is not None else (lk["rcpi_2"], lk["rsni_2"])
+    else:
+        down, up, mdown, mup = lk["rate_rx"], lk["rate_tx"], lk["max_rx"], lk["max_tx"]
+        sig, snr = (lk["rcpi_2"], lk["rsni_2"]) if lk["rcpi_2"] is not None else (lk["rcpi_1"], lk["rsni_1"])
+    known = [v for v in (lk["avail_rx"], lk["avail_tx"]) if v is not None]
+    return {"down": down, "up": up, "max_down": mdown, "max_up": mup, "signal": sig, "snr": snr,
+            "avail": min(known) if known else None}
 
 
 # ---------------------------------------------------------------------------- hosts, equipment
@@ -569,12 +697,14 @@ class _Tree:
         # without the device information (the account may not read it) model and firmware come from the mesh master
         self.box_model = text(info.get("model"), 48) or master.get("model")
         self.box_firmware = text(info.get("firmware"), 32) or master.get("firmware")
-        # meshed devices other than the box: repeaters and powerline adapters of the mesh (also when no link is up)
-        self.equipment_uids = [u for u, n in g["nodes"].items() if n["meshed"] and u != g["root"] and (n["mac"] or n["macs"])]
+        # meshed devices other than the box (repeaters, powerline adapters of the mesh, also when no link is up) and the
+        # switches the box learned over LLDP (a link is the proof that they are there)
+        self.equipment_uids = [u for u, n in g["nodes"].items() if u != g["root"] and (n["mac"] or n["macs"])
+                               and (n["meshed"] or n["switch"])]
 
     def mac_of(self, uid):
         n = self.graph["nodes"][uid]
-        return n["mac"] or next(iter(sorted(n["macs"])), None)
+        return (n["chassis"] if n["switch"] else None) or n["mac"] or next(iter(sorted(n["macs"])), None)
 
     def uplink_of_mac(self, mac):
         """The uplink of the mesh node that owns this hardware address (see ``uplink_of``), None when there is none."""
@@ -582,13 +712,58 @@ class _Tree:
         return self.uplink_of(uid) if uid else None
 
     def uplink_of(self, uid):
-        """(parent mac or None for the box, port on the parent, own port, medium) of a mesh node, or None."""
+        """(parent mac or None for the box, port on the parent, own port, medium, band) of a mesh node, or None."""
         p = self.graph["parent"].get(uid)
         if not p:
             return None
-        parent = self.graph["nodes"][p["node"]]
-        return (None if p["node"] == self.graph["root"] else parent["mac"], _iface_port(p["parent_if"]),
+        return (None if p["node"] == self.graph["root"] else self.mac_of(p["node"]), _iface_port(p["parent_if"]),
                 _iface_port(p["own_if"]), _link_medium(p["type"], p["parent_if"], p["own_if"]), _iface_band(p["parent_if"]) or _iface_band(p["own_if"]))
+
+    def facts_of_mac(self, mac) -> dict:
+        """Readings of the link a node hangs on (see ``link_facts``), empty when it is not in the mesh."""
+        uid = self.by_mac.get(mac)
+        p = self.graph["parent"].get(uid) if uid else None
+        return p["facts"] if p else {}
+
+
+def _view_rates(facts: dict):
+    """Link rates of a link in kbit/s as the topology carries them (only the readings that exist), None when there are none."""
+    out = {k: facts[k] for k in ("down", "up", "max_down", "max_up") if facts.get(k) is not None}
+    return {"down_kbps" if k == "down" else "up_kbps" if k == "up" else k + "_kbps": v for k, v in out.items()} or None
+
+
+def _update_flags(raw, tree: _Tree, hosts: list) -> dict:
+    """node uid -> (offered, version) for every mesh node the host list or the device information says something about."""
+    out = {}
+    ui = _d(raw.get("ui"))
+    if tree.graph["root"] and ui.get("update") is not None:
+        out[tree.graph["root"]] = (ui["update"], text(ui.get("version"), 32) if ui["update"] else None)
+    for h in hosts:
+        uid = tree.by_mac.get(h["mac"])
+        if uid and uid != tree.graph["root"] and h.get("update") is not None:
+            out.setdefault(uid, (h["update"], None))
+    return out
+
+
+def _radios(tree: _Tree, uid: str, equipment: set) -> list:
+    """Access point interfaces of a node as radio cells (guest networks left out): band, channel, width, utilisation, noise,
+    the network name and how many clients hang on it now. One cell per band."""
+    g = tree.graph
+    n = g["nodes"][uid]
+    out, seen = [], set()
+    for iu in n["ifaces"]:
+        d = n["ifdata"][iu]
+        if d["type"] != "WLAN" or not d["opmode"].startswith("AP") or "GUEST" in d["opmode"] or not d["band"] or d["band"] in seen:
+            continue
+        seen.add(d["band"])
+        clients = 0
+        for lk in g["if_links"].get(iu, []):
+            other = lk["b"] if lk["a"] == uid else lk["a"]
+            if (g["parent"].get(other) or {}).get("node") == uid and other not in equipment:
+                clients += 1
+        out.append({"band": d["band"], "channel": d["channel"], "clients": clients, "ssid": d["ssid"], "width": d["width"],
+                    "util": d["util"], "noise": d["noise"]})
+    return out[:6]
 
 
 def _equipment(raw, tree: _Tree, hosts: list) -> tuple:
@@ -598,24 +773,75 @@ def _equipment(raw, tree: _Tree, hosts: list) -> tuple:
     box_id = oid("e", tree.box_mac or "box")
     by_mac = {tree.box_mac: box_id} if tree.box_mac else {}
     active = {h["mac"]: h.get("active") for h in hosts}
+    flags = _update_flags(raw, tree, hosts)
+    eq_uids = set(tree.equipment_uids)
     box_name = text(info.get("model"), 48) or (g["nodes"][g["root"]]["name"] if g["root"] else None) or "?"
+    offered = flags.get(g["root"]) if g["root"] else None
     out = [{"id": box_id, "name": box_name, "kind": "router", "model": tree.box_model, "firmware": tree.box_firmware,
             "mgmt_ip": tree.box_ip, "online": True, "pending": False, "uplink": None,
+            "update_available": offered[0] if offered else None, "update_version": offered[1] if offered else None,
+            "radios": _radios(tree, g["root"], eq_uids) if g["root"] else [],
             "stats": {"cpu": None, "mem": None, "uptime_s": num(info.get("uptime_s")), "clients": None}}]
     macs = {uid: tree.mac_of(uid) for uid in tree.equipment_uids}
     for uid, mac in macs.items():
         by_mac[mac] = oid("e", mac)
+        for other in g["nodes"][uid]["macs"]:                 # every address of a device is that device
+            by_mac.setdefault(other, by_mac[mac])
+    if tree.box_mac and g["root"]:
+        for other in g["nodes"][g["root"]]["macs"]:
+            by_mac.setdefault(other, box_id)
     for uid, mac in macs.items():
         n = g["nodes"][uid]
         up = tree.uplink_of(uid)
         parent = (by_mac.get(up[0]) if up[0] else box_id) if up else None
         seen_active = [active[m] for m in n["macs"] if m in active]
         online = bool(up) or any(seen_active)                # a live link or an active host entry: the device answers
-        out.append({"id": by_mac[mac], "name": n["name"] or n["model"] or "?", "kind": "ap", "model": n["model"],
-                    "firmware": n["firmware"], "mgmt_ip": n["ip"], "online": online, "pending": False,
-                    "uplink": {"device": parent, "port": up[1], "medium": up[3]} if parent else None,
+        offered = flags.get(uid)
+        facts = (g["parent"].get(uid) or {}).get("facts") or {}
+        link = {"device": parent, "port": up[1], "medium": up[3]} if parent else None
+        if link and facts:
+            link.update({k: v for k, v in (("rate_down", facts.get("down")), ("rate_up", facts.get("up")),
+                                           ("signal", facts.get("signal"))) if v is not None})
+        out.append({"id": by_mac[mac], "name": n["name"] or n["model"] or "?", "kind": "switch" if n["switch"] else "ap",
+                    "model": n["model"], "firmware": n["firmware"], "mgmt_ip": n["ip"], "online": online, "pending": False,
+                    "uplink": link, "update_available": offered[0] if offered else None,
+                    "update_version": offered[1] if offered else None,
+                    "radios": [] if n["switch"] else _radios(tree, uid, eq_uids),
                     "stats": {"cpu": None, "mem": None, "uptime_s": None, "clients": None}})
     return out, by_mac
+
+
+def _ports(tree: _Tree, by_mac: dict) -> list:
+    """Faceplate rows for the LAN interfaces of the box, the mesh devices and the LLDP switches: link, speed (Mbit/s), the
+    upstream port, the neighbour device behind the cable, and whether the device blocks the port to break a loop."""
+    g = tree.graph
+    out = []
+    uids = ([g["root"]] if g["root"] else []) + list(tree.equipment_uids)
+    ids = {uid: (by_mac.get(tree.box_mac) if uid == g["root"] else by_mac.get(tree.mac_of(uid))) for uid in uids}
+    for uid in uids:
+        eid, n = ids.get(uid), g["nodes"][uid]
+        if not eid:
+            continue
+        lans = [n["ifdata"][iu] for iu in n["ifaces"] if n["ifdata"][iu]["type"] == "LAN"]
+        seen = set()
+        for d in lans:
+            idx = d["port"] or (1 if len(lans) == 1 else None)
+            if idx is None or idx in seen:
+                continue
+            seen.add(idx)
+            links = g["if_links"].get(d["uid"], [])
+            link = d["link"] if d["link"] is not None else (True if links else None)
+            neighbor = None
+            for lk in links:
+                other = lk["b"] if lk["a"] == uid else lk["a"]
+                if other in ids and ids[other]:
+                    neighbor = ids[other]
+            out.append({"id": oid("p", "%s:%s" % (tree.mac_of(uid) or uid, idx)), "device": eid, "idx": idx, "name": str(idx),
+                        "link": link, "speed": d["rate"] // 1000 if link and d["rate"] and d["rate"] >= 1000 else None,
+                        "media": None, "poe": None, "profile": None, "native_vlan": None, "native_network": None, "tagged": None,
+                        "is_uplink": d["upstream"] is True, "infra": bool(neighbor), "lldp_neighbor": neighbor,
+                        "blocked": bool(d["blocked"]), "rx_bytes": None, "tx_bytes": None})
+    return out[:MAX_ITEMS]
 
 
 def _network(raw, box_ip):
@@ -876,9 +1102,10 @@ AREAS_DENIED = ("device", "lan", "wan", "mesh", "wlan", "guest", "internet")
 
 def findings(state: dict, denied=()) -> list:
     """Plain checks, most important first. Kinds (texts in the translations as fwr.finding.<kind>):
-    ``wan_down``, ``mesh_device_offline``, ``guest_timed`` (the guest access switches itself off), ``no_vlan`` (the box
-    separates only home and guest network, a note while a guest network is there), and a note per area the account may
-    not read (``denied_device``, ``denied_lan``, ``denied_wan``, ``denied_mesh``, ``denied_wlan``, ``denied_guest``, ``denied_internet``),
+    ``wan_down``, ``mesh_device_offline``, ``loop_blocked`` (a device blocks a LAN port to break a loop), ``update_available``
+    (the box offers a new firmware for the box or a mesh device; a note, not an alarm), ``guest_timed`` (the guest access
+    switches itself off), ``no_vlan`` (the box separates only home and guest network, a note while a guest network is there),
+    and a note per area the account may not read (``denied_device``, ``denied_lan``, ``denied_wan``, ``denied_mesh``, ``denied_wlan``, ``denied_guest``, ``denied_internet``),
     and the plain checks of the line (XF4): ``line_snr_low`` (the noise margin of a DSL line is below what the line needs),
     ``fiber_level_low`` / ``fiber_level_high`` (the optical level is near or beyond one of its thresholds)."""
     out = []
@@ -908,6 +1135,13 @@ def findings(state: dict, denied=()) -> list:
             if n.get("timed"):
                 add("guest_timed", "info", n["id"])
             add("no_vlan", "info", n["id"])
+    names = {e["id"]: e.get("name") for e in state.get("equipment") or []}
+    for p in state.get("ports") or []:
+        if p.get("blocked"):
+            add("loop_blocked", "warn", p["id"], device=names.get(p.get("device")), port=p.get("idx"))
+    for e in state.get("equipment") or []:
+        if e.get("update_available") is True:
+            add("update_available", "info", e["id"], device=e.get("name"), version=e.get("update_version"))
     for area in AREAS_DENIED:
         if area in (denied or ()):
             add("denied_%s" % area, "info", area)
@@ -935,7 +1169,7 @@ def to_neutral(raw: dict) -> dict:
             clients_of[d["parent"]] = clients_of.get(d["parent"], 0) + 1
     for e in eq:
         e["stats"]["clients"] = clients_of.get(e["id"])
-    state = {"v": 2, "zones": [], "networks": [n for n in (net, gnet) if n], "devices": devices, "equipment": eq, "ports": [],
+    state = {"v": 2, "zones": [], "networks": [n for n in (net, gnet) if n], "devices": devices, "equipment": eq, "ports": _ports(tree, by_mac),
              "policies": [], "ssids": _ssids(wl, net, gnet), "dhcp_reservations": [], "port_forwards": [], "wans": _wans(raw, internet) or _igd_wan(igd), "vpn": [],
              "raw": [], "acl_digest": [], "allow": []}
     # the night report keeps no device list between nights (core drops ``devices``): the opaque ids are what it compares
@@ -965,16 +1199,26 @@ def topology_event(raw: dict, t: float) -> dict:
     if box_mac:
         devices.append({"mac": box_mac, "ip": tree.box_ip, "name": name_str(_d(raw.get("info")).get("model"), tree.box_model),
                         "role": "router", "model": name_str(tree.box_model), "uplink": None})
-    eq_macs = {box_mac} if box_mac else set()
+    eq_macs = set(tree.graph["nodes"][tree.graph["root"]]["macs"]) | ({box_mac} if box_mac else set()) if tree.graph["root"] else \
+        ({box_mac} if box_mac else set())
     for uid in tree.equipment_uids:
         n = tree.graph["nodes"][uid]
         mac = tree.mac_of(uid)
-        eq_macs.add(mac)
+        eq_macs |= n["macs"] | {mac}
         up = tree.uplink_of(uid)
         parent = (up[0] or box_mac) if up else None
-        devices.append({"mac": mac, "ip": n["ip"], "name": name_str(n["name"], n["model"]), "role": "ap", "model": name_str(n["model"]),
-                        "uplink": {"mac": parent, "port": str(up[1]) if up[1] else None, "own_port": str(up[2]) if up[2] else None,
-                                   "medium": up[3]} if parent else None})
+        uplink = None
+        if parent:
+            uplink = {"mac": parent, "port": str(up[1]) if up[1] else None, "own_port": str(up[2]) if up[2] else None, "medium": up[3]}
+            rates = _view_rates(tree.facts_of_mac(mac))
+            if rates:
+                uplink["link_kbps"] = rates
+        dev = {"mac": mac, "ip": n["ip"], "name": name_str(n["name"], n["model"]), "role": "switch" if n["switch"] else "ap",
+               "model": name_str(n["model"]), "uplink": uplink}
+        alt = sorted(n["macs"] - {mac})
+        if alt:
+            dev["macs"] = alt[:8]               # the other addresses of the same device (chassis id, interfaces)
+        devices.append(dev)
     for h in hosts:
         mac = h["mac"]
         if mac in eq_macs or not h.get("active"):
@@ -991,7 +1235,14 @@ def topology_event(raw: dict, t: float) -> dict:
         if not parent:
             continue
         band = band or (wl.band_of(wl.clients.get(mac)) if not wired else None)
-        clients.append({"mac": mac, "ip": _ip(h.get("ip")), "name": name_str(h.get("name")), "medium": "wired" if wired else "radio",
-                        "parent_mac": parent, "port": str(port) if port else None, "band": band if not wired else None,
-                        "ssid": wl.ssid_for(band, mac in guests) if not wired else None})
+        row = {"mac": mac, "ip": _ip(h.get("ip")), "name": name_str(h.get("name")), "medium": "wired" if wired else "radio",
+               "parent_mac": parent, "port": str(port) if port else None, "band": band if not wired else None,
+               "ssid": wl.ssid_for(band, mac in guests) if not wired else None}
+        facts = tree.facts_of_mac(mac) if up else {}
+        if not wired and facts.get("signal") is not None:
+            row["signal"] = facts["signal"]     # whole dBm at the access point (W2: memory only, the core keeps no history of it)
+        rates = _view_rates(facts)
+        if rates:
+            row["link_kbps"] = rates
+        clients.append(row)
     return {"type": "topology", "source": "controller", "t": t, "devices": _unique(devices, 1000), "clients": _unique(clients, MAX_ITEMS)}

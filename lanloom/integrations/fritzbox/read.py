@@ -3,8 +3,8 @@
 Every request goes through ``transport.Transport`` with a *read* allow-list (see ``ALLOW``):
 
 * ``POST`` to the control path of one service with a SOAP call that is a row of a fixed table of ``Get`` actions
-  (device info, LAN settings, internet connection state, the two actions that hand out the path of the host list and
-  of the mesh list). The transport builds the envelope from the checked row; the adapter never hands over XML, and a
+  (device info, LAN settings, internet connection state, whether a new firmware is offered, the two actions that hand
+  out the path of the host list and of the mesh list). The transport builds the envelope from the checked row; the adapter never hands over XML, and a
   call that is not in the table (a ``Set``, ``Add``, ``Delete``, ``Reboot``, ``Reconnect`` ...) is refused before a byte is sent;
 * ``GET`` of the two documents those actions point to (the host list as XML, the mesh topology as JSON), whose path
   must match one exact pattern.
@@ -100,6 +100,7 @@ FIBER_ACTIONS = ("GetInfo", "GetInfoGPON", "GetStatistics")
 DESC_PATH = "/tr64desc.xml"
 DESC_PATH_RE = re.escape(DESC_PATH)
 WLAN_ACTIONS = ("GetInfo", "X_AVM-DE_GetWLANExtInfo", "X_AVM-DE_GetWLANDeviceListPath", "GetTotalAssociations")
+USERIF = ("/upnp/control/userif", "urn:dslforum-org:service:UserInterface:1")
 CALLS = {                                   # service -> the Get actions that may be called (no arguments)
     HOSTS: ("X_AVM-DE_GetHostListPath", "X_AVM-DE_GetMeshListPath"),
     DEVICEINFO: ("GetInfo",),
@@ -109,6 +110,7 @@ CALLS = {                                   # service -> the Get actions that ma
     WANPPP: ("GetStatusInfo",),
     WANCOMMON: ("GetCommonLinkProperties", "X_AVM-DE_GetAddonInfos", "GetTotalBytesSent", "GetTotalBytesReceived"),
     WANDSL: ("GetInfo", "GetStatisticsTotal", "X_AVM-DE_GetDSLInfo"),
+    USERIF: ("GetInfo",),           # UpgradeAvailable and the offered version only; the download and info addresses are never read
 }
 CALLS.update({svc: WLAN_ACTIONS for svc in WLANS})
 # the one action with an argument (fallback for releases without the device list): the index of the client, 0..63
@@ -357,6 +359,11 @@ class FritzboxReader:
         eth = self._ask("lan", denied, LANIF, "GetInfo")
         if eth is not None:
             raw["lan_mac"] = eth.get("NewMACAddress")
+        ui = self._ask("update", denied, USERIF, "GetInfo")
+        if ui is not None:                  # no area of its own: without it only the update hint for the box is missing
+            upgrade = model.flag(ui.get("NewUpgradeAvailable"))
+            if upgrade is not None:
+                raw["ui"] = {"update": upgrade, "version": model.fritzos_version(ui.get("NewX_AVM-DE_Version")) if upgrade else None}
         wans = []
         for kind, service in (("ip", WANIP), ("ppp", WANPPP)):
             res = self._ask("wan", denied, service, "GetStatusInfo")

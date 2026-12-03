@@ -213,6 +213,21 @@ class Inventory:
                     out.setdefault(did, (clean_text(fw, 40), "family"))
         return out
 
+    def _family_updates(self) -> dict:
+        """Equipment a connected family says has a new firmware on offer, by management address -> device id: {id: version or None}."""
+        out = {}
+        try:
+            entries = self.core.live_configs()
+        except Exception:
+            entries = []
+        for entry in entries:
+            for eq in ((entry.get("state") or {}).get("equipment")) or []:
+                ip = eq.get("mgmt_ip")
+                did = self.core.ip_to_device.get(ip) if ip else None
+                if did and eq.get("update_available") is True:
+                    out.setdefault(did, clean_text(eq.get("update_version"), 40) if eq.get("update_version") else None)
+        return out
+
     def _hub_firmware(self) -> dict:
         out = {}
         try:
@@ -287,7 +302,7 @@ class Inventory:
         except Exception:
             links = {}
         return {"devices": views, "views": {v["id"]: v for v in views}, "alive": alive, "links": links, "saved": saved,
-                "records": self._records(), "family": self._family_firmware(), "hub": self._hub_firmware(),
+                "records": self._records(), "family": self._family_firmware(), "family_update": self._family_updates(), "hub": self._hub_firmware(),
                 "manual": self.core.manual_links(), "observing": self.observing(now, saved), "cfg": self.settings(), "now": now}
 
     # ------------------------------------------------------------------ one entry
@@ -353,7 +368,8 @@ class Inventory:
         return {
             "id": did, "title": view["title"] or "", "kind": view["kind"], "ip": view["ip"], "mac": view["mac"], "hidden": view["hidden"],
             "status": view["status"], "vendor": view.get("vendor"), "model": view.get("model"),
-            "firmware": fw, "firmware_source": fw_src, "serial_reported": data_serial or None,
+            "firmware": fw, "firmware_source": fw_src, "firmware_update": True if did in ctx["family_update"] else None,
+            "firmware_update_version": ctx["family_update"].get(did), "serial_reported": data_serial or None,
             "purpose": rec["purpose"], "room": rec["room"], "shop": rec["shop"], "note": rec["note"], "owner": rec["owner"],
             "serial": rec["serial"], "purchase_date": rec["purchase_date"], "warranty_until": rec["warranty_until"],
             "eol_until": rec["eol_until"], "firmware_own": rec["firmware"],

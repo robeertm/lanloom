@@ -56,7 +56,7 @@ def test_host_list_rows():
     assert len(rows) == 6
     nas = next(r for r in rows if r["mac"] == fx.NAS)
     assert nas == {"ip": "192.168.178.20", "mac": fx.NAS, "active": True, "name": "NAS", "interface": "Ethernet", "port": 2,
-                   "speed": 0, "guest": False, "model": ""}
+                   "speed": 0, "guest": False, "model": "", "update": False}
     assert next(r for r in rows if r["mac"] == fx.OLD)["active"] is False
     assert model.parse_hostlist(b"<Other/>") is None
 
@@ -100,7 +100,7 @@ def test_state_with_the_mesh():
     box, rep = eq["FRITZ!Box 7590"], eq["Repeater upstairs"]
     assert box["kind"] == "router" and box["firmware"] == "7.57" and box["mgmt_ip"] == fx.BOX_IP and box["uplink"] is None
     assert rep["kind"] == "ap" and rep["model"] == "FRITZ!Repeater 6000" and rep["online"] is True
-    assert rep["uplink"] == {"device": box["id"], "port": None, "medium": "radio"}
+    assert rep["uplink"] == {"device": box["id"], "port": None, "medium": "radio", "rate_down": 433000, "rate_up": 433000}
     dev = by_name(st)
     assert dev["NAS"]["parent"] == box["id"] and dev["NAS"]["port"] == "2" and dev["NAS"]["wired"] is True and dev["NAS"]["alone_on_port"] is True
     assert dev["Kitchen tablet"]["parent"] == box["id"] and dev["Kitchen tablet"]["band"] == "2.4ghz" and dev["Kitchen tablet"]["wired"] is False
@@ -184,11 +184,13 @@ def test_topology_event_follows_the_mesh():
     assert ev["type"] == "topology" and ev["source"] == "controller" and ev["t"] == 123.0
     devs = {d["name"]: d for d in ev["devices"]}
     assert devs["FRITZ!Box 7590"]["mac"] == fx.BOX.lower() and devs["FRITZ!Box 7590"]["role"] == "router" and devs["FRITZ!Box 7590"]["uplink"] is None
-    assert devs["Repeater upstairs"]["uplink"] == {"mac": fx.BOX.lower(), "port": None, "own_port": None, "medium": "radio"}
+    assert devs["Repeater upstairs"]["uplink"] == {"mac": fx.BOX.lower(), "port": None, "own_port": None, "medium": "radio",
+                                                   "link_kbps": {"down_kbps": 433000, "up_kbps": 433000, "max_down_kbps": 866000, "max_up_kbps": 866000}}
     cl = {c["name"]: c for c in ev["clients"]}
     assert set(cl) == {"NAS", "Office printer", "Kitchen tablet", "Phone"}, "only devices that are active now"
     assert cl["NAS"] == {"mac": fx.NAS.lower(), "ip": "192.168.178.20", "name": "NAS", "medium": "wired", "parent_mac": fx.BOX.lower(),
-                         "port": "2", "band": None, "ssid": None}
+                         "port": "2", "band": None, "ssid": None,
+                         "link_kbps": {"down_kbps": 433000, "up_kbps": 433000, "max_down_kbps": 866000, "max_up_kbps": 866000}}
     assert cl["Phone"]["parent_mac"] == fx.REPEATER.lower() and cl["Phone"]["medium"] == "radio" and cl["Phone"]["band"] == "2.4ghz"
 
 

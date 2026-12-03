@@ -307,19 +307,25 @@ def fronts(state: dict, watch: PortWatch, roam: RoamWatch, now: float = None, be
                          "uplink": bool(p.get("is_uplink")) or (own_up is not None and own_up == p.get("idx")),
                          "neighbor": (neighbor or {}).get("name"),
                          "devices": devs[:6], "n_devices": len(devs), "flaps": st["flaps"], "errors": st["errors"], "events": st["events"],
-                         "level": st["level"], "rate": st["rate"]})
+                         "level": "warn" if p.get("blocked") and st["level"] == "ok" else st["level"], "rate": st["rate"],
+                         "blocked": bool(p.get("blocked"))})
         item = {"id": e["id"], "name": e.get("name") or "?", "kind": e.get("kind") or "other", "model": e.get("model"),
                 "online": bool(e.get("online")), "ip": e.get("mgmt_ip"), "clients": (e.get("stats") or {}).get("clients"),
                 "ports": rows, "radios": [], "level": "ok"}
         worst = max((r["events"] for r in rows), default=0)
         item["level"] = level_for(worst)
+        if item["level"] == "ok" and any(r["blocked"] for r in rows):
+            item["level"] = "warn"                      # the device blocks a port to break a loop: worth a look
         if e.get("kind") == "ap" or e.get("radios"):
             key = ap_keys.get(e["id"])
             live = roam.bands(key) if key else {}
             for r in e.get("radios") or []:
                 n = live.get(r.get("band")) if live else None
-                item["radios"].append({"band": r.get("band"), "channel": r.get("channel"),
-                                       "clients": n if n is not None else r.get("clients")})
+                cell = {"band": r.get("band"), "channel": r.get("channel"), "clients": n if n is not None else r.get("clients")}
+                for extra in ("ssid", "width", "util", "noise"):         # radio cell details some families know (name, MHz, % busy, dBm)
+                    if r.get(extra) is not None:
+                        cell[extra] = r[extra]
+                item["radios"].append(cell)
             if key:
                 item["roams"] = roam.counts(key, now)
                 sig = roam.signal_view(key, ap_total >= 2 and e.get("online") is not False, now)
