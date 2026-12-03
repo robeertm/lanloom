@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.72.7] – 2026-12-03
+
+1.72.6 below was not released on its own; it is part of this release.
+
 ### Fixed
 - Stability: **the big answers built in the worker threads keep the request's context.** In 1.72.6 the device list, overview, map and search were built in the new worker pool without the asked site and the sample view, so a second site or the sample network could be answered from the wrong inventory. The workers now run inside a copy of the request's context, as before.
 
