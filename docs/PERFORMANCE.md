@@ -177,3 +177,7 @@ ratio. Results stored before this change are still judged by their hour until th
 ## Service probe
 
 The probe of known services and web interfaces ([SERVICES.md](SERVICES.md)) runs every 3 minutes: one request or one connection per known service, four at a time with a pause of 50 ms and a timeout of 3 seconds, at most 400 services. A network of 100 devices with 150 services costs a few seconds of one core per round and stays below 1 percent of a core on average. The state (about 250 bytes per service) is kept in the database. Switch it off under *Settings › General*.
+
+## Event-loop watch
+
+Lanloom answers every request from one event loop. `lanloom/looplag.py` measures how late the loop wakes up (100 ms tick, five-minute ring) and `/api/health` reports it under `loop`: `p50_ms`, `p99_ms`, `max_ms`, `stalls` (waits over one second), and `places` (where the loop's own code stood during waits over half a second, as `file:line function`; no data, no addresses). The same figures are in the diagnostic file. A stall writes at most one log line a minute. Big views are built and encoded in two worker threads (`looplag.heavy_json`); set `LANLOOM_LOOP_WATCH=0` to switch off only the place sampling. Nothing leaves the instance. `tests/test_loop_watch.py` holds the load probe (1000 devices, parallel calls of the big answers, the app in its own process); on the check image it requires no answer over 3 s and a p99 lag under 200 ms.

@@ -267,6 +267,51 @@ CREATE TABLE IF NOT EXISTS sites (
 """
 
 
+class FairRLock:
+    """A re-entrant lock that serves waiters in the order they came. A plain lock lets the thread that just released it take it
+    again at once, so two busy workers can starve the event loop's short reads for seconds (B11 load probe at 1000 devices)."""
+
+    def __init__(self):
+        self._cond = threading.Condition(threading.Lock())
+        self._owner = None
+        self._depth = 0
+        self._next = 0          # next ticket to hand out
+        self._serving = 0       # ticket that may take the lock
+
+    def acquire(self, blocking=True):
+        me = threading.get_ident()
+        with self._cond:
+            if self._owner == me:
+                self._depth += 1
+                return True
+            if not blocking and (self._owner is not None or self._serving != self._next):
+                return False
+            ticket = self._next
+            self._next += 1
+            while self._owner is not None or self._serving != ticket:
+                self._cond.wait()
+            self._owner = me
+            self._depth = 1
+            return True
+
+    def release(self):
+        with self._cond:
+            if self._owner != threading.get_ident():
+                raise RuntimeError("cannot release an un-acquired lock")
+            self._depth -= 1
+            if self._depth == 0:
+                self._owner = None
+                self._serving += 1
+                self._cond.notify_all()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+
+
 class Store:
     """Thread-safe wrapper around one SQLite connection."""
 
@@ -274,7 +319,7 @@ class Store:
         self.path = path
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.RLock()
+        self._lock = FairRLock()
         self._kv = {}                    # settings key -> checksum of the stored JSON text (B9)
         self.skipped_writes = 0          # set_setting calls that found the stored value unchanged
         self._data_version = None        # PRAGMA data_version when the checksums were last confirmed
@@ -336,7 +381,8 @@ class Store:
 
     def query(self, sql: str, args: tuple = ()) -> list:
         with self._lock:
-            return [dict(r) for r in self._db.execute(sql, args).fetchall()]
+            rows = self._db.execute(sql, args).fetchall()
+        return [dict(r) for r in rows]      # turned into dicts after the lock is free: a big answer must not hold other readers
 
     def one(self, sql: str, args: tuple = ()) -> Optional[dict]:
         with self._lock:

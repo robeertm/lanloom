@@ -20,6 +20,7 @@ moves to the "Waiting on someone" line (``waiting``, lanloom/waiting.py) and no 
 """
 from __future__ import annotations
 
+import threading
 import time
 from collections import deque
 from typing import Callable
@@ -86,6 +87,7 @@ class Overview:
         self.history: deque = deque(maxlen=HISTORY_LEN)     # [t, level rank, online, total]
         self._last_sample = 0.0
         self._cache = {}                                    # name -> (t, value)
+        self._lock = threading.RLock()                      # one calculation at a time, whoever asks (loop or thread)
         self.waiting = Waiting(getattr(core, "store", None))   # rows that wait on a person (lanloom/waiting.py)
 
     # ------------------------------------------------------------------ cache
@@ -93,9 +95,13 @@ class Overview:
         hit = self._cache.get(name)
         if hit and now - hit[0] < ttl:
             return hit[1]
-        value = fn()
-        self._cache[name] = (now, value)
-        return value
+        with self._lock:
+            hit = self._cache.get(name)             # another caller may have finished the same calculation meanwhile
+            if hit and now - hit[0] < ttl:
+                return hit[1]
+            value = fn()
+            self._cache[name] = (now, value)
+            return value
 
     # ------------------------------------------------------------------ health history
     def maybe_sample(self, now: float) -> None:

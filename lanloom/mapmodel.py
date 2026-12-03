@@ -4,6 +4,7 @@ Texts that need translation travel as keys (`title_key`, `subtitle_key` + `vars`
 """
 import ipaddress
 import re
+import threading
 import time
 from urllib.parse import urlparse
 
@@ -680,6 +681,9 @@ def live_overlay(core, now: float, rates: dict, comps: list = None) -> tuple:
 BUILD_TTL = 5.0
 
 
+_BUILD_LOCK = threading.RLock()
+
+
 def cached_build(core, view: str) -> dict:
     """The map of a view, reused for up to 5 s while structure, map version and stored rows are unchanged. The open
     detail card asks every 5 s and needs both views; rebuilding them each time costs most at 1000 devices."""
@@ -691,9 +695,13 @@ def cached_build(core, view: str) -> dict:
     hit = store.get(view)
     if hit and hit[0] == key and 0 <= now - hit[1] < BUILD_TTL:
         return hit[2]
-    result = build(core, view)
-    store[view] = (key, now, result)
-    return result
+    with _BUILD_LOCK:                   # one build at a time: a second caller (loop or thread) waits and reuses the result
+        hit = store.get(view)
+        if hit and hit[0] == key and 0 <= time.time() - hit[1] < BUILD_TTL:
+            return hit[2]
+        result = build(core, view)
+        store[view] = (key, time.time(), result)
+        return result
 
 
 def component_traces(core, comp_id: str):

@@ -170,6 +170,14 @@ def _backup_update(state) -> dict:
                        "check_enabled": bool(u.get("enabled")), "sidecar": bool(u.get("sidecar")), "check_error": bool(u.get("error"))}}
 
 
+def _event_loop() -> dict:
+    """Loop lag figures (memory only); a place reads ``module.py/line/function``, which stays in the plain vocabulary."""
+    from . import looplag
+    st = looplag.LAG.state()
+    st["places"] = [{"where": re.sub(r"[:\s]+", "/", p["where"]), "n": p["n"]} for p in st["places"]]
+    return st
+
+
 def build(state, now: float | None = None) -> dict:
     """The redacted diagnostic document for the running app (``state`` is main.App)."""
     now = time.time() if now is None else now
@@ -188,6 +196,7 @@ def build(state, now: float | None = None) -> dict:
         "accounts": _safe(lambda: _accounts(state)),
         "reports": _safe(lambda: _reports(core, now)),
         "backup_and_update": _safe(lambda: _backup_update(state)),
+        "event_loop": _safe(_event_loop),
     }
     clean, n = redact(doc)
     clean["redaction"] = {"replaced": n, "note": "no addresses, names, credentials or notes are collected; check the file before you share it"}

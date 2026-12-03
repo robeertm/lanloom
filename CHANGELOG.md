@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+- Stability: **an event-loop watch and the big answers off the loop.** `/api/health` now also reports `loop` (lag p50 / p99 / max over the last five minutes, stalls over one second, and where the loop stood during stalls over half a second as module:line, never data); the same figures are in the diagnostic file; at most one log line a minute names a stall. Big views (maps, device list, overview, data paths, search) are now built and encoded in two worker threads instead of in the loop, one calculation of the same overview or map at a time, and the database lock serves waiting callers in order so two busy workers cannot starve the loop. Memory only, nothing leaves the instance ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
+
 ## [1.72.5] – 2026-12-03
 
 ### Fixed

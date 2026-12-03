@@ -27,6 +27,7 @@ from .store import Store
 from . import updates as updates_mod
 from . import whatsnew
 from . import mqtt_out as mqtt_out_mod
+from . import looplag
 from .updates import Updates
 
 log = logging.getLogger("lanloom")
@@ -230,10 +231,11 @@ def create_app(cfg=None, store: Optional[Store] = None) -> FastAPI:
         state.backups.start()
         mqtt_task = asyncio.create_task(state.mqtt_out.run())
         hooks_task = asyncio.create_task(state.webhooks.run())
+        lag_task = asyncio.create_task(looplag.LAG.run())
         try:
             yield
         finally:
-            for task in (mqtt_task, hooks_task):
+            for task in (mqtt_task, hooks_task, lag_task):
                 task.cancel()
                 try:
                     await task
@@ -557,7 +559,7 @@ def create_app(cfg=None, store: Optional[Store] = None) -> FastAPI:
     # ------------------------------------------------------------------ public
     @app.get("/api/health")
     async def health():
-        return {"ok": True, "version": __version__}
+        return {"ok": True, "version": __version__, "loop": looplag.LAG.state()}
 
     @app.get("/api/state")
     async def get_state(request: Request):
@@ -679,11 +681,11 @@ def create_app(cfg=None, store: Optional[Store] = None) -> FastAPI:
 
     @app.get("/api/paths")
     async def get_paths(window: str = "24h"):
-        return await asyncio.to_thread(state.core.paths_summary, window)
+        return await looplag.heavy_json(state.core.paths_summary, window)
 
     @app.get("/api/paths/lan")
     async def get_paths_lan(window: str = "24h"):
-        return await asyncio.to_thread(state.core.paths_lan, window)
+        return await looplag.heavy_json(state.core.paths_lan, window)
 
     @app.get("/api/paths/device/{device_id}")
     async def get_paths_device(device_id: str, window: str = "24h"):
@@ -875,23 +877,25 @@ def create_app(cfg=None, store: Optional[Store] = None) -> FastAPI:
     # ------------------------------------------------------------------ inventory and map
     @app.get("/api/devices")
     async def devices():
-        tags = state.core.net_tags()
-        return {"devices": [dict(d, tags=tags.get(d["id"])) for d in state.core.devices()]}
+        def build_list():
+            tags = state.core.net_tags()
+            return {"devices": [dict(d, tags=tags.get(d["id"])) for d in state.core.devices()]}
+        return await looplag.heavy_json(build_list)
 
     @app.get("/api/overview")
     async def overview():
         """Start page: key figures, health with a short look back, noteworthy issues, new/unsure devices, source freshness."""
-        return state.core.overview.summary()
+        return await looplag.heavy_json(state.core.overview.summary)
 
     @app.get("/api/overview/now")
     async def overview_now():
         """The "Right now" rail: active conversations, recent changes, new devices, noteworthy issues."""
-        return state.core.overview.right_now()
+        return await looplag.heavy_json(state.core.overview.right_now)
 
     @app.get("/api/search")
     async def search(q: str = "", limit: int = palette.LIMIT_GROUP):
         """Command palette: devices, guests, services, automations and hub entities that match (read only)."""
-        return await asyncio.to_thread(palette.search, state.core, q[:palette.MAX_QUERY], limit)
+        return await looplag.heavy_json(palette.search, state.core, q[:palette.MAX_QUERY], limit)
 
     @app.patch("/api/devices/{device_id}")
     async def patch_device(device_id: str, request: Request):
@@ -979,11 +983,11 @@ def create_app(cfg=None, store: Optional[Store] = None) -> FastAPI:
     async def get_map(view: str = "overview"):
         if view not in ("overview", "network"):
             view = "overview"
-        return mapmodel.cached_build(state.core, view)      # fresh after every change; a detail card right after reuses it
+        return await looplag.heavy_json(mapmodel.cached_build, state.core, view)      # fresh after every change; a detail card right after reuses it
 
     @app.get("/api/component/{comp_id:path}")
     async def component(comp_id: str):
-        detail = mapmodel.component_detail(state.core, comp_id)
+        detail = await looplag.heavy(mapmodel.component_detail, state.core, comp_id)
         return detail if detail else err("component.err.missing", 404)
 
     # ------------------------------------------------------------------ integrations
