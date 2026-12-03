@@ -126,13 +126,16 @@ LAG = LoopLag(log=None)
 # there are requests: every busy Python thread takes a share of the interpreter from the loop, so a crowd of them is what
 # held the loop for seconds. Two workers keep the loop's share high; the rest of the requests wait their turn.
 import concurrent.futures
+import contextvars
 
 HEAVY = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="heavy")
 
 
 async def heavy(fn, *args):
     """Run a calculation in the heavy pool and wait for it without blocking the loop."""
-    return await asyncio.get_running_loop().run_in_executor(HEAVY, fn, *args)
+    # the request's context (asked site, sample view) travels along, as it does with asyncio.to_thread
+    ctx = contextvars.copy_context()
+    return await asyncio.get_running_loop().run_in_executor(HEAVY, ctx.run, fn, *args)
 
 
 def _encode(fn, args):

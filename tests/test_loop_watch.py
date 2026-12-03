@@ -18,6 +18,18 @@ bench = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(bench)
 
 
+def test_a_heavy_calculation_sees_the_context_of_the_request():
+    """The worker pool must carry the request's context (the asked site, the sample view) like asyncio.to_thread does."""
+    import contextvars
+    var = contextvars.ContextVar("looplag_test_var", default="none")
+
+    async def run():
+        var.set("asked")
+        return await looplag.heavy(var.get)
+
+    assert asyncio.run(run()) == "asked"
+
+
 def test_a_stall_is_counted_named_and_logged_once_a_minute():
     lines = []
     lag = looplag.LoopLag(tick_s=0.02, log=lines.append)
