@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Plots on the phone: **the read-out of a history plot stays after you tap it.** On touch screens the pointer-leave event arrives right after the finger lifts, so the crosshair and value of the traffic plot vanished before they could be read, and the sensor chart only reacted to mouse events. Both now share one rule: a tap or drag shows the value, it stays for 5 seconds after lifting, and a tap elsewhere, another plot or a page scroll ends it; the mouse behaves as before (leaving the plot ends it). The screen-reader table is unchanged.
+
 ## [1.72.5] – 2026-12-03
 
 ### Fixed

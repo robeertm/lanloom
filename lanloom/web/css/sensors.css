@@ -91,7 +91,7 @@ a.sn-row:hover { background: var(--ll-surface-2); }
 .sn-key--band { background: var(--ll-accent); opacity: .25; }
 .sn-key--line { height: 2px; border-radius: 1px; background: var(--ll-accent); }
 .sn-chart { position: relative; width: 100%; }
-.sn-chart__canvas { display: block; width: 100%; }
+.sn-chart__canvas { display: block; width: 100%; touch-action: pan-y; }
 .sn-tip { position: absolute; top: 6px; min-width: 150px; max-width: 220px; padding: 7px 10px; border-radius: var(--ll-radius-md); background: var(--ll-surface);
   border: 1px solid var(--ll-border-strong); box-shadow: var(--ll-shadow-2, var(--ll-shadow-1)); font-size: var(--ll-fs-xs); display: flex; flex-direction: column; gap: 2px; pointer-events: none; }
 .sn-ent__facts .facts { margin: 0; }

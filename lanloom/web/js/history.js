@@ -194,14 +194,13 @@
       if (nonzero) drawPlot(canvas, data, height, cursor);
       stats.replaceChildren(nonzero ? h('span', {}, t('plot.sent', { v: LL.fmtBytes(data.total[0]) }) + ' · ' + t('plot.received', { v: LL.fmtBytes(data.total[1]) }) + ' · ' + t('plot.peak', { v: LL.fmtRate(Math.max(data.peak[0], data.peak[1])) })) : h('span', {}, t('plot.none')));
     }
-    canvas.addEventListener('pointermove', ev => {
+    LL.plotPointer(canvas, ev => {
       if (!data) return;
       const r = canvas.getBoundingClientRect(), n = data.points.length, i = Math.min(n - 1, Math.max(0, Math.round((ev.clientX - r.left) / r.width * (n - 1))));
       const p = data.points[i], ts = data.t0 + i * data.step;
       readout.textContent = stamp(ts, data.range === '7d' || data.range === '24h') + ' – ' + stamp(ts + data.step) + ' · ↑ ' + LL.fmtRate(p[0]) + ' · ↓ ' + LL.fmtRate(p[1]);
       paint(i);
-    });
-    canvas.addEventListener('pointerleave', () => { readout.textContent = t('plot.hint'); paint(); });
+    }, () => { readout.textContent = t('plot.hint'); paint(); });
     function show() {
       drawTabs();
       if (opts.live) opts.live.hidden = range !== 'live';
