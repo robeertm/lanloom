@@ -302,7 +302,7 @@
       }
     }
     function empty(g, w, hgt, c) { g.fillStyle = c.text; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t('sensorview.no_data'), w / 2, hgt / 2); }
-    canvas.addEventListener('mousemove', ev => {
+    LL.plotPointer(canvas, ev => {
       if (!geom) return;
       const r = canvas.getBoundingClientRect(), mx = ev.clientX - r.left;
       if (mx < geom.L || mx > geom.L + geom.pw) { tip.hidden = true; return; }
@@ -318,8 +318,7 @@
       }
       tip.replaceChildren(...text); tip.hidden = false;
       tip.style.left = Math.min(r.width - 170, Math.max(0, mx + 12)) + 'px';
-    });
-    canvas.addEventListener('mouseleave', () => { tip.hidden = true; });
+    }, () => { tip.hidden = true; });
     const onResize = () => draw();
     window.addEventListener('resize', onResize);
     document.addEventListener('ll-theme', onResize);
