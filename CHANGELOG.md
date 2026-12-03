@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Reports: **the services of a device marked *often switched off* no longer count as gaps.** The device card showed no gap for the time a phone was away from home, but the *Availability* section of the nightly report still listed its sync port as away again and again. Such a service now books only good looks while its device is marked (so a failed look no longer starts a gap), and the report leaves out the services of a marked device, also their gaps from before the mark, exactly as it already did for the device itself ([docs/AVAILABILITY.md](docs/AVAILABILITY.md)).
+
 ## [1.72.3] – 2026-12-02
 
 1.72.1 and 1.72.2 below were not released on their own; they are part of this release.

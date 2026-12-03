@@ -329,6 +329,29 @@ def test_a_dead_service_heals_by_itself(svc):
     assert after["state"] == "ok" and after["clickable"]                       # no message, no click: it healed
 
 
+def test_a_marked_device_books_only_good_looks_for_its_services(svc):
+    """lanloom#47: the services of a device marked "often switched off" follow the device: a failed look books no gap."""
+    core, s = svc
+    core.add("d-1", [{"port": 22, "proto": "tcp", "service": "ssh", "banner": None}])
+    core.add("d-2", [{"port": 22, "proto": "tcp", "service": "ssh", "banner": None}], ip="127.0.0.2")
+    core.marks = {"d-1": {"warn_days": 14}}
+    core.sleepy_marks = lambda: core.marks
+    ep = s.endpoints()
+    assert {e["device"] for e in ep} == {"d-1", "d-2"}
+    miss = [{"kind": "miss", "status": 0, "ms": None}] * len(ep)
+    ok = [{"kind": "ok", "status": 0, "ms": 3}] * len(ep)
+    s.apply(ep, ok, T0)
+    s.apply(ep, miss, T0 + 400)                                              # a different slot: both fail
+    slot = lambda t: int(t // av.SLOT_S)
+    cell = lambda key, t: core.availability.cells(key, slot(t), slot(t))[0]
+    assert av.slot_state(cell("svc:d-1|22", T0)) == av.slot_state(cell("svc:d-2|22", T0))   # good looks are booked for both
+    assert cell("svc:d-1|22", T0 + 400) == 0                                 # marked: the failed look books nothing
+    assert cell("svc:d-2|22", T0 + 400) != 0                                 # not marked: booked as before
+    core.marks = {}                                                          # the mark is cleared: booked as before
+    s.apply(ep, miss, T0 + 4000)
+    assert cell("svc:d-1|22", T0 + 4000) != 0
+
+
 def test_removed_after_24_hours_of_probing_while_the_host_answers(svc):
     core, s = svc
     core.add("d-1", [{"port": 22, "proto": "tcp", "service": "ssh", "banner": None}])

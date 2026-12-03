@@ -363,6 +363,7 @@ class Services:
         if len(results) >= 3 and not answered:
             return                              # nobody answers at all: more likely Lanloom's own network than all of them
         avail = getattr(self.core, "availability", None) if book else None
+        naps = self.core.sleepy_marks() if hasattr(self.core, "sleepy_marks") else {}   # devices a person marked "often switched off"
         for ep, res in zip(due, results):
             rec = self.state.setdefault(ep["key"], {})
             before = (rec.get("state"), rec.get("web"), (rec.get("cert") or {}).get("days"))
@@ -392,8 +393,8 @@ class Services:
                 else:
                     rec["state"] = "dead" if rec["fails"] >= DEAD_AFTER else "doubt"
                 up = False
-            if avail is not None and rec["state"] != "removed":
-                avail.sample("svc:" + ep["key"], up, now)
+            if avail is not None and rec["state"] != "removed" and (up or ep["device"] not in naps):
+                avail.sample("svc:" + ep["key"], up, now)       # a marked device books only good looks, like the device itself (lanloom#47)
             if before != (rec.get("state"), rec.get("web"), (rec.get("cert") or {}).get("days")):
                 self.version += 1
 

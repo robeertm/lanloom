@@ -27,7 +27,9 @@ Storage › *Availability and events*: 35, 90, 180 or 365 days).
   *Stability* list, but they no longer rate it: the *Availability* section of the nightly report leaves it out and its
   *Health* in Resilience says *off on purpose* and does not count ([RESILIENCE.md](RESILIENCE.md)).
 - The known services and web interfaces of the devices are looked at every 3 minutes and booked the same way (as
-  `svc:<device>|<port>`, see [SERVICES.md](SERVICES.md)); the *Stability* list shows those with a history.
+  `svc:<device>|<port>`, see [SERVICES.md](SERVICES.md)); the *Stability* list shows those with a history. The services
+  of a device marked *often switched off* follow the device: they book only good looks, and the nightly report leaves
+  them out, also their gaps from before the mark (a phone's sync port is gone whenever the phone is away).
 
 A **gap** (incident) is a run of slots with at least one failed look; two runs with only one good slot between them count
 as one flapping gap. **Typical repair time** is the mean length of the gaps that ended. A device or connection with
@@ -88,7 +90,7 @@ maintenance*; each opens the card at that section.
 
 The section **Availability** appears once there is a history: how many devices and connections were without a gap over the
 last 7 days, the gaps in all, the typical repair time, and every wobbly device as a point to look at. A device marked
-*often switched off* is not part of this section. The single outages of the night are in the *Devices* section; this one
+*often switched off*, and its services, are not part of this section. The single outages of the night are in the *Devices* section; this one
 is the trend behind them.
 
 Once you tick off a wobbly line, the next reports keep it quiet as long as nothing new happens: it is no point any more

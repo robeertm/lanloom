@@ -257,6 +257,31 @@ def test_availability_section_leaves_out_a_device_marked_often_switched_off(tmp_
     assert ar._build(ctx)["summary"]["vars"]["n"] == 4                    # only the laptop's gaps are in the sum
 
 
+def test_availability_section_leaves_out_the_services_of_a_marked_device(tmp_path):
+    """lanloom#47: a phone's sync port is gone whenever the phone is away; with the device marked, its services are left
+    out of the nightly report too, also the gaps from before the mark."""
+    from lanloom import availability as av, availability_report as ar
+    clock = Clock(at(2026, 11, 22, 12, 0))
+    c, rep = make(tmp_path, clock)
+    ph = add_device(c, 31, "Phone")
+    lap = add_device(c, 20, "Office laptop")
+    rows = [{"key": ph + "|62078", "state": "ok", "title": "Phone", "name": "device-sync", "port": 62078},
+            {"key": lap + "|22", "state": "ok", "title": "Office laptop", "name": "ssh", "port": 22}]
+    c.services = SimpleNamespace(listing=lambda: rows)           # services that were looked at (E5)
+    s0 = int(clock.t // av.SLOT_S)
+    keys = ["svc:%s|62078" % ph, "svc:%s|22" % lap]
+    for k, ch in enumerate("uudu" * 4 + "uu"):                  # four separate gaps for both services
+        for key in keys:
+            c.availability.sample(key, ch == "u", (s0 + k) * av.SLOT_S + 10)
+    ctx = SimpleNamespace(core=c, since=clock.t, until=(s0 + 20) * av.SLOT_S)
+    wob = lambda: sorted(i["vars"]["name"] for i in ar._build(ctx)["items"] if i["key"] == "avail.report.wobbly")
+    assert len(wob()) == 2 and any("62078" in n for n in wob())
+    c.set_sleepy(ph, True)
+    assert len(wob()) == 1 and "62078" not in wob()[0]
+    assert ar._build(ctx)["summary"]["vars"]["n"] == 4                    # only the laptop service's gaps are in the sum
+    assert ar._subject_device("src:int:3") == ""
+
+
 def _gaps(c, av, dev, s0, pattern="uudu" * 4 + "uu"):
     for k, ch in enumerate(pattern):
         c.availability.sample("dev:" + dev, ch == "u", (s0 + k) * av.SLOT_S + 10)

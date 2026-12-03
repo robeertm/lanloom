@@ -2,8 +2,8 @@
 
 It names the wobbly ones (three or more gaps in 7 days, see availability.py) as points to look at and gives the typical
 repair time; a calm week is one line. The single outages of the night are in the "Devices" section already, this one is
-the trend behind them. A device a person marked "often switched off" is left out: its off times are no outages, also the
-gaps from before the mark (lanloom#28). A wobbly line a person ticked off stays quiet in the next reports until a new gap
+the trend behind them. A device a person marked "often switched off" is left out, with its services: its off times are no
+outages, also the gaps from before the mark (lanloom#28, #47). A wobbly line a person ticked off stays quiet in the next reports until a new gap
 starts after the report it was ticked in; then it is a point again, with the gaps since the tick (lanloom#46). The 7-day
 window and the sums stay as they are. Texts are i18n keys."""
 from .nightly.contrib import Contribution, _short, item, register, section
@@ -12,11 +12,20 @@ from .web_history import subject_names
 SEEN_NAMES = 3          # names in the quiet "ticked off, nothing new" line
 
 
+def _subject_device(key: str) -> str:
+    """The device a subject belongs to: ``dev:<id>`` and ``svc:<id>|<port>`` name one, a connection (``src:``) none."""
+    if key.startswith("dev:"):
+        return key[4:]
+    if key.startswith("svc:"):
+        return key[4:].rpartition("|")[0]
+    return ""
+
+
 def _stability(ctx) -> dict:
     core = ctx.core
     names = subject_names(core)
     naps = core.sleepy_marks() if hasattr(core, "sleepy_marks") else {}
-    return core.availability.stability({k: v for k, v in names.items() if not (k.startswith("dev:") and k[4:] in naps)}, ctx.until)
+    return core.availability.stability({k: v for k, v in names.items() if _subject_device(k) not in naps}, ctx.until)
 
 
 def _available(ctx) -> bool:
