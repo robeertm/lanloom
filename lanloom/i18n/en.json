@@ -1976,6 +1976,7 @@
  "fw.eq.ports": "Ports",
  "fw.eq.title": "Network equipment and ports",
  "fw.eq.uplink": "Connected to {name}, port {port}",
+ "fw.eq.uplink_noport": "Connected to {name}",
  "fw.err.no_passkey": "Add a passkey in the settings first; it signs every change.",
  "fw.err.no_state": "No controller data yet.",
  "fw.err.undo_gone": "This change can no longer be undone.",

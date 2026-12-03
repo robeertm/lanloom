@@ -1976,6 +1976,7 @@
  "fw.eq.ports": "Porte",
  "fw.eq.title": "Apparecchiature di rete e porte",
  "fw.eq.uplink": "Collegato a {name}, porta {port}",
+ "fw.eq.uplink_noport": "Collegato a {name}",
  "fw.err.no_passkey": "Aggiungi prima una passkey nelle impostazioni; firma ogni modifica.",
  "fw.err.no_state": "Ancora nessun dato del controller.",
  "fw.err.undo_gone": "Questa modifica non può più essere annullata.",

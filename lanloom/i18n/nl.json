@@ -1976,6 +1976,7 @@
  "fw.eq.ports": "Poorten",
  "fw.eq.title": "Netwerkapparatuur en poorten",
  "fw.eq.uplink": "Verbonden met {name}, poort {port}",
+ "fw.eq.uplink_noport": "Verbonden met {name}",
  "fw.err.no_passkey": "Voeg eerst een passkey toe in de instellingen; die ondertekent elke wijziging.",
  "fw.err.no_state": "Nog geen controllergegevens.",
  "fw.err.undo_gone": "Deze wijziging kan niet meer ongedaan worden gemaakt.",

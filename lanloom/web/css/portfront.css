@@ -19,6 +19,7 @@
 .pf-head__titles { display: flex; flex-direction: column; min-width: 0; flex: 1 1 140px; }
 .pf-head__titles strong, .pf-head__titles .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-head__titles .muted { font-size: var(--ll-fs-xs); }
+@media (max-width: 520px) { .pf-head__titles .muted { white-space: normal; overflow-wrap: anywhere; } }
 .pf-head .chip { flex: none; height: 20px; font-size: 10px; }
 .pf-chip--warn, .pf-hl--warn b, .pf-lg--warn { background: var(--ll-warn-soft); color: var(--ll-warn-text); }
 .pf-chip--bad, .pf-hl--bad b, .pf-lg--bad { background: var(--ll-danger-soft); color: var(--ll-danger-text); }
@@ -103,7 +104,10 @@
 
 /* access points */
 .pf-radios { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.pf-radio { display: inline-flex; align-items: baseline; gap: 8px; padding: 6px 12px; border: 1px solid var(--ll-border); border-radius: var(--ll-radius-md); background: var(--ll-surface); font-size: var(--ll-fs-sm); }
+.pf-radio { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; max-width: 100%; padding: 6px 12px; border: 1px solid var(--ll-border); border-radius: var(--ll-radius-md); background: var(--ll-surface); font-size: var(--ll-fs-sm); }
+.pf-radio > * { white-space: nowrap; }
+.pf-radio > .pf-radio__ssid { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+@media (max-width: 520px) { .pf-radio { flex: 1 1 100%; } }
 .pf-radio__ch { font-family: var(--ll-font-mono); font-size: var(--ll-fs-xs); }
 .pf-roams, .pf-none { margin: 0; font-size: var(--ll-fs-xs); }
 

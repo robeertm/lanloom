@@ -1976,6 +1976,7 @@
  "fw.eq.ports": "Puertos",
  "fw.eq.title": "Equipos de red y puertos",
  "fw.eq.uplink": "Conectado a {name}, puerto {port}",
+ "fw.eq.uplink_noport": "Conectado a {name}",
  "fw.err.no_passkey": "Añade primero una passkey en los ajustes; firma cada cambio.",
  "fw.err.no_state": "Aún no hay datos del controlador.",
  "fw.err.undo_gone": "Este cambio ya no se puede deshacer.",

@@ -204,7 +204,7 @@
     const kind = front.kind === 'ap' ? 'ap' : front.kind === 'router' ? 'router' : 'switch';
     const lv = level(front.level);
     return h('header', { class: 'pf-head' }, LL.kindIcon ? LL.kindIcon(kind) : null,
-      h('div', { class: 'pf-head__titles' }, h('strong', {}, front.name || front.id), front.model ? h('span', { class: 'muted mono' }, front.model) : null),
+      h('div', { class: 'pf-head__titles' }, h('strong', {}, front.name || front.id), front.model && front.model !== front.name ? h('span', { class: 'muted mono' }, front.model) : null),
       h('span', { class: 'chip ' + (front.online ? 'chip--ok' : 'chip--danger') }, t(front.online ? 'fw.eq.online' : 'fw.eq.offline')),
       front.clients != null ? h('span', { class: 'chip chip--muted' }, t('pf.clients', { n: front.clients })) : null,
       lv !== 'ok' ? h('span', { class: 'chip pf-chip--' + lv }, levelMark(lv) + ' ' + t(levelKey(lv))) : null);

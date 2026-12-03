@@ -812,9 +812,9 @@
           const up = e.uplink && e.uplink.device ? eq.find(x => x.id === e.uplink.device) : null;
           return h('article', { class: 'fw-eq__item' },
             h('header', { class: 'fw-eq__head' }, LL.kindIcon(e.kind === 'ap' ? 'ap' : e.kind === 'router' ? 'router' : 'switch'),
-              h('div', { class: 'fw-eq__titles' }, h('strong', {}, e.name), h('span', { class: 'muted mono' }, [e.model, e.mgmt_ip, e.firmware].filter(Boolean).join(' · '))),
+              h('div', { class: 'fw-eq__titles' }, h('strong', {}, e.name), h('span', { class: 'muted mono' }, [e.model !== e.name ? e.model : null, e.mgmt_ip, e.firmware].filter(Boolean).join(' · '))),
               h('span', { class: 'chip ' + (e.online ? 'chip--ok' : 'chip--danger') }, t(e.online ? 'fw.eq.online' : 'fw.eq.offline'))),
-            up ? h('p', { class: 'muted fw-eq__up' }, t('fw.eq.uplink', { name: up.name, port: e.uplink.port != null ? e.uplink.port : '—' })) : null,
+            up ? h('p', { class: 'muted fw-eq__up' }, (e.uplink.port != null ? t('fw.eq.uplink', { name: up.name, port: e.uplink.port }) : t('fw.eq.uplink_noport', { name: up.name }))) : null,
             eqPorts(e, ports.length ? h('ul', { class: 'fw-ports', 'aria-label': t('fw.eq.ports') }, ports.map(p => h('li', {
               class: 'fw-port' + (p.link ? ' is-up' : '') + (p.is_uplink ? ' is-uplink' : '') + (p.poe && p.poe.on ? ' is-poe' : ''),
               title: [p.name, p.link ? (p.speed ? p.speed + ' Mbit/s' : t('fw.eq.link')) : p.link == null ? t('pf.link.unknown') : t('fw.eq.nolink'), p.native_vlan != null ? 'VLAN ' + p.native_vlan : null,
