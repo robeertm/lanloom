@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.72.8] – 2026-12-03
+
 ### Fixed
 - FRITZ!Box connection: **an account with a smaller right no longer loses the whole reading.** Until now the adapter gave up with "Access denied" as soon as the device information was refused, although the guide promised that an action the account may not call is left out and the others still show. Every action is now read on its own: when the box answers *action not authorized* (`606`, or HTTP `403`) for the device information, the home network settings or the internet state, only that area is left out and remembered. The host list stays the one must. The mesh list still gives the topology, and without the device information the box's model and firmware come from the mesh master. The connection then shows **Connected (read only) – this account may not read: …** (in the connections list, as a warning chip, and in the connection test) instead of an error; the account scope is reported as `partial` or `full` from what the polls saw, without asking anything extra.
 - FRITZ!Box connection: **HTTP 503 is the box's brake, not a failed sign-in.** The box may answer 503 instead of 401 when it is asked too much. Lanloom now pauses 1, then 5, then 15 minutes (one answer starts the steps over), sends nothing meanwhile, shows "The box asked to slow down" and never counts it towards the 15-minute pause after a refused password. Answers that are not usable (`714`, `820`, a second-factor request `866` to `868`) leave their area out and the poll goes on.
