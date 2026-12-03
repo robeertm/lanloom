@@ -67,9 +67,21 @@
   // One figure of a connection test ("— site: Default, devices: 2"). A name without a text of its own (a newer adapter)
   // shows as plain words instead of the raw key; yes/no and lists read as words, not as true/false or a,b.
   function detailLabel(k) { const key = 'integ.detail.' + k, s = t(key); return s === key ? String(k).replace(/_/g, ' ') : s; }
+  // blanks of a status text: a list of area ids ("areas") is shown in words
+  function statusVars(p) {
+    const out = Object.assign({}, p || {});
+    if (typeof out.areas === 'string') out.areas = out.areas.split(',').filter(Boolean).map(a => t('source.family.area.' + a)).join(', ');
+    return out;
+  }
   function detailValue(v) {
     if (v === true || v === false) return t(v ? 'integ.flag.yes' : 'integ.flag.no');
     return Array.isArray(v) ? v.join(' / ') : v;
+  }
+  // "denied" lists the area ids a limited account may not read: shown in words
+  function detailsShown(det) {
+    const out = Object.assign({}, det || {});
+    if (Array.isArray(out.denied)) out.denied = out.denied.map(a => t('source.family.area.' + a)).join(', ');
+    return out;
   }
   function fmtDuration(sec) { sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
   LL.fmtSetupDuration = fmtDuration;
@@ -381,7 +393,7 @@
       LL.msg(msg, t('integ.testing')); testBtn.disabled = true;
       try {
         const r = await api('/api/integrations/test', { method: 'POST', body: collect() });
-        const det = r.details || {};
+        const det = detailsShown(r.details);
         const extra = Object.keys(det).length ? ' — ' + Object.entries(det).filter(([, v]) => v != null && v !== '').map(([k, v]) => detailLabel(k) + ': ' + detailValue(v)).join(', ') : '';
         const fix = !r.ok && r.category ? ' ' + t('setup.fix.' + r.category) : '';
         LL.msg(msg, (r.ok ? t('integ.test_ok') : t(r.key || 'integ.test_failed')) + (r.ok ? extra : fix), r.ok ? 'ok' : 'error');
@@ -401,8 +413,11 @@
     body.append(...rows, msg, h('div', { class: 'integ__actions' }, delBtn || h('span'), h('div', { class: 'btn-row' }, testBtn, saveBtn)));
     applyWhen();
     if (opts && opts.bare) { body.hidden = false; return h('div', { class: 'integ integ--bare' }, body); }   // inside a suggestion: the form only
-    const statusChip = existing ? h('span', { class: 'chip chip--' + (existing.status && existing.status.ok === false ? 'danger' : (existing.status && existing.status.ok ? 'ok' : 'muted')) },
-      existing.status && existing.status.key ? t(existing.status.key) : t('integ.saved_state')) : null;
+    const limited = !!(existing && existing.status && existing.status.ok && existing.status.params && existing.status.params.areas);
+    const statusChip = existing ? h('span', { class: 'chip chip--' + (existing.status && existing.status.ok === false ? 'danger' : (existing.status && existing.status.ok ? (limited ? 'warn' : 'ok') : 'muted')) },
+      existing.status && existing.status.key ? t(limited ? 'source.family.ok' : existing.status.key) : t('integ.saved_state')) : null;
+    // a limited account: the chip stays short (warning colour), the sentence with the missing areas goes under the description
+    const limitedNote = limited ? h('p', { class: 'integ__fine muted', role: 'status' }, t(existing.status.key, statusVars(existing.status.params))) : null;
     const toggle = h('button', { class: 'btn btn--ghost btn--sm', type: 'button', 'aria-expanded': existing ? 'false' : 'true', onclick: () => {
       body.hidden = !body.hidden; toggle.setAttribute('aria-expanded', String(!body.hidden)); toggle.textContent = body.hidden ? t('integ.edit') : t('integ.close');
     } }, existing ? t('integ.edit') : t('integ.close'));
@@ -410,6 +425,7 @@
       h('header', { class: 'integ__head' }, LL.kindIcon({ hub: 'hub', mqtt: 'broker', snmp: 'router', controller: 'switch', nut: 'server' }[kind] || 'router'),
         h('div', { class: 'integ__titles' }, h('h3', {}, existing ? existing.name : LL.integTitle(kind)),
           h('p', { class: 'muted' }, fam ? (famKind === 'hv' ? t('integ.family.desc.hv') : t('integ.family.desc')) : t('integ.' + kind + '.desc')),
+          limitedNote,
           fam && fam.docs ? h('p', { class: 'integ__fine muted' }, t('integ.family.notice')) : null),
         statusChip, toggle),
       body);

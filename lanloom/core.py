@@ -2012,6 +2012,8 @@ class Core:
         now = time.time()
         if etype == "status":
             self.source_status[key] = {"ok": bool(ev.get("ok")), "key": ev.get("key"), "t": ev.get("t") or now}
+            if isinstance(ev.get("params"), dict) and ev["params"]:      # a status text with blanks (for example the areas a limited account misses)
+                self.source_status[key]["params"] = {str(k): str(v)[:200] for k, v in ev["params"].items()}
             return
         cad = self.cadence.setdefault(key, live.Cadence())
         if etype == "bytes":

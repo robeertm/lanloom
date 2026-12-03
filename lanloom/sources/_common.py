@@ -66,17 +66,23 @@ async def emit_event(emit, event: dict) -> None:
 
 
 class StatusTracker:
-    """Emits a status event only when (ok, key) changes."""
+    """Emits a status event only when (ok, key, params) changes. ``params`` are plain short strings the text of the key
+    fills in (the connections list shows them)."""
 
     def __init__(self, source: str):
         self.source = source
-        self.last: tuple[bool, str] | None = None
+        self.last: tuple | None = None
 
-    async def set(self, emit, ok: bool, key: str) -> None:
-        if self.last == (ok, key):
+    async def set(self, emit, ok: bool, key: str, params: dict | None = None) -> None:
+        params = {str(k): str(v)[:200] for k, v in (params or {}).items()}
+        mark = (ok, key, tuple(sorted(params.items())))
+        if self.last == mark:
             return
-        self.last = (ok, key)
-        await emit_event(emit, {"type": "status", "source": self.source, "ok": bool(ok), "key": key, "t": now()})
+        self.last = mark
+        ev = {"type": "status", "source": self.source, "ok": bool(ok), "key": key, "t": now()}
+        if params:
+            ev["params"] = params
+        await emit_event(emit, ev)
 
 
 def error_key(module: str, exc: BaseException) -> str:

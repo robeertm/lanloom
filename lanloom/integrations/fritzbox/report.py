@@ -6,7 +6,7 @@ ids). Registered in the family manifest (``report``); the night report shows the
 half delivered a state - no source, no section.
 
 Items, most important first:
-* the adapter's findings (``fwr.finding.<kind>``: the internet connection is down, a mesh device is offline);
+* the adapter's findings (``fwr.finding.<kind>``: the internet connection is down, a mesh device is offline, and a note per area the account may not read);
 * ``night.home.device_down`` / ``night.home.device_up``  a mesh device went offline or came back since the last report;
 * ``night.home.device_new`` / ``night.home.device_gone``  mesh devices that joined or left;
 * ``night.home.firmware``  the box or a mesh device runs another firmware than at the last report;

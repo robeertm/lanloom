@@ -14,13 +14,25 @@ Never kept: the serial number, the device log (the reply that carries it is read
 
 ## Create a user for Lanloom
 
-1. Open the box's web page and sign in. Under **Home Network → Network → Network Settings** allow **access for applications** (TR-064). Without it the box answers nothing on the TR-064 port.
-2. Under **System → FRITZ!Box Users** add a user just for Lanloom (for example `lanloom`) with a long password of its own, **with access from the home network only** (not from the internet).
-3. Give it the right **FRITZ!Box settings** - TR-064 needs it for the host list and the mesh. The box has no read-only user. What keeps Lanloom from changing anything is Lanloom's own side (the allow-list below), not the box's rights; so never use your own account and never reuse its password.
+1. Open the box's web page and sign in. Under **Home Network → Network → Network Settings** switch on both **Allow access for applications** (TR-064) and **Transmit status information over UPnP**. Without the first the box answers nothing on the TR-064 port.
+2. Under **System → FRITZ!Box Users** add a user just for Lanloom (for example `lanloom`) with a long password of its own, **with access from the home network only** (not from the internet). A user of the main box is **not** valid on a repeater: Lanloom reads the repeaters through the main box's mesh list, so one user on the main box is enough.
+3. Give it the right **FRITZ!Box settings**. With it Lanloom reads everything listed above. The box has no read-only user; what keeps Lanloom from changing anything is Lanloom's own side (the allow-list below), not the box's rights. So never use your own account and never reuse its password.
 
 Then in Lanloom: **Settings → Connections → + FRITZ!Box (local API)**.
 
-Lanloom cannot check the rights of the account (TR-064 does not tell them), so it reports the account scope as unknown.
+### Smallest right (only hosts and mesh)
+
+If you do not want to hand out the settings right, give the user only the right **Voice messages, fax messages, FRITZ!App Fon and call list** (the box lists it as the right for apps and phone). The host list and the mesh list need nothing more (AVM's interface descriptions: *Required rights: App or Phone*). What this costs:
+
+| area | what is missing without the settings right |
+|---|---|
+| device information | model, firmware version and uptime of the box (Lanloom takes model and firmware of the box from the mesh list instead, when the box has one) |
+| home network settings | the box's own address and hardware address, the address range and DHCP |
+| internet connection | the state of the internet connection and the check "the internet connection is down" |
+
+The topology (which device hangs on the box, on which repeater, on which LAN port or radio band) stays complete. The right opens the call list and the voice messages for this user, so use a long password of its own here, too, and keep the access to the home network.
+
+Lanloom does not try the rights out and does not ask extra questions for them: it sees which actions the box refuses (UPnP error `606`, or HTTP `403`) while it reads. Every action is read on its own; a refused one leaves only its area out. The connection then runs and says so: **Connected (read only) – this account may not read: device information, internet connection state** (the status line of the connection and the result of the connection test). The only must is the host list: an account that may not even read that one is shown as *Access denied for this account*.
 
 ## Settings
 
@@ -40,6 +52,10 @@ Exactly one code path sends requests, through an allow-list that is checked befo
 
 The box asks for HTTP digest authentication on the calls; Lanloom answers the challenge and reuses it. The box delays sign-ins after wrong passwords, so a refused sign-in pauses every further attempt for **15 minutes**, and sign-ins answered from a fresh challenge are capped at 60 an hour.
 
+**When the box says "service unavailable" (HTTP 503)** it asks the client to slow down (AVM's description: it may answer 503 instead of 401 when one client sends too many unauthenticated requests). Lanloom then pauses **1 minute, then 5, then 15** (every further 503 in a row stays at 15; one answer starts the steps over). A 503 is never counted as a refused sign-in, so it never starts the 15-minute password pause. While paused Lanloom sends nothing. **A box that answers but not with anything usable** (UPnP error `714` entry not found, `820` internal error, or a request for a second factor, `866` to `868`) leaves the area out and the poll goes on; nothing is aborted for it.
+
+What Lanloom never asks, whatever the account may do: the keys and passwords of the wireless networks, the call list and phone book, the device log and system log, smart home devices, configuration files, and the box's undocumented web pages. The table above is the complete list; a test fails if anything else is added to it.
+
 Cadence: every minute the hosts and the mesh, every five minutes everything else.
 
 ## Releases
@@ -50,7 +66,7 @@ Cadence: every minute the hosts and the mesh, every five minutes everything else
 | Releases without the mesh list | hosts, box information and internet state; devices all hang on the box in the network view (no repeater tree), the family reports it |
 | Boxes with TR-064 switched off | not readable; the connection test says so |
 
-An area a release does not have, or an action the account may not call, is left out and the others still show. Tested versions are listed in [COMPATIBILITY.md](../COMPATIBILITY.md).
+An area a release does not have, or an action the account may not call (see *Smallest right* above), is left out and the others still show. Tested versions are listed in [COMPATIBILITY.md](../COMPATIBILITY.md).
 
 ## Troubleshooting
 
@@ -58,12 +74,26 @@ An area a release does not have, or an action the account may not call, is left 
 |---|---|
 | Account was rejected | user name or password wrong, or the user may not sign in from the home network; Lanloom pauses for 15 minutes and does not try again meanwhile |
 | Unexpected answer | TR-064 is not switched on (see step 1), or the address is not the box (check the name or address and the port) |
-| Access denied for this account | the user lacks the right *FRITZ!Box settings* |
+| Access denied for this account | the user may not read the host list; give it at least the right for apps and phone (see *Smallest right*) |
+| Connected (read only) – this account may not read: … | the connection works; the named areas need the right *FRITZ!Box settings* (see *Smallest right*) |
+| The box asked to slow down | the box answered 503; Lanloom pauses 1, 5, then 15 minutes and goes on by itself, nothing to do |
 | Settings incomplete or invalid | address or user name missing or not valid |
 | Not reachable | check the address; the TR-064 port is `49000` (`49443` for `https`) and the box answers it only inside the home network |
 | TLS / certificate problem | `https` uses the box's own certificate: tick *Accept a self-signed certificate*, or use `http` inside the home network |
 | Sign-in paused for a while | a refused sign-in: fix the password, Lanloom tries again after the pause |
-| Devices do not hang below their repeater | the release has no mesh list, or the repeater is not part of the mesh; the host list alone cannot tell |
+| Devices do not hang below their repeater | the release has no mesh list, or the account may not read it, or the repeater is not part of the mesh; the host list alone cannot tell |
+
+The box's own error codes behind these statuses (the connection log shows the reason, never the reply):
+
+| code | meaning | what Lanloom does |
+|---|---|---|
+| `401` | not signed in, or an action this release does not know | a refused sign-in pauses 15 minutes; an unknown action leaves its area out |
+| `402` | arguments of the call not as expected | Lanloom sends no arguments; the area is left out |
+| `503` (HTTP) | the box asks to slow down | pause 1, 5, 15 minutes, no sign-in count |
+| `606` | signed in, but the account lacks the right for this action | the area is left out and named in the status; for the host list: *Access denied* |
+| `714` | the entry asked for does not exist | the area is left out, the poll goes on |
+| `820` | internal error of the box | the area is left out, the poll goes on |
+| `866` / `867` / `868` | the action wants a second factor (confirmation on the box) / blocked / busy | the area is left out, the poll goes on; Lanloom's read actions do not need it |
 
 ## Help us test
 

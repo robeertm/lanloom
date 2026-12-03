@@ -76,19 +76,24 @@ def test_the_product_name_stays_in_the_adapter_not_in_the_core():
 def test_the_setup_assistant_recognises_the_family_by_its_gentle_signs():
     m = integrations.get("fritzbox")
     assert {"title": "fritz!box"} in [dict(d) for d in m.detect] and {"ssdp": "fritz!box"} in [dict(d) for d in m.detect]
-    assert m.guide == "tr064" and setup_assist.GUIDE_STEPS["tr064"] == 4 and m.prefill_scheme == "http"
+    assert m.guide == "tr064" and setup_assist.GUIDE_STEPS["tr064"] == 5 and m.prefill_scheme == "http"
 
 
 def test_the_guide_has_all_its_texts_in_every_language():
     base = Path(__file__).resolve().parents[3] / "lanloom" / "i18n"
     for lang in ("en", "de", "fr", "es", "nl", "it"):
         d = json.loads((base / ("%s.json" % lang)).read_text(encoding="utf-8"))
-        for n in range(1, 5):
+        for n in range(1, 6):
             assert d["setup.guide.tr064.%d" % n].strip()
+        for key in ("source.family.limited", "source.family.busy", "source.family.area.device", "source.family.area.lan",
+                    "source.family.area.wan", "source.family.area.mesh", "integ.detail.denied"):
+            assert d[key].strip(), (lang, key)
+        assert "{areas}" in d["source.family.limited"], lang
         assert d["setup.guide.tr064.title"].strip() and d["integrations.family.fritzbox"].startswith("FRITZ!Box")
         for key in ("night.home.title", "night.home.summary_calm", "night.home.summary_look", "night.home.device_down",
                     "night.home.device_up", "night.home.device_new", "night.home.device_gone", "night.home.firmware",
-                    "night.home.hosts_new", "fwr.finding.mesh_device_offline"):
+                    "night.home.hosts_new", "fwr.finding.mesh_device_offline", "fwr.finding.denied_device",
+                    "fwr.finding.denied_lan", "fwr.finding.denied_wan", "fwr.finding.denied_mesh"):
             assert d[key].strip(), (lang, key)
 
 
@@ -107,6 +112,15 @@ def test_config_event_is_booked_and_write_keys_are_stripped(booked):
     live = booked.live_configs()
     assert [e["key"] for e in live] == ["int:1"] and live[0]["family"] == "fritzbox" and live[0]["caps"]["write"] == {}
     neutral.validate(live[0]["state"])
+
+
+def test_a_limited_status_with_its_areas_reaches_the_connections_list(booked):
+    booked.on_event("int:1", 1, {"type": "status", "source": "family", "ok": True, "key": "source.family.limited",
+                                 "t": NOW, "params": {"areas": "device,wan", "ignored": None}})
+    st = booked.integrations()[0]["status"]
+    assert st["ok"] is True and st["key"] == "source.family.limited" and st["params"] == {"areas": "device,wan", "ignored": "None"}
+    booked.on_event("int:1", 1, {"type": "status", "source": "family", "ok": True, "key": "source.family.ok", "t": NOW})
+    assert "params" not in booked.integrations()[0]["status"]
 
 
 def test_the_topology_event_is_taken_by_the_core(booked):
