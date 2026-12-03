@@ -21,7 +21,7 @@ of the page (`#/inventory`, with filters such as `#/inventory?state=missing`).
   number of your own, responsible person, own firmware, own end-of-updates date.
 - **States:** *Active*, *Missing* (no sign of life for N days, default 7), *Probably gone* (missing and the reasons
   add up to at least one half), *Decommissioned* (retired by a person; hidden from the map, kept as history).
-- **Chips** for the warranty and the end of updates (from an offline table, advisory) in calm colours.
+- **Chips** for the warranty and the end of updates (from an offline table, advisory) in calm colours. A device whose connected family says a new firmware is on offer (for example a home router's own repeaters) shows an *update available* chip next to its firmware.
 - On a phone the table becomes cards.
 
 ## How to use it

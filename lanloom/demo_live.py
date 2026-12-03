@@ -649,40 +649,67 @@ def controller_capabilities(family: str) -> dict:
 # ---------------------------------------------------------------------------- sample home router
 def _home_raw(changed: bool = False) -> dict:
     """Collected replies of a sample home router as its family's read half hands them to the translation module: the box
-    with a repeater on its 5 GHz radio, a NAS and a printer on LAN ports, a tablet and a phone on wireless. ``changed`` is
-    what "happened tonight" in the demo report: the repeater got a new firmware and a visitor's phone joined."""
+    with a repeater on its 5 GHz radio, a switch (learned over LLDP) with a media player behind it, a NAS and a printer on
+    LAN ports, a tablet and a phone on wireless, with line rates, signal and radio details as the mesh list of a recent firmware
+    gives them. ``changed`` is what "happened tonight" in the demo report: the repeater got a new firmware (the offer is gone)
+    and a visitor's phone joined."""
     def mac(n):
         return "02:4C:4C:00:01:%02X" % n
 
-    box, rep, nas, prn, tab, phn, vis = (mac(n) for n in (1, 2, 0x10, 0x11, 0x20, 0x21, 0x22))
+    def rcpi(dbm):
+        return int(2 * (dbm + 110))
 
-    def iface(uid, name, typ, m, links=()):
-        return {"uid": uid, "name": name, "type": typ, "mac_address": m, "node_links": list(links)}
+    box, rep, sw, nas, prn, med, tab, phn, vis = (mac(n) for n in (1, 2, 3, 0x10, 0x11, 0x12, 0x20, 0x21, 0x22))
 
-    def link(uid, typ, a, b, ia, ib):
-        return {"uid": uid, "type": typ, "state": "CONNECTED", "node_1_uid": a, "node_2_uid": b,
-                "node_interface_1_uid": ia, "node_interface_2_uid": ib}
+    def lan(uid, name, m, links=(), up=False, rate=1000000, detected=True):
+        return {"uid": uid, "name": name, "type": "LAN", "mac_address": m, "blocking_state": "NOT_BLOCKED", "is_upstream": up,
+                "link_detected": detected, "cur_data_rate": rate if detected else None, "node_links": list(links)}
 
-    def node(uid, name, m, ip, role="unknown", model="", fw="", ifaces=()):
-        return {"uid": uid, "device_name": name, "device_model": model, "device_firmware_version": fw, "device_mac_address": m,
-                "ip_address": ip, "is_meshed": role != "unknown", "mesh_role": role, "node_interfaces": list(ifaces)}
+    def wlan(uid, name, m, links=(), mode="AP", ssid="Home network", channel=36, width="80 MHz", util=20, noise=-92):
+        return {"uid": uid, "name": name, "type": "WLAN", "mac_address": m, "opmode": mode, "ssid": ssid, "current_channel": channel,
+                "current_channel_info": {"channel_width": width}, "channel_utilization": util, "anpi": rcpi(noise), "node_links": list(links)}
+
+    def link(uid, typ, a, b, ia, ib, rx, tx, mx, **kw):
+        row = {"uid": uid, "type": typ, "state": "CONNECTED", "node_1_uid": a, "node_2_uid": b, "node_interface_1_uid": ia,
+               "node_interface_2_uid": ib, "cur_data_rate_rx": rx, "cur_data_rate_tx": tx, "max_data_rate_rx": mx, "max_data_rate_tx": mx}
+        row.update(kw)
+        return row
+
+    def node(uid, name, m, ip, role="unknown", model="", fw="", ifaces=(), **kw):
+        n = {"uid": uid, "device_name": name, "device_model": model, "device_firmware_version": fw, "device_mac_address": m,
+             "ip_address": ip, "is_meshed": role != "unknown", "mesh_role": role, "node_interfaces": list(ifaces)}
+        n.update(kw)
+        return n
 
     nodes = [node("n-box", "home.box", box, "192.168.178.1", "master", "Sample home router", "7.57", [
-                 iface("b-l2", "LAN:2", "LAN", box, [link("l1", "LAN", "n-box", "n-nas", "b-l2", "nas-i")]),
-                 iface("b-l3", "LAN:3", "LAN", box, [link("l2", "LAN", "n-box", "n-prn", "b-l3", "prn-i")]),
-                 iface("b-5g", "AP:5G:0", "WLAN", box, [link("l3", "WLAN", "n-box", "n-rep", "b-5g", "rep-s")]),
-                 iface("b-2g", "AP:2G:0", "WLAN", box, [link("l4", "WLAN", "n-box", "n-tab", "b-2g", "tab-i")])]),
+                 lan("b-l1", "LAN:1", box, [link("l0", "LAN", "n-box", "n-sw", "b-l1", "sw-1", 1000000, 1000000, 1000000, learned_via_lldp=True)]),
+                 lan("b-l2", "LAN:2", box, [link("l1", "LAN", "n-box", "n-nas", "b-l2", "nas-i", 1000000, 1000000, 1000000)]),
+                 lan("b-l3", "LAN:3", box, [link("l2", "LAN", "n-box", "n-prn", "b-l3", "prn-i", 100000, 100000, 100000)], rate=100000),
+                 lan("b-l4", "LAN:4", box, detected=False),
+                 wlan("b-5g", "AP:5G:0", box, [link("l3", "WLAN", "n-box", "n-rep", "b-5g", "rep-s", 780000, 866000, 1200000, rx_rcpi=rcpi(-58),
+                                                  tx_rcpi=rcpi(-61), rx_rsni=80, tx_rsni=76)], channel=100, util=23),
+                 wlan("b-2g", "AP:2G:0", box, [link("l4", "WLAN", "n-box", "n-tab", "b-2g", "tab-i", 86000, 130000, 144000, rx_rcpi=rcpi(-57),
+                                                  tx_rcpi=rcpi(-60))], channel=6, width="20 MHz", util=41, noise=-88)]),
              node("n-rep", "Sample repeater", rep, "192.168.178.2", "slave", "Sample repeater", "7.58" if changed else "7.57", [
-                 iface("rep-s", "STA:5G:0", "WLAN", rep),
-                 iface("rep-2g", "AP:2G:0", "WLAN", rep, [link("l5", "WLAN", "n-rep", "n-phn", "rep-2g", "phn-i")])]),
-             node("n-nas", "NAS", nas, "192.168.178.20", ifaces=[iface("nas-i", "LAN:1", "LAN", nas)]),
-             node("n-prn", "Office printer", prn, "192.168.178.31", ifaces=[iface("prn-i", "LAN:1", "LAN", prn)]),
-             node("n-tab", "Kitchen tablet", tab, "192.168.178.52", ifaces=[iface("tab-i", "STA:2G:0", "WLAN", tab)]),
-             node("n-phn", "Phone", phn, "192.168.178.53", ifaces=[iface("phn-i", "STA:2G:0", "WLAN", phn)])]
+                 wlan("rep-s", "STA:5G:0", rep, mode="STATION"),
+                 wlan("rep-2g", "AP:2G:0", rep, [link("l5", "WLAN", "n-rep", "n-phn", "rep-2g", "phn-i", 24000, 52000, 72000, rx_rcpi=rcpi(-84),
+                                                    tx_rcpi=rcpi(-71))], channel=1, width="20 MHz", util=12, noise=-90)]),
+             node("n-sw", "Sample switch", sw, "192.168.178.3", "unknown", "Sample switch", "1.0", [
+                 lan("sw-1", "LAN:1", sw, up=True),
+                 lan("sw-2", "LAN:2", sw, [link("l6", "LAN", "n-sw", "n-med", "sw-2", "med-i", 1000000, 1000000, 1000000)])],
+                  device_name_lldp="sample-switch", device_class="NETWORK_SWITCH", device_capabilities=["BRIDGE"]),
+             node("n-nas", "NAS", nas, "192.168.178.20", ifaces=[lan("nas-i", "LAN:1", nas)]),
+             node("n-prn", "Office printer", prn, "192.168.178.31", ifaces=[lan("prn-i", "LAN:1", prn)]),
+             node("n-med", "Media player", med, "192.168.178.40", ifaces=[lan("med-i", "LAN:1", med)]),
+             node("n-tab", "Kitchen tablet", tab, "192.168.178.52", ifaces=[wlan("tab-i", "STA:2G:0", tab, mode="STATION")]),
+             node("n-phn", "Phone", phn, "192.168.178.53", ifaces=[wlan("phn-i", "STA:2G:0", phn, mode="STATION")])]
     gst, gnb = mac(0x40), mac(0x41)
-    hosts = [{"ip": "192.168.178.2", "mac": rep, "active": True, "name": "Sample repeater", "interface": "802.11", "port": 0},
+    hosts = [{"ip": "192.168.178.2", "mac": rep, "active": True, "name": "Sample repeater", "interface": "802.11", "port": 0,
+              "update": not changed},
+             {"ip": "192.168.178.3", "mac": sw, "active": True, "name": "Sample switch", "interface": "Ethernet", "port": 1, "update": False},
              {"ip": "192.168.178.20", "mac": nas, "active": True, "name": "NAS", "interface": "Ethernet", "port": 2},
              {"ip": "192.168.178.31", "mac": prn, "active": True, "name": "Office printer", "interface": "Ethernet", "port": 3},
+             {"ip": "192.168.178.40", "mac": med, "active": True, "name": "Media player", "interface": "Ethernet", "port": 1},
              {"ip": "192.168.178.52", "mac": tab, "active": True, "name": "Kitchen tablet", "interface": "802.11", "port": 0},
              {"ip": "192.168.178.53", "mac": phn, "active": True, "name": "Phone", "interface": "802.11", "port": 0},
              # guests: one on the guest wireless network, one on the guest LAN port (their own range, not the home network)
@@ -690,7 +717,7 @@ def _home_raw(changed: bool = False) -> dict:
              {"ip": "192.168.179.21", "mac": gnb, "active": True, "name": "Guest TV", "interface": "Ethernet", "port": 4, "guest": True}]
     if changed:
         hosts.append({"ip": "192.168.178.54", "mac": vis, "active": True, "name": "Visitor phone", "interface": "802.11", "port": 0})
-    wlan = {"aps": [{"index": 1, "ssid": "Home", "enabled": True, "band": "2.4ghz", "channel": 6, "standard": "ax", "bssid": mac(0x50),
+    wl = {"aps": [{"index": 1, "ssid": "Home", "enabled": True, "band": "2.4ghz", "channel": 6, "standard": "ax", "bssid": mac(0x50),
                      "security": "wpa2_wpa3_personal", "guest": False, "isolation": False, "timed": False},
                     {"index": 2, "ssid": "Home", "enabled": True, "band": "5ghz", "channel": 100, "standard": "ax", "bssid": mac(0x51),
                      "security": "wpa2_wpa3_personal", "guest": False, "isolation": False, "timed": False},
@@ -699,10 +726,10 @@ def _home_raw(changed: bool = False) -> dict:
             "clients": [{"mac": tab, "ip": "192.168.178.52", "signal": 74, "rate": 144, "channel": 6, "width": 20, "guest": False, "band": None},
                         {"mac": phn, "ip": "192.168.178.53", "signal": 52, "rate": 144, "channel": 6, "width": 20, "guest": False, "band": None},
                         {"mac": gst, "ip": "192.168.179.20", "signal": 81, "rate": 144, "channel": 6, "width": 20, "guest": True, "band": None}]}
-    return {"info": {"model": "Sample home router", "firmware": "7.57", "uptime_s": 1036800}, "wlan": wlan,
+    return {"info": {"model": "Sample home router", "firmware": "7.57", "uptime_s": 1036800}, "wlan": wl,
             "lan": {"ip": "192.168.178.1", "mask": "255.255.255.0", "dhcp": True, "first": "192.168.178.20", "last": "192.168.178.200"},
             "lan_mac": box, "wans": [{"kind": "ip", "status": "Connected", "uptime_s": 86400}],
-            "hosts": hosts, "mesh": {"schema_version": "1.9", "nodes": nodes}}
+            "hosts": hosts, "mesh": {"schema_version": "8.7", "nodes": nodes}}
 
 
 def home_sample(family: str, changed: bool = False) -> dict:
