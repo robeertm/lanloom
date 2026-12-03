@@ -184,7 +184,7 @@ def test_demo_has_a_sample_router_without_product_names():
     for st in (before, after):
         neutral.validate(st)
         assert st["controller"]["label"] == "Sample home router" and "fritz" not in json.dumps(st).lower()
-    assert len(before["equipment"]) == 2 and len(before["devices"]) == 6 and len(after["devices"]) == 7
+    assert len(before["equipment"]) == 3 and len(before["devices"]) == 7 and len(after["devices"]) == 8
     guest = [n for n in before["networks"] if n["purpose"] == "guest"]
     assert len(guest) == 1 and guest[0]["vlan"] is None and guest[0]["isolated"] is True and len(before["ssids"]) == 2
     assert sum(1 for d in before["devices"] if d["guest"]) == 2 and before["controller"]["segments"] == "home_guest"

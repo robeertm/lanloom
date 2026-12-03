@@ -29,6 +29,7 @@ the place to search for a device, to correct what Lanloom guessed, and to see ho
   row when a limit will be reached within 72 hours. See [HOST-HEALTH.md](../HOST-HEALTH.md).
 
   ![Host health on the card of a storage box](../screenshots/hosthealth-card-light.png)
+- **Line rate.** In the connection section, when the source reports it (for example a home router's mesh list): the rate the link runs at now toward the device and from it, and the most it could run at.
 - **Host agent section.** The card of a host that runs an optional [host agent](../HOST-AGENT.md), or is read through a container source, adds the version, the last report, the system values, the counts of containers and failed units, a link to [Running](running.md) and a button to show or hide its containers on the map. The card of a container shows its state, image, ports, networks and live traffic.
 - **Devices | Inventory | Vulnerabilities** switch at the top: opens the [inventory](inventory.md) of the same devices, or
   the [vulnerability hints](vulnerabilities.md) for their firmware.

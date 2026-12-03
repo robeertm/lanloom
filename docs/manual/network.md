@@ -23,7 +23,7 @@ in?".
   controller names, else the switch's own port of its cable upwards from this view), VLAN, the port profile, the tagged networks (all networks,
   none, or the names of a choice), the devices behind it, and how often the link dropped or counted errors in the last
   24 hours (none: fine, one or two: some trouble, three or more: unstable - always with a symbol and a word, not only a
-  colour). A port opens a detail line with the live rate. An access point shows its radios with channel and clients now,
+  colour). A port the device blocks to break a network loop is marked as a warning with its own wording. A port opens a detail line with the live rate. An access point shows its radios with channel and clients now (and, where the source knows them, the network name, the channel width, how busy the channel is and the noise on it),
   and how often devices moved to or from it in 24 hours. The same panels are in the equipment card of the
   [Firewall](firewall.md) tab.
 - **Signal strength of wireless devices.** When the controller reports it, an access point also shows the signal of its devices:

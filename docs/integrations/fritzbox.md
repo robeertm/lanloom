@@ -1,18 +1,24 @@
 # FRITZ!Box (local API): read adapter
 
-Lanloom reads a FRITZ!Box (the home router, with or without mesh repeaters) over **TR-064**, the box's documented local interface, with **an account made only for Lanloom**. Nothing is ever changed on the box from Lanloom in this release: the adapter can send exactly one kind of `POST` - a SOAP call that is a row of a fixed table of `Get` actions - and `GET` of the two documents those calls hand out. A request outside that table is refused before it leaves Lanloom: no `Set`, no `Add`, no `Delete`, no reconnect, no reboot, no firmware action, no change of any setting (no port forwarding, no change of the guest access, no password).
+Lanloom reads a FRITZ!Box (the home router, with or without mesh repeaters) over **TR-064**, the box's documented local interface, with **an account made only for Lanloom**. Nothing is ever changed on the box from Lanloom in this release: the adapter can send exactly one kind of `POST` - a SOAP call that is a row of a fixed table of `Get` actions - and `GET` of the two documents those calls hand out. A request outside that table is refused before it leaves Lanloom: no `Set`, no `Add`, no `Delete`, no reconnect, no reboot, no firmware action (Lanloom only asks whether one is offered, it never starts or checks for an update), no change of any setting (no port forwarding, no change of the guest access, no password).
 
 What you get:
 
 - **Hosts:** every device the box knows - name, address, wired or wireless, active now or only remembered. Active devices feed the network view and the inventory.
 - **Mesh:** where each device hangs - on the box or on which repeater, on which LAN port of it, on which radio band (2.4, 5 or 6 GHz). This is the part a plain host list cannot tell, and the reason for the family: behind a FRITZ!Box that Lanloom does not otherwise see into, the network view shows the real tree. Repeaters and other mesh devices appear as network equipment with model, firmware and state.
+- **Line rates:** every cable and wireless link of the mesh carries the rate it runs at now and the most it could run at (kbit/s, separately toward the device and from it). The device card shows them in the connection section.
+- **Wireless signal:** the box's own reading of every wireless device (the power it receives, in dBm). The access point views show it per band (good, fair, weak) and name a device that clings to a far repeater; the readings stay in memory only.
+- **LAN ports:** the box and the repeaters show a front panel like a switch: link, speed, the uplink port, what hangs behind each port. A port the device blocks to break a loop is shown and reported as a check.
+- **Switches:** a switch the box learned over LLDP appears as network equipment of its own (with the devices behind it on their ports). When Lanloom also reads the same switch over SNMP it is the same device, found by its chassis ID, never twice.
+- **Radio cells:** each access point of the mesh shows its radios: network name, channel, channel width, how busy the channel is and the noise on it (guest networks are left out).
+- **Firmware:** the box tells whether a new firmware is offered for itself and for each repeater; the inventory marks it and the night report says so.
 - **The box itself:** model, firmware, uptime, the home network with its address range and DHCP, and the state of the internet connection.
 - **Wireless networks:** every wireless network the box sends (two to four radios) with its name, band, channel, standard and security (only its kind, such as WPA2 or WPA3 - never the key). Which radio is which band is what the box says about it (`X_AVM-DE_FrequencyBand`), never what the number of its service suggests: the guest access can sit on the third or the fourth service, and the 6 GHz radio on either of the others. A name on two radios is one network with two bands.
 - **Wireless clients:** for each device on air its signal (in percent, as the box reports it - not dBm), link rate, channel and whether it is a guest. A device is named with its wireless network only when its band has exactly one network of that kind; Lanloom never guesses.
 - **Guest access as a network of its own:** see *Guest network and VLANs* below.
 - **The internet line:** how the box is connected (DSL, fibre, cable, Ethernet, mobile network, or *behind another router*), the rates it knows (line rate, rate booked with the provider), for a DSL line the noise margin and attenuation in both directions, the error and retrain counters, the modulation and profile, for a fibre line the optical level with its two thresholds and the resyncs, the throughput and the IPv6 state. They show in the control room under *Internet*, see *The internet line* below.
-- **Checks** in plain words: the internet connection is down, the noise margin of a DSL line is low, an optical level is near one of its thresholds, a mesh device is not connected, the guest access is timed, and a note on what the box cannot separate.
-- **Night report:** the family contributes its own section (mesh devices that went offline, came back, joined or left, firmware changes of the box or a mesh device, devices the box had not known at the last report, and the checks above); it appears only when this connection exists.
+- **Checks** in plain words: the internet connection is down, the noise margin of a DSL line is low, an optical level is near one of its thresholds, a mesh device is not connected, a port is blocked against a loop, a new firmware is offered, the guest access is timed, and a note on what the box cannot separate.
+- **Night report:** the family contributes its own section (mesh devices that went offline, came back, joined or left, firmware changes of the box or a mesh device, a new firmware on offer, devices the box had not known at the last report, and the checks above); it appears only when this connection exists.
 
 Never kept: the serial number, the device log (the reply that carries it is read and dropped), passwords and keys (the network key of a wireless network is never asked), the external address (the reply of the connection carries it and it is dropped on reading), the serial number of a fibre module or optical unit and its PON and ONU numbers, VPN details. Hardware addresses are only used to match devices in the topology; in the configuration view every object has an opaque id.
 
@@ -86,6 +92,22 @@ Field names come from the interface descriptions the box maker publishes (WAN co
 
 A guest range that lies inside the home range (as can happen when the box only shares an existing network) is not a segment of its own: the devices stay in the home network.
 
+## What the mesh list adds
+
+The mesh list (a JSON document the box hands out, one of nine schema versions from 1.0 to 8.7; Lanloom keeps the version it saw) carries the readings behind the features above. Lanloom reads only these fields, and what a version does not have stays *unknown*: no rate, no signal, no radio detail, never `0`.
+
+| reading | field | unit and how Lanloom reads it |
+|---|---|---|
+| link rate now / most | link `cur_data_rate_rx/tx`, `max_data_rate_rx/tx` | kbit/s; `rx` = from node 2 to node 1, `tx` = from node 1 to node 2; turned around so that "toward the device" always points away from the box. 0 and absurd values are unknown |
+| wireless power | link `rx_rcpi`, `tx_rcpi` | RCPI, dBm = RCPI/2 − 110 (255 = unknown); `rx_rcpi` is measured at node 1, `tx_rcpi` at node 2; the access point's own reading counts, the device's reading stands in when it is missing; values outside −100…−10 dBm are dropped |
+| signal-to-noise | link `rx_rsni`, `tx_rsni` | RSNI, dB = RSNI/2 − 10 (255 = unknown); kept next to the power |
+| LAN port | interface `type` LAN: `link_detected`, `cur_data_rate`, `is_upstream`, `blocking_state` | link up, down or *not reported* (null is not down), speed in Mbit/s, the port that leads to the main box, `BLOCKED` = loop protection |
+| radio cell | interface `type` WLAN with `opmode` AP: `ssid`, `current_channel`, `current_channel_info.channel_width`, `channel_utilization`, `anpi` | name, channel, width in MHz, percent busy, noise in dBm (same encoding as RCPI) |
+| switch | node `device_name_lldp`, `device_id` (chassis ID), `device_class`, `device_capabilities`; link `learned_via_lldp` | a node that is not a mesh device and is a switch by its class or its bridge capability; its chassis ID is its address in the topology |
+| firmware offer | host list `X_AVM-DE_UpdateAvailable`; `UserInterface:GetInfo` `UpgradeAvailable`, `X_AVM-DE_Version` | yes or no, and the offered version of the box; the download and information addresses are never read |
+
+The field names follow the vendor's published mesh topology schema (v8.7) and interface descriptions; they have been checked against those documents and a stand-in box, not yet against a running box.
+
 ## Settings
 
 | field | meaning |
@@ -99,7 +121,7 @@ A guest range that lies inside the home range (as can happen when the box only s
 
 Exactly one code path sends requests, through an allow-list that is checked before anything leaves the app (`lanloom/integrations/fritzbox/read.py`, `ALLOW`):
 
-- `POST` to the control path of one service with a SOAP call from this table, each without arguments: `X_AVM-DE_GetHostListPath` and `X_AVM-DE_GetMeshListPath` (service Hosts), `GetInfo` (DeviceInfo, LANHostConfigManagement, LANEthernetInterfaceConfig), `GetStatusInfo` (WANIPConnection, WANPPPConnection), `GetInfo` (WANIPConnection again, for the IPv6 state), for the internet line `GetCommonLinkProperties`, `X_AVM-DE_GetAddonInfos`, `GetTotalBytesSent` and `GetTotalBytesReceived` (WANCommonInterfaceConfig), `GetInfo`, `GetStatisticsTotal` and `X_AVM-DE_GetDSLInfo` (WANDSLInterfaceConfig, DSL only), `GetInfo`, `GetStatistics` and `GetInfoGPON` (the optical service, fibre only, the last one only for GPON), and on each of the four wireless services (WLANConfiguration 1 to 4) `GetInfo`, `X_AVM-DE_GetWLANExtInfo`, `X_AVM-DE_GetWLANDeviceListPath` and `GetTotalAssociations`. Lanloom builds the envelope itself from the checked row.
+- `POST` to the control path of one service with a SOAP call from this table, each without arguments: `X_AVM-DE_GetHostListPath` and `X_AVM-DE_GetMeshListPath` (service Hosts), `GetInfo` (DeviceInfo, LANHostConfigManagement, LANEthernetInterfaceConfig, UserInterface - the UserInterface reply is read for two fields only: a firmware is offered, which version), `GetStatusInfo` (WANIPConnection, WANPPPConnection), `GetInfo` (WANIPConnection again, for the IPv6 state), for the internet line `GetCommonLinkProperties`, `X_AVM-DE_GetAddonInfos`, `GetTotalBytesSent` and `GetTotalBytesReceived` (WANCommonInterfaceConfig), `GetInfo`, `GetStatisticsTotal` and `X_AVM-DE_GetDSLInfo` (WANDSLInterfaceConfig, DSL only), `GetInfo`, `GetStatistics` and `GetInfoGPON` (the optical service, fibre only, the last one only for GPON), and on each of the four wireless services (WLANConfiguration 1 to 4) `GetInfo`, `X_AVM-DE_GetWLANExtInfo`, `X_AVM-DE_GetWLANDeviceListPath` and `GetTotalAssociations`. Lanloom builds the envelope itself from the checked row.
 - Two calls with an argument: `GetGenericAssociatedDeviceInfo` with the number of the client (0 to 63, at most 64 per reading; only for releases that have no wireless device list) and `X_AVM-DE_GetOnlineMonitor` with the sync group `0` (the throughput).
 - `GET` of the host list (XML), the mesh topology (JSON) and the wireless device list (XML) at the path the box handed out; the path must match one exact pattern (`hostlist.lua`, `meshlist.lua` or the wireless device list with a session ID).
 - `GET /tr64desc.xml`, the box's public description (no sign-in), only on a fibre line: the optical service has no fixed control path in the maker's paper, so Lanloom takes it from the description, accepts only a plain `/upnp/control/<name>` path and falls back on the usual one otherwise.
@@ -118,7 +140,7 @@ Cadence: every minute the hosts and the mesh, every five minutes everything else
 
 | release | reads |
 |---|---|
-| FRITZ!OS 7.x with TR-064 and the mesh list | everything above; field names checked against the published interface descriptions and the published mesh topology schema, not yet against a running box |
+| FRITZ!OS 7.x and 8.x with TR-064 and the mesh list (schema 1.0 to 8.7) | everything above (the line rates, signal, LAN port and radio details need a schema version that has them; older ones give the tree); field names checked against the published interface descriptions and the published mesh topology schema, not yet against a running box |
 | Releases without the wireless device list | wireless networks as above, clients one by one (at most 64 per reading) |
 | Releases without the addon information (older than the 2026 interface description) | the internet line without the booked rate and the line rates of that action; the link rates of the common interface still show |
 | Releases without the mesh list | hosts, box information and internet state; devices all hang on the box in the network view (no repeater tree), the family reports it |
