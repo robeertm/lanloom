@@ -731,6 +731,14 @@
     const el = h('span', {}); el.innerHTML = html; return el.firstChild;
   }
   const mediumText = m => t('topo.medium.' + (m || 'unknown'));
+  // line rate of a link in kbit/s as Mbit/s or Gbit/s
+  const rateText = k => (k >= 1e6 ? t('pf.speed.gbit', { n: LL.fmtNum(k / 1e6) }) : t('pf.speed.mbit', { n: LL.fmtNum(k / 1e3) }));
+  function rateRow(r) {
+    if (!r) return null;
+    const parts = [r.down_kbps ? t('topo.rate.down', { rate: rateText(r.down_kbps) }) : null, r.up_kbps ? t('topo.rate.up', { rate: rateText(r.up_kbps) }) : null,
+      r.max_down_kbps || r.max_up_kbps ? t('topo.rate.max', { rate: rateText(Math.max(r.max_down_kbps || 0, r.max_up_kbps || 0)) }) : null].filter(Boolean);
+    return parts.length ? [t('topo.rate'), parts.join(' · ')] : null;
+  }
   const sourceText = s => t('topo.source.' + s);
   function physicalSection(p) {
     const out = [];
@@ -740,6 +748,8 @@
       const src = sourceText(l.source) + (l.age_s != null ? ' · ' + t('device.presence_ago', { age: LL.fmtAge(l.age_s) }) : '');
       const rows = [[t('topo.via'), via], [t('topo.medium'), mediumText(l.medium)], [t('topo.source'), src]];
       if (l.own_port) rows.push([t('topo.own_port'), h('span', { class: 'mono' }, l.own_port)]);
+      const rate = rateRow(l.rate);
+      if (rate) rows.push(rate);
       if (l.reason) rows.push([t('topo.why'), t(l.reason, { via: refName(l.vars.via_ref), port: l.vars.port || '', n: l.vars.n || 0 })]);
       if (l.also && l.also.length) rows.push([t('topo.also'), l.also.map(sourceText).join(', ')]);
       const box = [facts(rows)];

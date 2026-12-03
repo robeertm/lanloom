@@ -549,6 +549,8 @@ def _phys_fact(link: dict, phys: dict, signal=None) -> dict:
     uplink = child in phys["infra"] or child in phys["nodes"] or child in phys["infra_all"]
     fact = {"port": link["port"], "own_port": link["own_port"], "medium": link["medium"], "band": link["band"],
             "ssid": link["ssid"], "source": link["source"], "uplink": bool(uplink)}
+    if link.get("rate"):
+        fact["rate"] = link["rate"]      # line rate in kbit/s (toward the child, from it, maximum) where the source reports it
     if signal is not None and link["medium"] == "radio":
         fact["signal"] = signal          # whole dBm of a wireless client now (memory only, see portfront.RoamWatch)
     return fact

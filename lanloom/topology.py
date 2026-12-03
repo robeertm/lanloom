@@ -39,7 +39,9 @@ After the winners are chosen:
 
 Core module (stage 2, see docs/ARCHITECTURE-CORE.md): standard library only, no imports from this package, so a downstream
 application can vendor the file unchanged. Stable API = 1: resolve(), hold(), subtree(), norm_mac(), is_virtual_mac(), clean_port(),
-port_key(), ORDER, MEDIA, BANDS, INFRA_KINDS. Breaking changes raise API.
+port_key(), ORDER, MEDIA, BANDS, INFRA_KINDS. Breaking changes raise API. Additive since the home-router family: a
+controller observation may carry ``macs`` (more addresses of one device) and ``link_kbps`` (line rates of a link); a link
+carries ``rate`` (dict or None).
 """
 import re
 import time
@@ -103,12 +105,27 @@ def port_key(port):
     return (0 if parts and parts[0] == "" else 1, tuple((0, int(p)) if p.isdigit() else (1, p.lower()) for p in parts if p))
 
 
+RATE_KEYS = ("down_kbps", "up_kbps", "max_down_kbps", "max_up_kbps")
+RATE_MAX = 100_000_000          # kbit/s (100 Gbit/s): more is a broken field, not a rate
+
+
+def clean_rate(rate):
+    """The line rate of a link a source reports (kbit/s toward the child, from it, and the maximum of either) as a dict of the
+    readings that are whole numbers above 0, or None. Additive part of a link (key ``rate``); unknown stays out, never 0."""
+    if not isinstance(rate, dict):
+        return None
+    out = {k: int(rate[k]) for k in RATE_KEYS if isinstance(rate.get(k), (int, float)) and not isinstance(rate.get(k), bool)
+           and rate[k] == rate[k] and 0 < rate[k] <= RATE_MAX}
+    return out or None
+
+
 class _Cand:
     __slots__ = ("child", "parent", "port", "own_port", "medium", "band", "ssid", "source", "t", "shared", "weak",
-                 "reason", "vars")
+                 "reason", "vars", "rate")
 
     def __init__(self, child, parent, source, t, port=None, own_port=None, medium=None, band=None, ssid=None,
-                 shared=1, weak=False, reason=None, vars=None):
+                 shared=1, weak=False, reason=None, vars=None, rate=None):
+        self.rate = clean_rate(rate)
         self.child, self.parent, self.source, self.t = child, parent, source, float(t or 0)
         self.port, self.own_port = clean_port(port), clean_port(own_port)
         self.medium = medium if medium in MEDIA else None
@@ -199,6 +216,8 @@ def _from_controller(ix, ev, t, cands):
             continue
         role = d.get("role") if d.get("role") in INFRA_KINDS else None
         node = ix.find(mac=mac, ip=d.get("ip"))
+        for alt in d.get("macs") or []:
+            node = node or (ix.find(mac=alt) if norm_mac(alt) else None)
         if not node and role == "router" and ix.gateway:
             node = ix.gateway                                   # the controller's router is the network's gateway
         if not node and role:
@@ -208,6 +227,10 @@ def _from_controller(ix, ev, t, cands):
         if role:
             ix.infra.add(node)
         ix.by_mac.setdefault(mac, node)
+        for alt in d.get("macs") or []:                           # further addresses of the same device (chassis id, interfaces)
+            alt = norm_mac(alt)
+            if alt and ix.by_mac.get(alt) in (None, node):
+                ix.by_mac[alt] = node
         nodes.append((node, role, d.get("uplink") or None))
     for node, role, up in nodes:                                 # second pass: device uplinks
         if role == "router" or node == ix.gateway or not up or not norm_mac(up.get("mac")):
@@ -215,7 +238,7 @@ def _from_controller(ix, ev, t, cands):
         pmac = norm_mac(up["mac"])
         parent = ix.find(mac=pmac) or ix.virtual("ctl", pmac.replace(":", ""), "switch", None, mac=pmac, source="controller")
         cands.append(_Cand(node, parent, "controller", t, port=up.get("port"), own_port=up.get("own_port"),
-                           medium=up.get("medium")))
+                           medium=up.get("medium"), rate=up.get("link_kbps")))
     for c in ev.get("clients") or []:
         child = ix.find(mac=c.get("mac"), ip=c.get("ip"))
         pmac = norm_mac(c.get("parent_mac"))
@@ -229,7 +252,7 @@ def _from_controller(ix, ev, t, cands):
             cands.append(_Cand(parent, child, "controller", t, own_port=c.get("port"), medium=c.get("medium") or "wired"))
             continue
         cands.append(_Cand(child, parent, "controller", t, port=c.get("port"), medium=c.get("medium"),
-                           band=c.get("band"), ssid=c.get("ssid")))
+                           band=c.get("band"), ssid=c.get("ssid"), rate=c.get("link_kbps")))
 
 
 def _from_hypervisor(ix, ev, t, cands):
@@ -446,7 +469,7 @@ def resolve(devices, manual=None, observations=None, now=None) -> dict:
                 seen_src.add(v["source"])
                 uniq.append(v)
         links[child] = {"child": child, "parent": c.parent, "port": c.port, "own_port": c.own_port, "medium": c.medium,
-                        "band": c.band, "ssid": c.ssid, "source": c.source,
+                        "band": c.band, "ssid": c.ssid, "source": c.source, "rate": c.rate,
                         "age_s": None if c.source == "manual" else round(max(0.0, now - c.t), 1),
                         "reason": c.reason, "vars": dict(c.vars), "also": also, "conflicts": uniq,
                         "loop": [o.view(now) for o in notes.get(child, [])]}

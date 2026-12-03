@@ -71,7 +71,7 @@ def test_read_allow_list_holds_soap_rows_and_two_documents_only():
     posts = [r for r in read.ALLOW.rules if r.method == "POST"]
     assert posts and all(r.soap is not None for r in posts)
     rows = {(r.path.pattern, k) for r in posts for k in r.soap}
-    assert len(rows) == 7 + 5 * len(read.WLANS)
+    assert len(rows) == 8 + 5 * len(read.WLANS)
     assert all(re.fullmatch(r"(?:X_AVM-DE_)?Get\w*", action) for _, (_, action) in rows)
     with_args = {action: sorted(args) for r in posts for (_, action), args in r.soap.items() if args}
     assert with_args == {"GetGenericAssociatedDeviceInfo": ["NewAssociatedDeviceIndex"]}, "one call carries an argument: the index of a client"
@@ -119,6 +119,9 @@ WANIP = read.WANIP
     ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetGenericAssociatedDeviceInfo", NewAssociatedDeviceIndex="1", NewX="2")),
     ("GET", "/wlandevicelist.lua", None), ("GET", "/wlandevicelist.lua?sid=0123", None), ("GET", "/wlandevicelist.lua?sid=0123456789abcdef&x=1", None),
     ("GET", "/wlankeys.lua?sid=0123456789abcdef", None), ("GET", "/a/b/wlandevicelist.lua?sid=0123456789abcdef", None),
+    ("POST", read.USERIF[0], body(read.USERIF[1], "X_AVM-DE_DoUpdate")),               # starts a firmware update: never
+    ("POST", read.USERIF[0], body(read.USERIF[1], "X_AVM-DE_CheckUpdate")),            # asks the box to look for one: never (a change of state)
+    ("POST", read.USERIF[0], body(read.USERIF[1], "SetDefaultPassword")),
     ("POST", "/upnp/control/deviceinfo", body(read.DEVICEINFO[1], "GetDeviceLog")),
     ("POST", "/upnp/control/deviceinfo", body(read.DEVICEINFO[1], "X_AVM-DE_GetDeviceLogPath")),
     ("POST", "/upnp/control/deviceinfo", body(read.DEVICEINFO[1], "GetSecurityPort")),
@@ -187,10 +190,11 @@ def test_collect_reads_hosts_mesh_and_the_box_with_get_calls_only(box):
     assert raw["info"] == {"model": "FRITZ!Box 7590", "firmware": "7.57", "uptime_s": 864000}
     assert raw["lan"]["ip"] == fx.BOX_IP and raw["lan"]["dhcp"] is True and raw["lan_mac"] == fx.BOX
     assert [(w["kind"], w["status"]) for w in raw["wans"]] == [("ip", "Connected"), ("ppp", "Unconfigured")]
-    assert {(m, p) for m, p, _ in calls(box)} == {("POST", p) for p in (HOSTS[0], read.DEVICEINFO[0], read.LAN[0], read.LANIF[0], read.WANIP[0], read.WANPPP[0]) + tuple(w[0] for w in read.WLANS)}
+    assert {(m, p) for m, p, _ in calls(box)} == {("POST", p) for p in (HOSTS[0], read.DEVICEINFO[0], read.LAN[0], read.LANIF[0], read.WANIP[0], read.WANPPP[0], read.USERIF[0]) + tuple(w[0] for w in read.WLANS)}
     assert all(a.startswith(("Get", "X_AVM-DE_Get")) for _, _, a in calls(box))
     assert {r["method"] for r in box.requests} == {"GET", "POST"}
-    assert "SERIAL-DO-NOT-KEEP" not in repr(raw) and "log line" not in repr(raw)
+    assert raw["ui"] == {"update": True, "version": "7.58"}, "the offered firmware: yes or no and which one, nothing else"
+    assert "SERIAL-DO-NOT-KEEP" not in repr(raw) and "log line" not in repr(raw) and "do-not-keep" not in repr(raw)
 
 
 def test_the_digest_challenge_is_answered_once_and_reused(box):
@@ -198,7 +202,7 @@ def test_the_digest_challenge_is_answered_once_and_reused(box):
     r.collect()
     first = [x for x in box.requests if x["method"] == "POST"]
     assert first[0]["auth"] == "" and all(x["auth"] == "Digest" for x in first[1:]), "one challenge, then every call carries the answer"
-    assert r._t.challenges == 1 and box.bad_attempts == 0 and box.good_calls == 7 + len(read.WLANS), "7 calls and one try per wireless service"
+    assert r._t.challenges == 1 and box.bad_attempts == 0 and box.good_calls == 8 + len(read.WLANS), "8 calls and one try per wireless service"
 
 
 def test_a_stale_nonce_is_answered_again_without_a_refusal(box):
@@ -341,7 +345,7 @@ def test_the_right_for_apps_only_shows_the_topology_and_names_what_is_missing(bo
     ev = asyncio.run(r.poll(light=False))
     assert [e["type"] for e in ev] == ["topology", "config"]
     top, cfg = ev
-    assert [f["kind"] for f in cfg["state"]["findings"]] == ["denied_device", "denied_lan", "denied_wan"]
+    assert [f["kind"] for f in cfg["state"]["findings"]] == ["update_available", "denied_device", "denied_lan", "denied_wan"]
     assert len(top["clients"]) == 4 and {d["name"] for d in top["devices"]} >= {"FRITZ!Box 7590", "Repeater upstairs"}
     box_row = next(e for e in cfg["state"]["equipment"] if e["kind"] == "router")
     assert box_row["model"] == "FRITZ!Box 7590" and box_row["firmware"] == "7.57" and box_row["stats"]["uptime_s"] is None

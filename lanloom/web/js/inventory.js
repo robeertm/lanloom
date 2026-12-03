@@ -166,7 +166,8 @@
         cell('owner', t('inventory.col.owner'), it.owner || dash(), !it.owner),
         cell('warranty', t('inventory.col.warranty'), it.warranty ? h('span', { class: 'inv-val' }, h('span', { class: 'inv-date' }, day(it.warranty.until)), warrantyChip(it)) : dash(), !it.warranty),
         cell('eol', t('inventory.col.eol'), it.eol ? h('span', { class: 'inv-val' }, h('span', { class: 'inv-date' }, day(it.eol.until)), eolChip(it), eolSrc) : dash(), !it.eol),
-        cell('firmware', t('inventory.col.firmware'), it.firmware ? h('span', { class: 'inv-val' }, h('span', { class: 'inv-fw' }, it.firmware), fwSrc ? h('span', { class: 'muted inv-src' }, fwSrc) : null) : dash(), !it.firmware),
+        cell('firmware', t('inventory.col.firmware'), it.firmware ? h('span', { class: 'inv-val' }, h('span', { class: 'inv-fw' }, it.firmware), fwSrc ? h('span', { class: 'muted inv-src' }, fwSrc) : null,
+          it.firmware_update ? h('span', { class: 'chip chip--accent inv-fwup' }, t('inventory.fw_update') + (it.firmware_update_version ? ' · ' + it.firmware_update_version : '')) : null) : dash(), !it.firmware),
         cell('state', t('inventory.col.state'), h('span', { class: 'inv-val' }, stateChip(it), it.provisional && it.state !== 'decommissioned' ? autoChip() : null,
           may && it.provisional && it.state !== 'decommissioned' ? h('button', { class: 'btn btn--ghost btn--sm inv-mini-btn', type: 'button', title: t('inventory.act.confirm'), 'aria-label': t('inventory.act.confirm') + ': ' + name(it), onclick: () => life(it, 'confirm', null, 'inventory.toast.confirmed').catch(e => LL.toast(LL.errText(e), 'error')) }, '✓') : null)));
       rows.push(tr);

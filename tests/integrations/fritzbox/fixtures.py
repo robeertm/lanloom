@@ -115,6 +115,9 @@ def services() -> dict:
         ("/upnp/control/lanethernetifcfg", "GetInfo"): {"NewEnable": "1", "NewStatus": "Up", "NewMACAddress": BOX},
         ("/upnp/control/wanipconnection1", "GetStatusInfo"): {"NewConnectionStatus": "Connected", "NewLastConnectionError": "ERROR_NONE",
             "NewUptime": "3600"},
+        ("/upnp/control/userif", "GetInfo"): {"NewUpgradeAvailable": "1", "NewX_AVM-DE_Version": "154.07.58",
+            "NewX_AVM-DE_DownloadURL": "http://203.0.113.9/firmware-do-not-keep.bin", "NewX_AVM-DE_InfoURL": "http://203.0.113.9/info-do-not-keep",
+            "NewPasswordRequired": "1", "NewWarrantyDate": "0"},
         ("/upnp/control/wanpppconn1", "GetStatusInfo"): {"NewConnectionStatus": "Unconfigured", "NewLastConnectionError": "ERROR_NONE",
             "NewUptime": "0"},
     }

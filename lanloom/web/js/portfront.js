@@ -47,6 +47,7 @@
   // "3 link drops, 2 error episodes" or the calm sentence
   function healthText(p, tr) {
     const parts = [];
+    if (p.blocked) parts.push(tr('pf.blocked'));
     if (p.flaps > 0) parts.push(tr('pf.flaps', { n: p.flaps }));
     if (p.errors > 0) parts.push(tr('pf.errors', { n: p.errors }));
     return parts.length ? parts.join(', ') : tr('pf.calm');
@@ -164,7 +165,11 @@
     if (!rs.length) return null;
     return h('ul', { class: 'pf-radios', 'aria-label': t('pf.radios') }, rs.map(r => h('li', { class: 'pf-radio' },
       h('strong', {}, t('pf.band', { n: fmt(parseFloat(r.band) || 0) })),
+      r.ssid ? h('span', { class: 'pf-radio__ssid' }, r.ssid) : null,
       r.channel != null ? h('span', { class: 'pf-radio__ch' }, t('pf.channel', { n: r.channel })) : null,
+      r.width != null ? h('span', { class: 'muted' }, t('pf.radio.width', { n: fmt(r.width) })) : null,
+      r.util != null ? h('span', { class: 'muted' }, t('pf.radio.util', { n: fmt(r.util) })) : null,
+      r.noise != null ? h('span', { class: 'muted' }, t('pf.radio.noise', { n: fmt(r.noise) })) : null,
       r.clients != null ? h('span', { class: 'muted' }, t('pf.clients', { n: r.clients })) : null)));
   }
 
