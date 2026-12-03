@@ -270,6 +270,11 @@ def test_firmware_from_a_family_and_from_the_hub(core):
     assert item(core, a)["firmware_source"] == "snmp"                       # no device has that management address
     core.live_cfg[5]["state"]["equipment"][0]["mgmt_ip"] = "192.168.50.1"
     assert (item(core, a)["firmware"], item(core, a)["firmware_source"]) == ("7.1.3", "family")
+    assert item(core, a)["firmware_update"] is None and item(core, a)["firmware_update_version"] is None
+    core.live_cfg[5]["state"]["equipment"][0].update({"update_available": True, "update_version": "7.58"})
+    assert (item(core, a)["firmware_update"], item(core, a)["firmware_update_version"]) == (True, "7.58")      # the family says: a new firmware is on offer
+    core.live_cfg[5]["state"]["equipment"][0]["update_available"] = False
+    assert item(core, a)["firmware_update"] is None
     core.live_cfg = {}
     b = add(core, 2, "Plug", kind="iot")
     core.hub = {1: {"snapshot": {"devices": [{"id": "hd1", "sw": "3.2.1"}]}}}

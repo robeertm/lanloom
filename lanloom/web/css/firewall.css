@@ -223,6 +223,7 @@
 .fw-eq__titles { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .fw-eq__titles strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fw-eq__titles .muted { font-size: var(--ll-fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 520px) { .fw-eq__titles .muted { white-space: normal; overflow-wrap: anywhere; } }
 .fw-eq__head .chip { flex: none; height: 20px; font-size: 10px; }
 .fw-eq__up { margin: 0; font-size: var(--ll-fs-xs); }
 .fw-ports { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 4px; }

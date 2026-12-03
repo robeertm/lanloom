@@ -1976,6 +1976,7 @@
  "fw.eq.ports": "Ports",
  "fw.eq.title": "Équipements réseau et ports",
  "fw.eq.uplink": "Connecté à {name}, port {port}",
+ "fw.eq.uplink_noport": "Connecté à {name}",
  "fw.err.no_passkey": "Ajoutez d’abord une clé d’accès dans les réglages ; elle signe chaque modification.",
  "fw.err.no_state": "Aucune donnée du contrôleur pour l’instant.",
  "fw.err.undo_gone": "Cette modification ne peut plus être annulée.",
