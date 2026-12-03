@@ -182,3 +182,133 @@ def wlan_list_xml(clients=WLAN_CLIENTS) -> bytes:
                      "<AssociatedDeviceGuest>%d</AssociatedDeviceGuest></Item>" % (i, m, ip, rate, sig, ch, 1 if guest else 0))
     return ('<?xml version="1.0" encoding="UTF-8"?><List><TotalAssociations>%d</TotalAssociations>%s</List>'
             % (len(clients), "".join(items))).encode("utf-8")
+
+
+# ---------------------------------------------------------------------------- mesh schema v8.7 (made-up values, documented field names)
+# Field names, units and directions follow the vendor's published mesh schema (Mesh-Topology_Schema_v8.7.json, section
+# node_links / node_interfaces): cur_data_rate_rx = kbit/s from node 2 to node 1, cur_data_rate_tx = node 1 to node 2,
+# rx_rcpi = power measured at node 1, tx_rcpi = measured at node 2, 255 = unknown, link_detected / cur_data_rate / is_upstream /
+# blocking_state on LAN interfaces, learned_via_lldp on links, device_id (chassis id) and device_name_lldp on nodes.
+SWITCH = mac(0x60)                     # device_mac_address of the switch
+SWITCH_CHASSIS = mac(0x61)             # its LLDP chassis id (what an SNMP reading of the same switch calls it)
+MEDIA = mac(0x62)
+V87_PHONE_DBM = -83                    # the phone clings to the repeater
+V87_TABLET_DBM = -58
+
+
+def rcpi(dbm):
+    """The encoding of the mesh list: RCPI = 2 * (dBm + 110)."""
+    return int(2 * (dbm + 110))
+
+
+def v87_link(uid, typ, a, b, ia, ib, rx=866000, tx=866000, max_rx=1200000, max_tx=1200000, rcpi_1=255, rcpi_2=255, lldp=None,
+             state="CONNECTED", rsni=255):
+    return {"uid": uid, "type": typ, "state": state, "last_connected": 1_800_000_000, "node_1_uid": a, "node_2_uid": b,
+            "node_interface_1_uid": ia, "node_interface_2_uid": ib, "max_data_rate_rx": max_rx, "max_data_rate_tx": max_tx,
+            "cur_data_rate_rx": rx, "cur_data_rate_tx": tx, "cur_availability_rx": 255, "cur_availability_tx": 96,
+            "learned_via_lldp": lldp, "rx_rsni": rsni, "tx_rsni": rsni, "rx_rcpi": rcpi_1, "tx_rcpi": rcpi_2}
+
+
+def v87_lan(uid, name, mac_, links=(), detected=True, rate=1000000, upstream=None, blocked=False, lldp=None):
+    return {"uid": uid, "name": name, "type": "LAN", "mac_address": mac_, "node_uid": "", "blocking_state": "BLOCKED" if blocked else "NOT_BLOCKED",
+            "is_upstream": upstream, "link_detected": detected, "cur_data_rate": rate if detected else None, "lldp_active": lldp,
+            "node_links": list(links)}
+
+
+def v87_wlan(uid, name, mac_, links=(), opmode="AP", ssid="Home", channel=100, width="80 MHz", util=18, anpi=rcpi(-92)):
+    return {"uid": uid, "name": name, "type": "WLAN", "mac_address": mac_, "node_uid": "", "opmode": opmode, "ssid": ssid,
+            "current_channel": channel, "current_channel_info": {"primary_freq": 5500000, "channel_width": width},
+            "channel_utilization": util, "anpi": anpi, "phymodes": ["AX"], "node_links": list(links)}
+
+
+def v87_node(uid, name, mac_, ip, role="unknown", model="", fw="", ifaces=(), **extra):
+    n = {"uid": uid, "device_name": name, "device_model": model, "device_firmware_version": fw, "device_mac_address": mac_,
+         "ip_addresses": [{"version": "V4", "value": ip + "/24", "attributes": []}], "is_meshed": role != "unknown", "mesh_role": role,
+         "meshd_version": "3.19" if role != "unknown" else "0.0", "node_interfaces": [dict(i) for i in ifaces]}
+    n.update(extra)
+    return n
+
+
+def mesh_doc_v87(swap=False, blocked=False, unknown_signal=False, switch_class="NETWORK_SWITCH", with_switch_chassis=True) -> dict:
+    """Box (master) with: LAN 1 -> a switch (cable learned over LLDP, 1 Gbit/s) with a media player behind it, LAN 2 -> NAS, LAN 4
+    without a cable; a repeater on the 5 GHz radio (866 Mbit/s, -61 dBm), a tablet (-58 dBm) on the box' 2.4 GHz radio, a phone
+    on the repeater's 2.4 GHz radio (-83 dBm, unknown when ``unknown_signal``); a guest network radio that is no radio cell.
+    ``swap`` lists the two ends of every link the other way round; ``blocked`` lets the repeater block its LAN port."""
+    flip = (("rx", "tx", 866000), ("max_rx", "max_tx", 1200000), ("rcpi_1", "rcpi_2", 255))
+
+    def lk(uid, typ, a, b, ia, ib, **kw):
+        if swap:                                         # the other end first: node 1 is now the child, so every pair swaps its roles
+            for x, y, default in flip:
+                kw[x], kw[y] = kw.get(y, default), kw.get(x, default)
+            return v87_link(uid, typ, b, a, ib, ia, **kw)
+        return v87_link(uid, typ, a, b, ia, ib, **kw)
+
+    sig = (lambda d: 255) if unknown_signal else rcpi
+    switch_extra = {"device_name_lldp": "sample-switch", "device_class": switch_class, "device_capabilities": ["BRIDGE"]}
+    if with_switch_chassis:
+        switch_extra["device_id"] = {"subtype": "MAC_ADDRESS", "value": SWITCH_CHASSIS.upper()}
+    nodes = [
+        v87_node("n-box", "fritz.box", BOX, BOX_IP, "master", "FRITZ!Box 7590", "154.07.57-99999", [
+            v87_lan("b-l1", "LAN:1", BOX, [lk("l-sw", "LAN", "n-box", "n-sw", "b-l1", "sw-1", rx=1000000, tx=1000000, max_rx=1000000,
+                                                max_tx=1000000, lldp=True)], rate=1000000, upstream=False, lldp=True),
+            v87_lan("b-l2", "LAN:2", BOX, [lk("l-nas", "LAN", "n-box", "n-nas", "b-l2", "nas-i", rx=100000, tx=100000, max_rx=100000, max_tx=100000)],
+                    rate=100000, upstream=False),
+            v87_lan("b-l3", "LAN:3", BOX, [], detected=False, upstream=False),
+            v87_lan("b-l4", "LAN:4", BOX, [], detected=None, upstream=None),
+            v87_wlan("b-5g", "AP:5G:0", BOX, [lk("l-rep", "WLAN", "n-box", "n-rep", "b-5g", "rep-s", rx=700000, tx=866000, max_rx=1200000,
+                                                max_tx=1200000, rcpi_1=sig(-61), rcpi_2=sig(-64), rsni=80)], channel=100, ssid="Home"),
+            v87_wlan("b-2g", "AP:2G:0", BOX, [lk("l-tab", "WLAN", "n-box", "n-tab", "b-2g", "tab-i", rx=86000, tx=130000, max_rx=144000,
+                                                max_tx=144000, rcpi_1=sig(V87_TABLET_DBM), rcpi_2=sig(-60))],
+                     channel=6, width="20 MHz", util=41, ssid="Home", anpi=rcpi(-88)),
+            v87_wlan("b-guest", "AP:2G:1", BOX, opmode="AP_GUEST", ssid="Guests", channel=6, width="20 MHz", util=41)]),
+        v87_node("n-rep", "Repeater upstairs", REPEATER, "192.168.178.2", "slave", "FRITZ!Repeater 6000", "154.07.57-99999", [
+            v87_wlan("rep-s", "STA:5G:0", REPEATER, opmode="STATION", ssid="Home"),
+            v87_lan("rep-l1", "LAN:1", REPEATER, [], detected=False, upstream=False, blocked=blocked),
+            v87_wlan("rep-2g", "AP:2G:0", REPEATER, [lk("l-phone", "WLAN", "n-rep", "n-phone", "rep-2g", "phone-i", rx=40000, tx=65000,
+                                                       max_rx=72000, max_tx=72000, rcpi_1=sig(V87_PHONE_DBM), rcpi_2=sig(-70))],
+                     channel=1, width="20 MHz", util=12, ssid="Home", anpi=255)]),
+        v87_node("n-sw", "Sample switch", SWITCH, "192.168.178.3", "unknown", "Sample switch", "1.0", [
+            v87_lan("sw-1", "LAN:1", SWITCH, [], upstream=True, lldp=True),
+            v87_lan("sw-2", "LAN:2", SWITCH, [lk("l-media", "LAN", "n-sw", "n-media", "sw-2", "media-i", rx=1000000, tx=1000000,
+                                                  max_rx=1000000, max_tx=1000000)], rate=1000000, upstream=False)], **switch_extra),
+        v87_node("n-nas", "NAS", NAS, "192.168.178.20", ifaces=[v87_lan("nas-i", "LAN:1", NAS)]),
+        v87_node("n-media", "Media player", MEDIA, "192.168.178.40", ifaces=[v87_lan("media-i", "LAN:1", MEDIA)]),
+        v87_node("n-tab", "Kitchen tablet", TABLET, "192.168.178.52", ifaces=[v87_wlan("tab-i", "STA:2G:0", TABLET, opmode="STATION")]),
+        v87_node("n-phone", "Phone", PHONE, "192.168.178.53", ifaces=[v87_wlan("phone-i", "STA:2G:0", PHONE, opmode="STATION")]),
+    ]
+    return {"schema_version": "8.7", "nodes": nodes}
+
+
+def mesh_doc_v10() -> dict:
+    """An old schema version: no rates, no power readings, no LAN port details, no LLDP, no radio details - only the tree."""
+    def node(uid, name, mac_, ip, role="unknown", ifaces=(), **kw):
+        n = {"uid": uid, "device_name": name, "device_mac_address": mac_, "ip_address": ip, "is_meshed": role != "unknown", "mesh_role": role,
+             "node_interfaces": [dict(i) for i in ifaces]}
+        n.update(kw)
+        return n
+
+    return {"schema_version": "1.0", "nodes": [
+        node("n-box", "fritz.box", BOX, BOX_IP, "master", [
+            {"uid": "b-l2", "name": "LAN:2", "type": "LAN", "mac_address": BOX, "node_links": [
+                {"uid": "l-nas", "type": "LAN", "state": "CONNECTED", "node_1_uid": "n-box", "node_2_uid": "n-nas",
+                 "node_interface_1_uid": "b-l2", "node_interface_2_uid": "nas-i"}]},
+            {"uid": "b-5g", "name": "AP:5G:0", "type": "WLAN", "mac_address": BOX, "node_links": [
+                {"uid": "l-rep", "type": "WLAN", "state": "CONNECTED", "node_1_uid": "n-box", "node_2_uid": "n-rep",
+                 "node_interface_1_uid": "b-5g", "node_interface_2_uid": "rep-s"}]}],
+             device_model="FRITZ!Box 7590", device_firmware_version="154.06.92"),
+        node("n-rep", "Repeater upstairs", REPEATER, "192.168.178.2", "slave", [{"uid": "rep-s", "name": "STA:5G:0", "type": "WLAN", "mac_address": REPEATER}],
+             device_model="FRITZ!Repeater 6000", device_firmware_version="7.57"),
+        node("n-nas", "NAS", NAS, "192.168.178.20", ifaces=[{"uid": "nas-i", "name": "LAN:1", "type": "LAN", "mac_address": NAS}])]}
+
+
+def hostlist_xml_v87(updates=()) -> bytes:
+    """The host list of the v8.7 sample; ``updates`` = hardware addresses the box offers a new firmware for."""
+    hosts = [(REPEATER, "192.168.178.2", "Repeater upstairs", "802.11", 0, True), (SWITCH, "192.168.178.3", "Sample switch", "Ethernet", 1, True),
+             (NAS, "192.168.178.20", "NAS", "Ethernet", 2, True), (MEDIA, "192.168.178.40", "Media player", "Ethernet", 1, True),
+             (TABLET, "192.168.178.52", "Kitchen tablet", "802.11", 0, True), (PHONE, "192.168.178.53", "Phone", "802.11", 0, True)]
+    xml = hostlist_xml(hosts).decode("utf-8")
+    for m in updates:
+        i = xml.index(m)
+        j = xml.index("<X_AVM-DE_UpdateAvailable>0<", i)
+        xml = xml[:j] + "<X_AVM-DE_UpdateAvailable>1<" + xml[j + len("<X_AVM-DE_UpdateAvailable>0<"):]
+    return xml.encode("utf-8")
