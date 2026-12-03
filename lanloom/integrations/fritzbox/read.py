@@ -14,8 +14,21 @@ the user name and password stay in this object and are handed over through a cal
 further attempts for 15 minutes: the box delays logins after wrong passwords, so a wrong password must never be
 retried in a loop. Sign-ins answered from a fresh challenge are capped per hour as well.
 
-The box has no read-only user. TR-064 needs an account with the right to change the box settings, so the guide asks for
-an account made only for Lanloom; what keeps Lanloom from changing anything is its own side: the allow-list above.
+The box has no read-only user. The full picture needs the right *FRITZ!Box settings*; the host list, the mesh and the
+wireless data need only the right for apps (or phone) - so every action is read on its own: an action the account may not
+call (UPnP error 606 or HTTP 403) leaves its *area* out and is remembered (``denied_areas``), the others still show. Only
+the host list is a must. The areas: ``device`` (model, firmware, uptime), ``lan`` (home network, DHCP, the box's address),
+``wan`` (state of the internet connection), ``mesh`` (the repeater tree). Without the device information the model and
+firmware come from the mesh list (the mesh master). A status ``source.family.limited`` (running, with the missing areas
+as parameter) shows the state; ``account_scope()`` reports ``partial`` or ``full`` from what the polls saw (nothing is
+tried extra), ``unknown`` before the first poll.
+
+The box slows down when it is asked too much: HTTP 503 is the brake of the box, not a failed sign-in. Every request is
+paused for 1, then 5, then 15 minutes (the pause grows with every 503 in a row and starts over after an answer) and never
+counts as a refused sign-in. An answer that is not usable (UPnP error 714 entry missing, 820 internal error, a second
+factor asked for: 866 to 868) leaves the area out and goes on; nothing is aborted for it.
+
+An account made only for Lanloom is the rule; what keeps Lanloom from changing anything is its own side: the allow-list above.
 
 Cadence: hosts and mesh every 60 s (the "light" poll), everything else every 5 minutes. Events:
 
@@ -48,6 +61,8 @@ LIGHT_S = 60.0
 FULL_S = 300.0
 LOGINS_PER_HOUR = 60
 PAUSE_AFTER_REFUSAL_S = 900.0
+BRAKE_STEPS_S = (60.0, 300.0, 900.0)        # pause after the 1st, 2nd, 3rd and every further 503 in a row
+AREAS = ("device", "lan", "wan", "mesh")    # areas an account may be denied (the host list is a must)
 
 # TR-064 services: control path and service type (the box's own description lists the same pairs)
 HOSTS = ("/upnp/control/hosts", "urn:dslforum-org:service:Hosts:1")
@@ -71,7 +86,10 @@ ALLOW = read_allowlist(
 
 _LOCK = threading.Lock()
 _LEDGER = {}                                # key -> ([sign-in times], pause-until)
+_BRAKE = {}                                 # key -> [503s in a row, pause-until]
 DENIED = object()                           # the account may not call this action
+UNUSABLE = object()                         # the box answered, but not with anything usable (714, 820, second factor)
+UNUSABLE_FAULTS = (714, 820, 866, 867, 868)
 
 
 def _secret(value) -> Secret:
@@ -85,12 +103,10 @@ def _key(host: str, user: str, secret: str) -> str:
 def _reset_for_tests() -> None:
     with _LOCK:
         _LEDGER.clear()
+        _BRAKE.clear()
 
 
-def fritzos_version(software) -> str:
-    """``154.07.57`` (the box's software version) as the version the box shows: ``7.57``."""
-    m = re.fullmatch(r"\d+\.(\d+)\.(\d+)", str(software or "").strip())
-    return "%d.%s" % (int(m.group(1)), m.group(2)) if m else model.text(software, 32)
+fritzos_version = model.fritzos_version
 
 
 class FritzboxReader:
@@ -121,6 +137,11 @@ class FritzboxReader:
         self.full_interval = max(self.interval, float(full_interval))
         self._caps = capabilities.validate(CAPABILITIES, self.family)
         self._static = {}                   # info, lan, lan_mac, wans of the last full poll
+        self._static_denied = set()         # areas of the last full poll the account may not read
+        self._mesh_denied = False
+        self._seen = False                  # a poll has finished: the rights are known
+        self.unusable_areas = ()            # areas the box answered without anything usable (last poll)
+        self._unusable = set()
         self.last_areas = ()
 
     def __repr__(self):
@@ -132,6 +153,8 @@ class FritzboxReader:
     def _before(self) -> None:
         t = time.time()
         with _LOCK:
+            if t < _BRAKE.get(self._lkey, (0, 0.0))[1]:
+                raise SourceError("source.family.busy", "the box asked to slow down")
             times, pause = _LEDGER.get(self._lkey, ([], 0.0))
             times = [x for x in times if t - x < 3600]
             _LEDGER[self._lkey] = (times, pause)
@@ -146,6 +169,21 @@ class FritzboxReader:
             if refused:
                 pause = t + PAUSE_AFTER_REFUSAL_S
             _LEDGER[self._lkey] = (times, pause)
+
+    def _brake(self) -> None:
+        """The box answered 503: pause (1, 5, 15 min, growing), never a refused sign-in."""
+        t = time.time()
+        with _LOCK:
+            n = _BRAKE.get(self._lkey, (0, 0.0))[0] + 1
+            _BRAKE[self._lkey] = [n, t + BRAKE_STEPS_S[min(n, len(BRAKE_STEPS_S)) - 1]]
+        raise SourceError("source.family.busy", "the box asked to slow down")
+
+    def _relieve(self) -> None:
+        """The box answered: the 503 count starts over (a running pause stays what it is)."""
+        with _LOCK:
+            row = _BRAKE.get(self._lkey)
+            if row and row[0]:
+                row[0] = 0
 
     # ------------------------------------------------------------------ requests
     def _send(self, method: str, path: str, body=None, headers=None):
@@ -165,9 +203,12 @@ class FritzboxReader:
         status, _, data = self._send("POST", service[0], {"service": service[1], "action": action, "args": {}})
         refused = status == 401
         self._after(before, refused)
+        if status == 503:
+            self._brake()
         if refused:
             raise SourceError("source.family.auth_failed", "sign-in refused")
         if status == 403:
+            self._relieve()
             return DENIED
         if status in (404, 405):
             return None
@@ -178,11 +219,15 @@ class FritzboxReader:
             raise SourceError("source.family.protocol", "unexpected status %d" % status)
         fault = parsed.get("_fault")
         if fault is not None:
+            self._relieve()
             if fault == model.FAULT_NOT_AUTHORIZED:
                 return DENIED
+            if fault in UNUSABLE_FAULTS:
+                return UNUSABLE
             return None                                 # unknown action, action failed: this release does not offer it
         if not 200 <= status < 300:
             raise SourceError("source.family.protocol", "unexpected status %d" % status)
+        self._relieve()
         return parsed
 
     def _document(self, path, accept: str):
@@ -190,6 +235,8 @@ class FritzboxReader:
         if not isinstance(path, str) or not re.fullmatch(LIST_PATH_RE, path):
             return None
         status, _, data = self._send("GET", path, headers={"Accept": accept})
+        if status == 503:
+            self._brake()
         return data if status == 200 else None
 
     # ------------------------------------------------------------------ polls
@@ -197,6 +244,8 @@ class FritzboxReader:
         out = self._soap(HOSTS, "X_AVM-DE_GetHostListPath")
         if out is DENIED:
             raise SourceError("source.family.forbidden", "the account may not read the host list")
+        if out is UNUSABLE:
+            raise SourceError("source.family.protocol", "the box could not hand out the host list")
         if out is None:
             raise SourceError("source.family.protocol", "the box offers no host list")
         doc = self._document(out.get("NewX_AVM-DE_HostListPath"), "text/xml, application/xml")
@@ -207,6 +256,9 @@ class FritzboxReader:
 
     def _mesh(self):
         out = self._soap(HOSTS, "X_AVM-DE_GetMeshListPath")
+        self._mesh_denied = out is DENIED
+        if out is UNUSABLE:
+            self._unusable.add("mesh")
         if not isinstance(out, dict):
             return None                                 # an older release has no mesh list; hosts alone still show
         doc = self._document(out.get("NewX_AVM-DE_MeshListPath"), "application/json")
@@ -216,27 +268,35 @@ class FritzboxReader:
             return None
         return mesh if isinstance(mesh, dict) and isinstance(mesh.get("nodes"), list) else None
 
-    def _read_static(self) -> dict:
-        info = self._soap(DEVICEINFO, "GetInfo")
-        if info is DENIED:
-            raise SourceError("source.family.forbidden", "the account may not read the device information")
-        if info is None:
-            raise SourceError("source.family.protocol", "the box does not answer TR-064 (switch it on in the home network settings)")
-        raw = {"info": {"model": model.text(info.get("NewModelName"), 48), "firmware": fritzos_version(info.get("NewSoftwareVersion")),
-                        "uptime_s": model.num(info.get("NewUpTime"))}}
-        lan = self._soap(LAN, "GetInfo")
-        if isinstance(lan, dict):
+    def _ask(self, area: str, denied: set, service: tuple, action: str):
+        """One action of the static part: its out arguments, or None (not offered, denied or not usable; the area is noted)."""
+        out = self._soap(service, action)
+        if out is DENIED:
+            denied.add(area)
+        elif out is UNUSABLE:
+            self._unusable.add(area)
+        return out if isinstance(out, dict) else None
+
+    def _read_static(self, denied: set) -> dict:
+        """Every action on its own: one the account may not call (or the box does not offer) leaves only its area out."""
+        raw = {}
+        info = self._ask("device", denied, DEVICEINFO, "GetInfo")
+        if info is not None:
+            raw["info"] = {"model": model.text(info.get("NewModelName"), 48), "firmware": fritzos_version(info.get("NewSoftwareVersion")),
+                           "uptime_s": model.num(info.get("NewUpTime"))}
+        lan = self._ask("lan", denied, LAN, "GetInfo")
+        if lan is not None:
             routers = [x.strip() for x in str(lan.get("NewIPRouters") or "").split(",") if x.strip()]
             raw["lan"] = {"ip": routers[0] if routers else None, "mask": lan.get("NewSubnetMask"),
                           "dhcp": model.flag(lan.get("NewDHCPServerEnable")), "first": lan.get("NewMinAddress"),
                           "last": lan.get("NewMaxAddress")}
-        eth = self._soap(LANIF, "GetInfo")
-        if isinstance(eth, dict):
+        eth = self._ask("lan", denied, LANIF, "GetInfo")
+        if eth is not None:
             raw["lan_mac"] = eth.get("NewMACAddress")
         wans = []
         for kind, service in (("ip", WANIP), ("ppp", WANPPP)):
-            res = self._soap(service, "GetStatusInfo")
-            if isinstance(res, dict):
+            res = self._ask("wan", denied, service, "GetStatusInfo")
+            if res is not None:
                 wans.append({"kind": kind, "status": res.get("NewConnectionStatus"), "uptime_s": model.num(res.get("NewUptime")),
                              "error": model.text(res.get("NewLastConnectionError"), 48)})
         raw["wans"] = wans
@@ -244,15 +304,30 @@ class FritzboxReader:
 
     def collect(self, light: bool = False) -> dict:
         """Blocking: every reply this poll could get (keys see ``model``). Call from a thread."""
+        self._unusable = set()
         raw = {"hosts": self._hosts()}
-        mesh = self._mesh()
+        if light and self._mesh_denied:
+            mesh = None                                 # the rights do not change between two polls: asked again on the next full one
+        else:
+            mesh = self._mesh()
         if mesh is not None:
             raw["mesh"] = mesh
         if not light or not self._static:
-            self._static = self._read_static()
+            denied = set()
+            self._static = self._read_static(denied)
+            self._static_denied = denied
         raw.update(self._static)
         self.last_areas = tuple(sorted(k for k, v in raw.items() if v))
+        raw["denied"] = list(self.denied_areas)
+        self.unusable_areas = tuple(sorted(self._unusable))
+        self._seen = True
         return raw
+
+    @property
+    def denied_areas(self) -> tuple:
+        """Areas the account may not read, as the polls saw it (``AREAS`` order)."""
+        have = self._static_denied | ({"mesh"} if self._mesh_denied else set())
+        return tuple(a for a in AREAS if a in have)
 
     def capabilities(self) -> dict:
         return self._caps
@@ -290,7 +365,11 @@ class FritzboxReader:
                     await emit_event(emit_, ev)
                 if full:
                     last_full = time.monotonic()
-                await status.set(emit_, True, "source.family.ok")
+                denied = self.denied_areas
+                if denied:                    # running, but the account may not read everything: say what is missing
+                    await status.set(emit_, True, "source.family.limited", {"areas": ",".join(denied)})
+                else:
+                    await status.set(emit_, True, "source.family.ok")
                 await asyncio.sleep(self.interval)
 
         await run_with_backoff(SOURCE, MODULE, emit, one_session)
@@ -299,12 +378,19 @@ class FritzboxReader:
         async def probe():
             raw = await asyncio.to_thread(self.collect, False)
             st = model.to_neutral(raw)
-            return {"version": st["controller"]["version"] or None, "model": (raw.get("info") or {}).get("model"),
-                    "devices": len(st["devices"]), "equipment": len(st["equipment"]), "mesh": st["controller"]["mesh"]}
+            box = next((e for e in st["equipment"] if e.get("kind") == "router"), None) or {}
+            out = {"version": st["controller"]["version"] or None, "model": (raw.get("info") or {}).get("model") or box.get("model"),
+                   "devices": len(st["devices"]), "equipment": len(st["equipment"]), "mesh": st["controller"]["mesh"]}
+            if self.denied_areas:
+                out["denied"] = list(self.denied_areas)
+            return out
 
         return await short_test(MODULE, probe(), self._t.timeout * 12 + 10)
 
     async def account_scope(self) -> str:
-        """TR-064 has no read-only user and does not tell the rights of the account, so this reports ``unknown``; the
-        guide asks for an account made only for Lanloom. Lanloom's own side cannot send a change in any case."""
-        return "unknown"
+        """``partial`` when a poll saw an action the account may not call, ``full`` when it saw none, ``unknown`` before the
+        first poll. TR-064 does not tell the rights of the account and Lanloom asks nothing extra for it. Lanloom's own
+        side cannot send a change in any case."""
+        if not self._seen:
+            return "unknown"
+        return "partial" if self.denied_areas else "full"

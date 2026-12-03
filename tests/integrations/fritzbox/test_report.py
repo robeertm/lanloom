@@ -44,6 +44,15 @@ def test_first_night_lists_the_checks():
     assert sec["summary"] == "night.home.summary_look" and sec["look"] == 2
 
 
+def test_a_limited_account_is_a_quiet_note_per_missing_area():
+    st = model.to_neutral(dict(raw_of(), denied=["device", "wan"]))
+    sec = report.night_section(None, st, NOW)
+    assert keys(sec) == ["fwr.finding.denied_device", "fwr.finding.denied_wan"]
+    assert [i["level"] for i in sec["items"]] == ["info", "info"] and sec["look"] == 0
+    assert sec["summary"] == "night.home.summary_calm", "a note, not something to look at tonight"
+    assert keys(report.night_section(None, model.to_neutral(dict(raw_of(), denied=[])), NOW)) == []
+
+
 def test_a_repeater_that_went_offline_is_said_once_as_a_change():
     before = stored(state())
     now = state(mesh=fx.mesh_doc(repeater_up=False), hosts=[h for h in fx.HOSTS if h[0] != fx.REPEATER])

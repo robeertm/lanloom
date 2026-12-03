@@ -924,6 +924,9 @@ class Demo:
             ids = {row["kind"]: row["id"] for row in core.store.query("SELECT id, kind FROM integrations")}
             for key in ["host"] + ["int:%d" % i for i in ids.values()]:
                 core.source_status[key] = {"ok": True, "key": "source.ok", "t": now}
+            if ids.get(_demo_home()) is not None:      # the sample home router runs with an account that may not read everything (shows the limited status)
+                core.source_status["int:%d" % ids[_demo_home()]] = {"ok": True, "key": "source.family.limited", "t": now,
+                                                                    "params": {"areas": "device,wan"}}
             wave = 0.5 + 0.5 * math.sin(el / 23.0)
             burst = 1.0 if (el % 90) < 40 else 0.08
             flows = [

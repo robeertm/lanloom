@@ -20,7 +20,8 @@ class FakeBox:
         self.hosts_xml = fx.hostlist_xml()
         self.mesh_json = fx.mesh_json()
         self.mode = "ok"              # ok | tr064_off | http
-        self.faults = {}              # (path, action) -> UPnP error code answered as HTTP 500
+        self.faults = {}              # (path, action) -> UPnP error code answered as HTTP 500 (403: a plain HTTP 403)
+        self.busy_next = 0            # the next N authenticated calls (SOAP or list document) are answered with HTTP 503
         self.requests = []            # dicts: method, path, action, auth (scheme or ""), headers, body
         self.bad_attempts = 0
         self.good_calls = 0
@@ -97,6 +98,9 @@ class FakeBox:
         if self.mode == "http":
             return self._send(h, 500, b"<html>error</html>", "text/html")
         if method == "GET" and (h.path.startswith("/hostlist.lua?sid=") or h.path.startswith("/meshlist.lua?sid=")):
+            if self.busy_next > 0:
+                self.busy_next -= 1
+                return self._send(h, 503, b"")
             if h.path.split("sid=")[1] != fx.SID:
                 return self._send(h, 403, b"")
             if h.path.startswith("/hostlist.lua"):
@@ -115,9 +119,14 @@ class FakeBox:
         if not self._auth_ok(h, method):
             self.bad_attempts += 1
             return self._challenge(h)
+        if self.busy_next > 0:
+            self.busy_next -= 1
+            return self._send(h, 503, b"")
         service = (h.headers.get("SOAPACTION") or "").strip('"').partition("#")[0]
         key = (h.path, action)
         if key in self.faults:
+            if self.faults[key] == 403:
+                return self._send(h, 403, b"")
             return self._send(h, 500, fx.fault(self.faults[key]))
         self.good_calls += 1
         if key == ("/upnp/control/hosts", "X_AVM-DE_GetHostListPath"):

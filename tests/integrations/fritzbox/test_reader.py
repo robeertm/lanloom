@@ -1,6 +1,7 @@
 """The read half against a local fake of the box's TR-064 interface: what is sent, what is refused, digest sign-in and
 its pauses, error reasons, fallbacks, the poll cadence."""
 import asyncio
+import json
 import re
 
 import pytest
@@ -97,6 +98,19 @@ WANIP = read.WANIP
     ("POST", "/upnp/control/x_contact", body("urn:dslforum-org:service:X_AVM-DE_OnTel:1", "GetCallList")),
     ("POST", "/upnp/control/x_auth", body("urn:dslforum-org:service:X_AVM-DE_Auth:1", "GetInfo")),
     ("POST", "/upnp/control/x_myfritz", body("urn:dslforum-org:service:X_AVM-DE_MyFritz:1", "GetInfo")),
+    # what is forbidden for good (XF1): keys and passwords, call lists, the system log, smart home, the undocumented pages
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetSecurityKeys")),
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetSSID")),
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetInfo")),
+    ("POST", "/upnp/control/deviceinfo", body(read.DEVICEINFO[1], "GetDeviceLog")),
+    ("POST", "/upnp/control/deviceinfo", body(read.DEVICEINFO[1], "X_AVM-DE_GetDeviceLogPath")),
+    ("POST", "/upnp/control/deviceinfo", body(read.DEVICEINFO[1], "GetSecurityPort")),
+    ("POST", "/upnp/control/x_contact", body("urn:dslforum-org:service:X_AVM-DE_OnTel:1", "X_AVM-DE_GetCallList")),
+    ("POST", "/upnp/control/x_contact", body("urn:dslforum-org:service:X_AVM-DE_OnTel:1", "GetPhonebook")),
+    ("POST", "/upnp/control/x_homeauto", body("urn:dslforum-org:service:X_AVM-DE_Homeauto:1", "GetInfo")),
+    ("POST", "/upnp/control/deviceconfig", body("urn:dslforum-org:service:DeviceConfig:1", "X_AVM-DE_GetConfigFile")),
+    ("GET", "/webservices/homeautoswitch.lua?sid=0123456789abcdef&switchcmd=getdevicelistinfos", None),
+    ("GET", "/calllist.lua?sid=0123456789abcdef&max=10", None),
     # a read action, but with another service type, with an argument, or without the three fields
     ("POST", HOSTS[0], body(WANIP[1], "X_AVM-DE_GetHostListPath")),
     ("POST", HOSTS[0], body(HOSTS[1], "X_AVM-DE_GetHostListPath", NewIndex="1")),
@@ -260,16 +274,259 @@ def test_a_box_that_answers_html_is_a_protocol_problem(box):
     assert e.value.key == "source.family.protocol"
 
 
-def test_an_account_without_the_right_is_denied(box):
+# ---------------------------------------------------------------------------- reading by rights (XF1)
+# Sources of the rights used below: AVM "TR-064 - First Steps" v60 (2026-03-26) section 6.1 - Hosts:X_AVM-DE_GetHostListPath
+# and X_AVM-DE_GetMeshListPath need "C or A or P"; DeviceInfo:GetInfo, LANHostConfigManagement:GetInfo,
+# LANEthernetInterfaceConfig:GetInfo and WANIPConnection/WANPPPConnection:GetStatusInfo need "C" (the right *FRITZ!Box
+# settings*) - and "TR-064_Hosts.pdf" v32 sections 2.14/2.15 ("Required rights: App or Phone"); an authenticated user
+# without the right gets UPnP error 606 (First Steps 6.1), HTTP 503 can replace 401 when too many unauthenticated requests
+# come from one client (First Steps 4.1.1). The mesh fields (device_model, device_firmware_version, ip_addresses,
+# mesh_role, node_interfaces ...) were checked against AVM's Mesh-Topology_Schema_v8.7.json.
+SETTINGS_ONLY = [(read.DEVICEINFO[0], "GetInfo"), (read.LAN[0], "GetInfo"), (read.LANIF[0], "GetInfo"),
+                 (read.WANIP[0], "GetStatusInfo"), (read.WANPPP[0], "GetStatusInfo")]
+
+
+def app_phone_profile(srv, code=606):
+    """A user with the right for apps/phone only: the five actions that need the settings right answer 606."""
+    for key in SETTINGS_ONLY:
+        srv.faults[key] = code
+
+
+def test_an_account_without_the_right_for_the_host_list_is_denied(box):
     box.faults[(HOSTS[0], "X_AVM-DE_GetHostListPath")] = 606
     with pytest.raises(SourceError) as e:
         reader(box).collect()
     assert e.value.key == "source.family.forbidden"
-    box.faults.clear()
-    box.faults[(read.DEVICEINFO[0], "GetInfo")] = 606
+    box.faults[(HOSTS[0], "X_AVM-DE_GetHostListPath")] = 403          # a plain HTTP 403 means the same
     with pytest.raises(SourceError) as e:
         reader(box).collect()
     assert e.value.key == "source.family.forbidden"
+
+
+def test_the_full_right_reads_everything_and_the_scope_is_full(box):
+    r = reader(box)
+    assert asyncio.run(r.account_scope()) == "unknown", "nothing is tried extra: before the first poll the rights are not known"
+    assert box.requests == []
+    raw = r.collect()
+    assert r.denied_areas == () and r.unusable_areas == ()
+    assert {"hosts", "mesh", "info", "lan", "lan_mac", "wans"} <= set(raw)
+    assert asyncio.run(r.account_scope()) == "full"
+    assert [x for x in calls(box) if x[2] == "GetInfo"], "the settings actions were asked in the same poll"
+
+
+def test_the_right_for_apps_only_shows_the_topology_and_names_what_is_missing(box):
+    app_phone_profile(box)
+    r = reader(box)
+    raw = r.collect()
+    assert r.denied_areas == ("device", "lan", "wan")
+    assert raw["hosts"] and raw["mesh"]["nodes"] and "info" not in raw and "lan" not in raw and raw["wans"] == []
+    assert asyncio.run(r.account_scope()) == "partial" and raw["denied"] == ["device", "lan", "wan"]
+    ev = asyncio.run(r.poll(light=False))
+    assert [e["type"] for e in ev] == ["topology", "config"]
+    top, cfg = ev
+    assert [f["kind"] for f in cfg["state"]["findings"]] == ["denied_device", "denied_lan", "denied_wan"]
+    assert len(top["clients"]) == 4 and {d["name"] for d in top["devices"]} >= {"FRITZ!Box 7590", "Repeater upstairs"}
+    box_row = next(e for e in cfg["state"]["equipment"] if e["kind"] == "router")
+    assert box_row["model"] == "FRITZ!Box 7590" and box_row["firmware"] == "7.57" and box_row["stats"]["uptime_s"] is None
+    assert cfg["state"]["controller"]["version"] == "7.57" and cfg["state"]["wans"] == []
+    assert "wans" not in cfg["capabilities"]["read"]
+
+
+def test_the_mesh_master_gives_model_and_firmware_in_the_current_schema(box):
+    """Schema v8.7: the address list is ``ip_addresses`` (value with prefix) and the firmware carries a build number."""
+    app_phone_profile(box)
+    doc = json.loads(fx.mesh_json())
+    for n in doc["nodes"]:
+        n["ip_addresses"] = [{"version": "V6", "value": "fe80::1/64", "attributes": ["LINK_LOCAL"]},
+                             {"version": "V4", "value": n.pop("ip_address") + "/24", "attributes": ["DHCP"]}]
+        if n["device_firmware_version"]:
+            n["device_firmware_version"] = "154.07.57-12345"
+    box.mesh_json = json.dumps(doc).encode()
+    ev = asyncio.run(reader(box).poll(light=False))
+    box_row = next(e for e in ev[1]["state"]["equipment"] if e["kind"] == "router")
+    assert box_row["firmware"] == "7.57" and ev[1]["state"]["controller"]["version"] == "7.57"
+    assert box_row["mgmt_ip"] is None, "no home network settings: the box address is not guessed"
+    assert {d["name"]: d["ip"] for d in ev[0]["devices"]}["Repeater upstairs"] == "192.168.178.2"
+
+
+def test_every_action_is_read_on_its_own(box):
+    box.faults[(read.LAN[0], "GetInfo")] = 606
+    r = reader(box)
+    raw = r.collect()
+    assert r.denied_areas == ("lan",) and "lan" not in raw and raw["lan_mac"] == fx.BOX, "the LAN interface is another action"
+    assert raw["info"]["model"] == "FRITZ!Box 7590" and [w["kind"] for w in raw["wans"]] == ["ip", "ppp"]
+    assert asyncio.run(r.account_scope()) == "partial"
+
+
+def test_an_http_403_on_a_settings_action_leaves_only_that_area_out(box):
+    box.faults[(read.DEVICEINFO[0], "GetInfo")] = 403
+    r = reader(box)
+    raw = r.collect()
+    assert r.denied_areas == ("device",) and "info" not in raw and raw["hosts"]
+
+
+def test_a_denied_mesh_list_is_asked_again_only_on_a_full_poll(box):
+    box.faults[(HOSTS[0], "X_AVM-DE_GetMeshListPath")] = 606
+    r = reader(box)
+    raw = r.collect(light=True)
+    assert "mesh" not in raw and r.denied_areas == ("mesh",)
+    box.requests.clear()
+    r.collect(light=True)
+    assert [a for _, _, a in calls(box)] == ["X_AVM-DE_GetHostListPath"], "the rights do not change in a minute"
+    box.faults.clear()
+    box.requests.clear()
+    assert "mesh" in r.collect(light=False) and r.denied_areas == ()
+    assert asyncio.run(r.account_scope()) == "full"
+
+
+def test_the_status_says_running_but_limited_and_names_the_areas(box):
+    app_phone_profile(box)
+    events = []
+
+    async def go():
+        r = reader(box, interval=5.0)
+        task = asyncio.create_task(r.run(events.append))
+        for _ in range(100):
+            await asyncio.sleep(0.1)
+            if any(e["type"] == "status" for e in events):
+                break
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(go())
+    st = [e for e in events if e["type"] == "status"]
+    assert st and st[0]["ok"] is True and st[0]["key"] == "source.family.limited"
+    assert st[0]["params"] == {"areas": "device,lan,wan"}
+
+
+def test_the_status_is_plain_ok_with_the_full_right(box):
+    events = []
+
+    async def go():
+        r = reader(box, interval=5.0)
+        task = asyncio.create_task(r.run(events.append))
+        for _ in range(100):
+            await asyncio.sleep(0.1)
+            if any(e["type"] == "status" for e in events):
+                break
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(go())
+    st = [e for e in events if e["type"] == "status"]
+    assert st and st[0]["ok"] is True and st[0]["key"] == "source.family.ok" and "params" not in st[0]
+
+
+def test_the_connection_test_names_the_missing_areas_but_succeeds(box):
+    app_phone_profile(box)
+    ok, key, details = asyncio.run(reader(box).test())
+    assert ok and key == "source.family.ok"
+    assert details["denied"] == ["device", "lan", "wan"] and details["model"] == "FRITZ!Box 7590" and details["version"] == "7.57"
+
+
+def test_a_user_with_no_right_at_all_is_denied_on_the_host_list(box):
+    box.faults[(HOSTS[0], "X_AVM-DE_GetHostListPath")] = 606
+    app_phone_profile(box)
+    r = reader(box)
+    with pytest.raises(SourceError) as e:
+        r.collect()
+    assert e.value.key == "source.family.forbidden"
+    assert asyncio.run(r.account_scope()) == "unknown", "no poll finished"
+
+
+def test_the_old_all_or_nothing_behaviour_is_gone(box):
+    """The first version threw ``forbidden`` as soon as the device information was refused and showed nothing."""
+    box.faults[(read.DEVICEINFO[0], "GetInfo")] = 606
+    assert reader(box).collect()["hosts"]
+
+
+# ---------------------------------------------------------------------------- the brake of the box (HTTP 503)
+def test_a_503_pauses_with_growing_steps_and_is_never_a_refused_sign_in(box, monkeypatch):
+    t0 = __import__("time").time()
+    now = [t0]
+    monkeypatch.setattr(read.time, "time", lambda: now[0])
+    r = reader(box)
+    waits = []
+    for _ in range(4):
+        box.busy_next = 1
+        with pytest.raises(SourceError) as e:
+            r.collect(light=True)
+        assert e.value.key == "source.family.busy"
+        waits.append(read._BRAKE[r._lkey][1] - now[0])
+        sent = len(box.requests)
+        with pytest.raises(SourceError) as e:                      # inside the pause: not one request, whatever the poller does
+            r.collect(light=True)
+        assert e.value.key == "source.family.busy" and len(box.requests) == sent
+        now[0] += waits[-1] + 1
+    assert waits == [60.0, 300.0, 900.0, 900.0]
+    assert box.bad_attempts == 0
+    assert read._LEDGER[r._lkey][1] == 0.0, "no sign-in pause: the box is busy, the password is not wrong"
+    assert r.collect(light=True)["hosts"], "after the pause the box is asked again"
+    assert read._BRAKE[r._lkey][0] == 0, "an answer starts the steps over"
+    box.busy_next = 1
+    with pytest.raises(SourceError):
+        r.collect(light=True)
+    assert read._BRAKE[r._lkey][1] - now[0] == 60.0
+
+
+def test_a_503_on_the_list_document_brakes_as_well(box):
+    r = reader(box)
+    r.collect(light=True)
+    orig = box._handle
+
+    def handle(h, method, raw):                       # the call answers, the document behind it is the box's 503
+        if method == "GET":
+            box.busy_next = 1
+        return orig(h, method, raw)
+
+    box._handle = handle
+    with pytest.raises(SourceError) as e:
+        r.collect(light=True)
+    box._handle = orig
+    assert e.value.key == "source.family.busy"
+    assert read._BRAKE[r._lkey][0] == 1 and box.bad_attempts == 0
+
+
+def test_a_503_is_neither_a_protocol_error_nor_an_unreachable_box_in_the_test(box):
+    box.busy_next = 1
+    ok, key, _ = asyncio.run(reader(box).test())
+    assert not ok and key == "source.family.busy"
+
+
+# ---------------------------------------------------------------------------- answers that are not usable (714, 820 ...)
+@pytest.mark.parametrize("code", [714, 820, 866, 867, 868])
+def test_an_answer_that_is_not_usable_leaves_the_area_out_and_goes_on(box, code):
+    box.faults[(read.WANIP[0], "GetStatusInfo")] = code
+    box.faults[(read.DEVICEINFO[0], "GetInfo")] = code
+    r = reader(box)
+    raw = r.collect()
+    assert raw["hosts"] and raw["mesh"] and "info" not in raw
+    assert [w["kind"] for w in raw["wans"]] == ["ppp"], "the other WAN action still answered"
+    assert r.unusable_areas == ("device", "wan") and r.denied_areas == ()
+    assert asyncio.run(r.account_scope()) == "full", "not usable is not a missing right"
+    assert read._LEDGER.get(r._lkey, ([], 0.0))[1] == 0.0 and read._BRAKE.get(r._lkey, [0, 0.0])[1] == 0.0
+
+
+def test_the_host_list_answered_unusable_is_a_protocol_problem_not_a_missing_right(box):
+    box.faults[(HOSTS[0], "X_AVM-DE_GetHostListPath")] = 820
+    with pytest.raises(SourceError) as e:
+        reader(box).collect()
+    assert e.value.key == "source.family.protocol"
+
+
+def test_the_table_of_calls_is_only_get_actions_of_known_services():
+    forbidden = ("Security", "SSID", "Key", "Password", "Call", "Phonebook", "Log", "Homeauto", "Config", "Set", "Add", "Delete")
+    for service, actions in read.CALLS.items():
+        for action in actions:
+            assert re.fullmatch(r"(?:X_AVM-DE_)?Get(?:Info|StatusInfo|HostListPath|MeshListPath)", action), action
+            assert not any(w in action for w in forbidden), action
+    assert "(?:hostlist|meshlist)" in read.LIST_PATH_RE and "data" not in read.LIST_PATH_RE
 
 
 def test_a_release_without_the_mesh_list_still_shows_the_hosts(box):

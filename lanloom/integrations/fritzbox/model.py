@@ -10,12 +10,16 @@ entity can be expanded; they read only the tags named below and ignore everythin
 Collected replies (every key is optional)::
 
     info      {model, firmware, uptime_s}            DeviceInfo GetInfo (name of the model, software version, uptime;
-                                                     the device log of that reply and the serial number are never read)
+                                                     the device log of that reply and the serial number are never read);
+                                                     absent when the account may not call it: model and firmware then
+                                                     come from the mesh master (device_model, device_firmware_version)
     lan       {ip, mask, dhcp, first, last}          LANHostConfigManagement GetInfo
     lan_mac   hardware address of the box' LAN side  LANEthernetInterfaceConfig GetInfo
     wans      [{kind, status, uptime_s, error}]      WANIPConnection / WANPPPConnection GetStatusInfo
     hosts     [{ip, mac, active, name, interface, port, speed, guest, model}]   the host list (every device the box knows)
     mesh      {schema_version, nodes: [...]}          the mesh topology (JSON)
+    denied    [area, ...]                            areas the account may not read (device, lan, wan, mesh): the
+                                                     night report notes them
 
 It builds::
 
@@ -85,6 +89,24 @@ def flag(value):
 
 def _ip(value):
     return ip_str(value if isinstance(value, str) else None)
+
+
+def _node_ip(n):
+    """Address of a mesh node: the list ``ip_addresses`` of the mesh schema (v8.7: ``{version: "V4", value: "a.b.c.d/24",
+    attributes: [...]}``, the value with its prefix), or the older single ``ip_address``. The first IPv4 address that is not
+    link-local, a guest address or an automatic one wins."""
+    one = _ip(n.get("ip_address"))
+    if one:
+        return one
+    rows = n.get("ip_addresses")
+    for row in rows[:MAX_ITEMS] if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or str(row.get("version") or "").upper() != "V4":
+            continue
+        attrs = {str(a).upper() for a in row.get("attributes") or [] if isinstance(a, (str, int))}
+        ip = _ip(str(row.get("value") or "").split("/", 1)[0])
+        if ip and not attrs & {"LINK_LOCAL", "GUEST", "AUTO_IP"} and not ip.startswith("169.254."):
+            return ip
+    return None
 
 
 def _list(value) -> list:
@@ -161,6 +183,12 @@ def _iface_band(name):
     return BANDS[m.group(1)] if m else None
 
 
+def fritzos_version(software):
+    """``154.07.57`` (the software version a box or the mesh list reports) as the version the box shows: ``7.57``."""
+    m = re.fullmatch(r"\d+\.(\d+)\.(\d+)(?:-\d+)?", str(software or "").strip())      # the mesh list adds the build: 154.06.92-57341
+    return "%d.%s" % (int(m.group(1)), m.group(2)) if m else text(software, 32)
+
+
 def mesh_graph(mesh) -> dict:
     """Parsed mesh topology: ``{"nodes": {uid: node}, "links": [...], "root": uid, "parent": {uid: link info}}``.
 
@@ -177,9 +205,9 @@ def mesh_graph(mesh) -> dict:
             continue
         macs = {norm_mac(n.get("device_mac_address"))} - {None}
         role = str(n.get("mesh_role") or "").lower()
-        node = {"uid": uid, "mac": norm_mac(n.get("device_mac_address")), "ip": _ip(n.get("ip_address")),
+        node = {"uid": uid, "mac": norm_mac(n.get("device_mac_address")), "ip": _node_ip(n),
                 "name": text(n.get("device_name"), 64), "model": text(n.get("device_model"), 48),
-                "firmware": text(n.get("device_firmware_version"), 32), "role": role,
+                "firmware": fritzos_version(n.get("device_firmware_version")), "role": role,
                 "meshed": bool(n.get("is_meshed")) or role in ("master", "slave"), "ifaces": [], "macs": macs}
         for i in _list(n.get("node_interfaces")):
             iu = text(i.get("uid"), 64)
@@ -255,7 +283,10 @@ class _Tree:
         info = _d(raw.get("info"))
         self.box_ip = _ip(_d(raw.get("lan")).get("ip"))
         self.box_mac = (g["nodes"][g["root"]]["mac"] if g["root"] else None) or norm_mac(raw.get("lan_mac"))
-        self.box_model = text(info.get("model"), 48) or (g["nodes"][g["root"]]["model"] if g["root"] else None)
+        master = g["nodes"][g["root"]] if g["root"] else {}
+        # without the device information (the account may not read it) model and firmware come from the mesh master
+        self.box_model = text(info.get("model"), 48) or master.get("model")
+        self.box_firmware = text(info.get("firmware"), 32) or master.get("firmware")
         # meshed devices other than the box: repeaters and powerline adapters of the mesh (also when no link is up)
         self.equipment_uids = [u for u, n in g["nodes"].items() if n["meshed"] and u != g["root"] and (n["mac"] or n["macs"])]
 
@@ -286,7 +317,7 @@ def _equipment(raw, tree: _Tree, hosts: list) -> tuple:
     by_mac = {tree.box_mac: box_id} if tree.box_mac else {}
     active = {h["mac"]: h.get("active") for h in hosts}
     box_name = text(info.get("model"), 48) or (g["nodes"][g["root"]]["name"] if g["root"] else None) or "?"
-    out = [{"id": box_id, "name": box_name, "kind": "router", "model": tree.box_model, "firmware": text(info.get("firmware"), 32),
+    out = [{"id": box_id, "name": box_name, "kind": "router", "model": tree.box_model, "firmware": tree.box_firmware,
             "mgmt_ip": tree.box_ip, "online": True, "pending": False, "uplink": None,
             "stats": {"cpu": None, "mem": None, "uptime_s": num(info.get("uptime_s")), "clients": None}}]
     macs = {uid: tree.mac_of(uid) for uid in tree.equipment_uids}
@@ -371,9 +402,13 @@ def _wans(raw) -> list:
 
 
 # ---------------------------------------------------------------------------- checks
-def findings(state: dict) -> list:
+AREAS_DENIED = ("device", "lan", "wan", "mesh")
+
+
+def findings(state: dict, denied=()) -> list:
     """Plain checks, most important first. Kinds (texts in the translations as fwr.finding.<kind>):
-    ``wan_down``, ``mesh_device_offline``."""
+    ``wan_down``, ``mesh_device_offline``, and a note per area the account may not read (``denied_device``,
+    ``denied_lan``, ``denied_wan``, ``denied_mesh``)."""
     out = []
 
     def add(kind, level, subject, **params):
@@ -385,6 +420,9 @@ def findings(state: dict) -> list:
     for e in state.get("equipment") or []:
         if not e.get("online") and not e.get("pending") and e.get("kind") != "router":
             add("mesh_device_offline", "warn", e["id"], device=e.get("name"))
+    for area in AREAS_DENIED:
+        if area in (denied or ()):
+            add("denied_%s" % area, "info", area)
     order = {"alert": 0, "warn": 1, "info": 2}
     out.sort(key=lambda f: order[f["level"]])
     return out
@@ -410,9 +448,8 @@ def to_neutral(raw: dict) -> dict:
              "raw": [], "acl_digest": [], "allow": []}
     # the night report keeps no device list between nights (core drops ``devices``): the opaque ids are what it compares
     state["known_hosts"] = sorted(d["id"] for d in devices)[:MAX_ITEMS]
-    state["findings"] = findings(state)
-    info = _d(raw.get("info"))
-    state["controller"] = {"version": text(info.get("firmware"), 32) or "", "class": CONTROLLER_CLASS, "apis": ["official"],
+    state["findings"] = findings(state, raw.get("denied"))
+    state["controller"] = {"version": tree.box_firmware or "", "class": CONTROLLER_CLASS, "apis": ["official"],
                            "site": None, "mesh_schema": tree.graph["schema"], "mesh": bool(tree.graph["root"])}
     return state
 
