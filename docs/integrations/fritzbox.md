@@ -1,16 +1,19 @@
 # FRITZ!Box (local API): read adapter
 
-Lanloom reads a FRITZ!Box (the home router, with or without mesh repeaters) over **TR-064**, the box's documented local interface, with **an account made only for Lanloom**. Nothing is ever changed on the box from Lanloom in this release: the adapter can send exactly one kind of `POST` - a SOAP call that is a row of a fixed table of `Get` actions - and `GET` of the two documents those calls hand out. A request outside that table is refused before it leaves Lanloom: no `Set`, no `Add`, no `Delete`, no reconnect, no reboot, no firmware action, no change of any setting (no port forwarding, no guest network, no password).
+Lanloom reads a FRITZ!Box (the home router, with or without mesh repeaters) over **TR-064**, the box's documented local interface, with **an account made only for Lanloom**. Nothing is ever changed on the box from Lanloom in this release: the adapter can send exactly one kind of `POST` - a SOAP call that is a row of a fixed table of `Get` actions - and `GET` of the two documents those calls hand out. A request outside that table is refused before it leaves Lanloom: no `Set`, no `Add`, no `Delete`, no reconnect, no reboot, no firmware action, no change of any setting (no port forwarding, no change of the guest access, no password).
 
 What you get:
 
 - **Hosts:** every device the box knows - name, address, wired or wireless, active now or only remembered. Active devices feed the network view and the inventory.
 - **Mesh:** where each device hangs - on the box or on which repeater, on which LAN port of it, on which radio band (2.4, 5 or 6 GHz). This is the part a plain host list cannot tell, and the reason for the family: behind a FRITZ!Box that Lanloom does not otherwise see into, the network view shows the real tree. Repeaters and other mesh devices appear as network equipment with model, firmware and state.
 - **The box itself:** model, firmware, uptime, the home network with its address range and DHCP, and the state of the internet connection.
-- **Checks** in plain words: the internet connection is down, a mesh device is not connected.
+- **Wireless networks:** every wireless network the box sends (two to four radios) with its name, band, channel, standard and security (only its kind, such as WPA2 or WPA3 - never the key). Which radio is which band is what the box says about it (`X_AVM-DE_FrequencyBand`), never what the number of its service suggests: the guest access can sit on the third or the fourth service, and the 6 GHz radio on either of the others. A name on two radios is one network with two bands.
+- **Wireless clients:** for each device on air its signal (in percent, as the box reports it - not dBm), link rate, channel and whether it is a guest. A device is named with its wireless network only when its band has exactly one network of that kind; Lanloom never guesses.
+- **Guest access as a network of its own:** see *Guest network and VLANs* below.
+- **Checks** in plain words: the internet connection is down, a mesh device is not connected, the guest access is timed, and a note on what the box cannot separate.
 - **Night report:** the family contributes its own section (mesh devices that went offline, came back, joined or left, firmware changes of the box or a mesh device, devices the box had not known at the last report, and the checks above); it appears only when this connection exists.
 
-Never kept: the serial number, the device log (the reply that carries it is read and dropped), passwords and keys, the external address, guest network and VPN details. Hardware addresses are only used to match devices in the topology; in the configuration view every object has an opaque id.
+Never kept: the serial number, the device log (the reply that carries it is read and dropped), passwords and keys (the network key of a wireless network is never asked), the external address, VPN details. Hardware addresses are only used to match devices in the topology; in the configuration view every object has an opaque id.
 
 ## Create a user for Lanloom
 
@@ -29,10 +32,22 @@ If you do not want to hand out the settings right, give the user only the right 
 | device information | model, firmware version and uptime of the box (Lanloom takes model and firmware of the box from the mesh list instead, when the box has one) |
 | home network settings | the box's own address and hardware address, the address range and DHCP |
 | internet connection | the state of the internet connection and the check "the internet connection is down" |
+| guest access details | whether a wireless network is the guest network, its client isolation and its timer (these need the right for apps; the guest network is then recognised only by the devices the host list marks as guests) |
 
 The topology (which device hangs on the box, on which repeater, on which LAN port or radio band) stays complete. The right opens the call list and the voice messages for this user, so use a long password of its own here, too, and keep the access to the home network.
 
-Lanloom does not try the rights out and does not ask extra questions for them: it sees which actions the box refuses (UPnP error `606`, or HTTP `403`) while it reads. Every action is read on its own; a refused one leaves only its area out. The connection then runs and says so: **Connected (read only) – this account may not read: device information, internet connection state** (the status line of the connection and the result of the connection test). The only must is the host list: an account that may not even read that one is shown as *Access denied for this account*.
+Lanloom does not try the rights out and does not ask extra questions for them: it sees which actions the box refuses (UPnP error `606`, or HTTP `403`) while it reads. Every action is read on its own; a refused one leaves only its area out. The connection then runs and says so: **Connected (read only) – this account may not read: device information, internet connection state, guest access details** (the status line of the connection and the result of the connection test). The only must is the host list: an account that may not even read that one is shown as *Access denied for this account*.
+
+## Guest network and VLANs
+
+**This box separates only a home network and a guest network. It does not know VLANs.** (The only VLAN number it has is the one it uses towards the internet provider.) Lanloom therefore shows the guest access as **one more network without a VLAN tag** - no VLAN number, no zone, nothing invented - and says so in the network view and in the night report. Its properties:
+
+- **Address range:** read from the addresses of the devices in it (the guest flag of the host list and of the wireless client list). Only when no guest device shows an address does Lanloom assume the box's usual guest range, and then it says *range assumed*.
+- **Who is in it:** guest devices on the guest wireless network and, when the box has a guest LAN port, a device on that port - the host list marks both with the guest flag. They sit in the guest network, not in the home network.
+- **Isolation:** whether guest devices may reach each other (the box's client isolation of the guest access), shown as read, or left out when the account may not read it.
+- **Timed guest access:** when the guest access switches itself off after a while, the checks and the night report say so.
+
+A guest range that lies inside the home range (as can happen when the box only shares an existing network) is not a segment of its own: the devices stay in the home network.
 
 ## Settings
 
@@ -47,22 +62,24 @@ Lanloom does not try the rights out and does not ask extra questions for them: i
 
 Exactly one code path sends requests, through an allow-list that is checked before anything leaves the app (`lanloom/integrations/fritzbox/read.py`, `ALLOW`):
 
-- `POST` to the control path of one service with a SOAP call from this table, each without arguments: `X_AVM-DE_GetHostListPath` and `X_AVM-DE_GetMeshListPath` (service Hosts), `GetInfo` (DeviceInfo, LANHostConfigManagement, LANEthernetInterfaceConfig), `GetStatusInfo` (WANIPConnection, WANPPPConnection). Lanloom builds the envelope itself from the checked row.
-- `GET` of the host list (XML) and the mesh topology (JSON) at the path the box handed out; the path must match one exact pattern (`hostlist.lua` or `meshlist.lua` with a session ID).
+- `POST` to the control path of one service with a SOAP call from this table, each without arguments: `X_AVM-DE_GetHostListPath` and `X_AVM-DE_GetMeshListPath` (service Hosts), `GetInfo` (DeviceInfo, LANHostConfigManagement, LANEthernetInterfaceConfig), `GetStatusInfo` (WANIPConnection, WANPPPConnection), and on each of the four wireless services (WLANConfiguration 1 to 4) `GetInfo`, `X_AVM-DE_GetWLANExtInfo`, `X_AVM-DE_GetWLANDeviceListPath` and `GetTotalAssociations`. Lanloom builds the envelope itself from the checked row.
+- The one call with an argument, only for releases that have no wireless device list: `GetGenericAssociatedDeviceInfo` with the number of the client (0 to 63, at most 64 per reading).
+- `GET` of the host list (XML), the mesh topology (JSON) and the wireless device list (XML) at the path the box handed out; the path must match one exact pattern (`hostlist.lua`, `meshlist.lua` or the wireless device list with a session ID).
 
 The box asks for HTTP digest authentication on the calls; Lanloom answers the challenge and reuses it. The box delays sign-ins after wrong passwords, so a refused sign-in pauses every further attempt for **15 minutes**, and sign-ins answered from a fresh challenge are capped at 60 an hour.
 
 **When the box says "service unavailable" (HTTP 503)** it asks the client to slow down (AVM's description: it may answer 503 instead of 401 when one client sends too many unauthenticated requests). Lanloom then pauses **1 minute, then 5, then 15** (every further 503 in a row stays at 15; one answer starts the steps over). A 503 is never counted as a refused sign-in, so it never starts the 15-minute password pause. While paused Lanloom sends nothing. **A box that answers but not with anything usable** (UPnP error `714` entry not found, `820` internal error, or a request for a second factor, `866` to `868`) leaves the area out and the poll goes on; nothing is aborted for it.
 
-What Lanloom never asks, whatever the account may do: the keys and passwords of the wireless networks, the call list and phone book, the device log and system log, smart home devices, configuration files, and the box's undocumented web pages. The table above is the complete list; a test fails if anything else is added to it.
+What Lanloom never asks, whatever the account may do: the keys and passwords of the wireless networks (`GetSecurityKeys` is not in the table, and a test fails if a call that could return a key is added), the call list and phone book, the device log and system log, smart home devices, configuration files, and the box's undocumented web pages. The table above is the complete list; a test fails if anything else is added to it.
 
-Cadence: every minute the hosts and the mesh, every five minutes everything else.
+Cadence: every minute the hosts and the mesh, every five minutes everything else (the wireless networks and clients included: up to 9 calls on a box with four services and the device list, one more for each of up to 64 clients on a release without the list).
 
 ## Releases
 
 | release | reads |
 |---|---|
 | FRITZ!OS 7.x with TR-064 and the mesh list | everything above; field names checked against the published interface descriptions and the published mesh topology schema, not yet against a running box |
+| Releases without the wireless device list | wireless networks as above, clients one by one (at most 64 per reading) |
 | Releases without the mesh list | hosts, box information and internet state; devices all hang on the box in the network view (no repeater tree), the family reports it |
 | Boxes with TR-064 switched off | not readable; the connection test says so |
 
@@ -75,7 +92,7 @@ An area a release does not have, or an action the account may not call (see *Sma
 | Account was rejected | user name or password wrong, or the user may not sign in from the home network; Lanloom pauses for 15 minutes and does not try again meanwhile |
 | Unexpected answer | TR-064 is not switched on (see step 1), or the address is not the box (check the name or address and the port) |
 | Access denied for this account | the user may not read the host list; give it at least the right for apps and phone (see *Smallest right*) |
-| Connected (read only) – this account may not read: … | the connection works; the named areas need the right *FRITZ!Box settings* (see *Smallest right*) |
+| Connected (read only) – this account may not read: … | the connection works; the named areas need the right *FRITZ!Box settings* (see *Smallest right*); *wireless networks and clients* and *guest access details* need the right for apps |
 | The box asked to slow down | the box answered 503; Lanloom pauses 1, 5, then 15 minutes and goes on by itself, nothing to do |
 | Settings incomplete or invalid | address or user name missing or not valid |
 | Not reachable | check the address; the TR-064 port is `49000` (`49443` for `https`) and the box answers it only inside the home network |

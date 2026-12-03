@@ -679,14 +679,27 @@ def _home_raw(changed: bool = False) -> dict:
              node("n-prn", "Office printer", prn, "192.168.178.31", ifaces=[iface("prn-i", "LAN:1", "LAN", prn)]),
              node("n-tab", "Kitchen tablet", tab, "192.168.178.52", ifaces=[iface("tab-i", "STA:2G:0", "WLAN", tab)]),
              node("n-phn", "Phone", phn, "192.168.178.53", ifaces=[iface("phn-i", "STA:2G:0", "WLAN", phn)])]
+    gst, gnb = mac(0x40), mac(0x41)
     hosts = [{"ip": "192.168.178.2", "mac": rep, "active": True, "name": "Sample repeater", "interface": "802.11", "port": 0},
              {"ip": "192.168.178.20", "mac": nas, "active": True, "name": "NAS", "interface": "Ethernet", "port": 2},
              {"ip": "192.168.178.31", "mac": prn, "active": True, "name": "Office printer", "interface": "Ethernet", "port": 3},
              {"ip": "192.168.178.52", "mac": tab, "active": True, "name": "Kitchen tablet", "interface": "802.11", "port": 0},
-             {"ip": "192.168.178.53", "mac": phn, "active": True, "name": "Phone", "interface": "802.11", "port": 0}]
+             {"ip": "192.168.178.53", "mac": phn, "active": True, "name": "Phone", "interface": "802.11", "port": 0},
+             # guests: one on the guest wireless network, one on the guest LAN port (their own range, not the home network)
+             {"ip": "192.168.179.20", "mac": gst, "active": True, "name": "Guest laptop", "interface": "802.11", "port": 0, "guest": True},
+             {"ip": "192.168.179.21", "mac": gnb, "active": True, "name": "Guest TV", "interface": "Ethernet", "port": 4, "guest": True}]
     if changed:
         hosts.append({"ip": "192.168.178.54", "mac": vis, "active": True, "name": "Visitor phone", "interface": "802.11", "port": 0})
-    return {"info": {"model": "Sample home router", "firmware": "7.57", "uptime_s": 1036800},
+    wlan = {"aps": [{"index": 1, "ssid": "Home", "enabled": True, "band": "2.4ghz", "channel": 6, "standard": "ax", "bssid": mac(0x50),
+                     "security": "wpa2_wpa3_personal", "guest": False, "isolation": False, "timed": False},
+                    {"index": 2, "ssid": "Home", "enabled": True, "band": "5ghz", "channel": 100, "standard": "ax", "bssid": mac(0x51),
+                     "security": "wpa2_wpa3_personal", "guest": False, "isolation": False, "timed": False},
+                    {"index": 3, "ssid": "Guests", "enabled": True, "band": "2.4ghz", "channel": 6, "standard": "n", "bssid": mac(0x52),
+                     "security": "wpa2_personal", "guest": True, "isolation": True, "timed": True}],
+            "clients": [{"mac": tab, "ip": "192.168.178.52", "signal": 74, "rate": 144, "channel": 6, "width": 20, "guest": False, "band": None},
+                        {"mac": phn, "ip": "192.168.178.53", "signal": 52, "rate": 144, "channel": 6, "width": 20, "guest": False, "band": None},
+                        {"mac": gst, "ip": "192.168.179.20", "signal": 81, "rate": 144, "channel": 6, "width": 20, "guest": True, "band": None}]}
+    return {"info": {"model": "Sample home router", "firmware": "7.57", "uptime_s": 1036800}, "wlan": wlan,
             "lan": {"ip": "192.168.178.1", "mask": "255.255.255.0", "dhcp": True, "first": "192.168.178.20", "last": "192.168.178.200"},
             "lan_mac": box, "wans": [{"kind": "ip", "status": "Connected", "uptime_s": 86400}],
             "hosts": hosts, "mesh": {"schema_version": "1.9", "nodes": nodes}}
@@ -703,7 +716,7 @@ def home_sample(family: str, changed: bool = False) -> dict:
 
 def home_capabilities(family: str) -> dict:
     return {"family": family, "api": {"kind": "official-local", "version": "demo"},
-            "read": ["inventory", "clients", "topology", "networks", "wans", "stats"],
+            "read": ["inventory", "clients", "topology", "networks", "ssids", "wans", "stats"],
             "write": {}, "rollback": {"device_native": False, "object_snapshot": True}, "limits": {"objects_per_plan": 10},
             "lockout": ["mgmt_network", "gateway_uplink", "self_path"]}
 

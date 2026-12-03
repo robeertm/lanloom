@@ -43,18 +43,19 @@ def fault(code: int, desc: str = "error") -> bytes:
             '<errorDescription>%s</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>' % (code, desc)).encode("utf-8")
 
 
-def hostlist_xml(hosts=HOSTS) -> bytes:
+def hostlist_xml(hosts=HOSTS, guests=()) -> bytes:
+    """``guests``: hardware addresses whose entry carries the guest flag."""
     items = []
     for i, (m, ip, name, iface, port, active) in enumerate(hosts):
         items.append("<Item><Index>%d</Index><IPAddress>%s</IPAddress><MACAddress>%s</MACAddress><Active>%d</Active>"
                      "<HostName>%s</HostName><InterfaceType>%s</InterfaceType><X_AVM-DE_Port>%d</X_AVM-DE_Port>"
                      "<X_AVM-DE_Speed>0</X_AVM-DE_Speed><X_AVM-DE_UpdateAvailable>0</X_AVM-DE_UpdateAvailable>"
                      "<X_AVM-DE_UpdateSuccessful>unknown</X_AVM-DE_UpdateSuccessful><X_AVM-DE_InfoURL/><X_AVM-DE_Model/>"
-                     "<X_AVM-DE_URL/><X_AVM-DE_Guest>0</X_AVM-DE_Guest><X_AVM-DE_RequestClient>0</X_AVM-DE_RequestClient>"
+                     "<X_AVM-DE_URL/><X_AVM-DE_Guest>%d</X_AVM-DE_Guest><X_AVM-DE_RequestClient>0</X_AVM-DE_RequestClient>"
                      "<X_AVM-DE_VPN>0</X_AVM-DE_VPN><X_AVM-DE_WANAccess>granted</X_AVM-DE_WANAccess>"
                      "<X_AVM-DE_Disallow>0</X_AVM-DE_Disallow><X_AVM-DE_IsMeshable>0</X_AVM-DE_IsMeshable><Priority>0</Priority>"
                      "<FriendlyName>%s</FriendlyName><FriendlyNameIsWriteable>1</FriendlyNameIsWriteable></Item>"
-                     % (i, ip, m, 1 if active else 0, escape(name), iface, port, escape(name)))
+                     % (i, ip, m, 1 if active else 0, escape(name), iface, port, 1 if m in guests else 0, escape(name)))
     return ('<?xml version="1.0" encoding="utf-8"?><List>%s</List>' % "".join(items)).encode("utf-8")
 
 
@@ -117,3 +118,64 @@ def services() -> dict:
         ("/upnp/control/wanpppconn1", "GetStatusInfo"): {"NewConnectionStatus": "Unconfigured", "NewLastConnectionError": "ERROR_NONE",
             "NewUptime": "0"},
     }
+
+
+# ---------------------------------------------------------------------------- wireless (XF3)
+# Field names: AVM TR-064 WLANConfiguration (document version 49, 2026-03-10): GetInfo table 2 (NewSSID, NewChannel, NewStandard,
+# NewBSSID, NewBeaconType, NewX_AVM-DE_FrequencyBand), X_AVM-DE_GetWLANExtInfo table 35 (NewX_AVM-DE_APEnabled, ...APType normal|guest,
+# ...TimeoutActive, ...UserIsolation), X_AVM-DE_GetWLANDeviceListPath section 2.23 (the XML example: AssociatedDeviceMACAddress,
+# AssociatedDeviceIPAddress, X_AVM-DE_Speed, X_AVM-DE_SignalStrength, AssociatedDeviceChannel, AssociatedDeviceGuest; channel 0 = connected
+# to no access point), GetTotalAssociations 2.19 and GetGenericAssociatedDeviceInfo 2.20 (argument NewAssociatedDeviceIndex).
+# Source: https://fritz.support/resources/TR-064_WLAN_Configuration.pdf
+GUEST_PHONE, GUEST_LAN = mac(0x40), mac(0x41)
+GUEST_HOSTS = [(GUEST_PHONE, "192.168.179.20", "Guest phone", "802.11", 0, True),
+               (GUEST_LAN, "192.168.179.21", "Guest TV", "Ethernet", 4, True)]
+FREQ = {"2.4": "2400", "5": "5000", "6": "6000"}
+
+
+def wlan_ap(band: str, guest: bool = False, ssid: str = None, channel: int = 1, isolation: bool = False, timed: bool = False,
+            beacon: str = "11iandWPA3", enabled: bool = True) -> dict:
+    """One WLANConfiguration service of the box: (GetInfo answer, ExtInfo answer)."""
+    return {"info": {"NewEnable": "1" if enabled else "0", "NewStatus": "Up" if enabled else "Disabled", "NewChannel": str(channel),
+                     "NewSSID": ssid or ("Guest" if guest else "Home"), "NewBeaconType": beacon, "NewStandard": "ax",
+                     "NewBSSID": mac(0x50 + (0x10 if guest else 0) + int(float(band))), "NewBasicEncryptionModes": "AESCCMP",
+                     "NewBasicAuthenticationMode": "none", "NewMinCharsPSK": "8", "NewMaxCharsPSK": "63",
+                     "NewX_AVM-DE_FrequencyBand": FREQ[band], "NewX_AVM-DE_WLANGlobalEnable": "1"},
+            "ext": {"NewX_AVM-DE_APEnabled": "1" if enabled else "0", "NewX_AVM-DE_APType": "guest" if guest else "normal",
+                    "NewX_AVM-DE_FrequencyBand": FREQ[band], "NewX_AVM-DE_TimeoutActive": "1" if timed else "0",
+                    "NewX_AVM-DE_Timeout": "30", "NewX_AVM-DE_TimeRemain": "20",
+                    "NewX_AVM-DE_UserIsolation": "1" if isolation else "0", "NewX_AVM-DE_EncryptionMode": "11i"}}
+
+
+def wlan_services(order: str = "guest_last", isolation: bool = True, timed: bool = False, with_6ghz: bool = True) -> dict:
+    """TR-064 answers of WLANConfiguration:1..4. ``guest_last``: 2.4, 5, 6 GHz and the guest access on index 4;
+    ``guest_third``: the guest access on index 3 and 6 GHz on index 4 (which index is which band is only in the answers)."""
+    home24, home5 = wlan_ap("2.4", channel=6), wlan_ap("5", channel=100)
+    home6 = wlan_ap("6", channel=37) if with_6ghz else None
+    guest = wlan_ap("2.4", guest=True, channel=6, isolation=isolation, timed=timed)
+    seq = [home24, home5, home6, guest] if order == "guest_last" else [home24, home5, guest, home6]
+    out = {}
+    for n, ap in enumerate(seq, 1):
+        if ap is None:
+            continue
+        path = "/upnp/control/wlanconfig%d" % n
+        out[(path, "GetInfo")] = ap["info"]
+        out[(path, "X_AVM-DE_GetWLANExtInfo")] = ap["ext"]
+    return out
+
+
+# (mac, ip, signal %, rate Mbit/s, channel, guest)
+WLAN_CLIENTS = [(REPEATER, "192.168.178.2", 80, 866, 100, False), (TABLET, "192.168.178.52", 74, 144, 6, False),
+                (PHONE, "192.168.178.53", 52, 433, 100, False), (GUEST_PHONE, "192.168.179.20", 81, 144, 6, True)]
+
+
+def wlan_list_xml(clients=WLAN_CLIENTS) -> bytes:
+    items = []
+    for i, (m, ip, sig, rate, ch, guest) in enumerate(clients, 1):
+        items.append("<Item><AssociatedDeviceIndex>%d</AssociatedDeviceIndex><AssociatedDeviceMACAddress>%s</AssociatedDeviceMACAddress>"
+                     "<AssociatedDeviceIPAddress>%s</AssociatedDeviceIPAddress><AssociatedDeviceAuthState>1</AssociatedDeviceAuthState>"
+                     "<X_AVM-DE_Speed>%d</X_AVM-DE_Speed><X_AVM-DE_SignalStrength>%d</X_AVM-DE_SignalStrength>"
+                     "<AssociatedDeviceChannel>%d</AssociatedDeviceChannel><X_AVM-DE_ChannelWidth>0</X_AVM-DE_ChannelWidth>"
+                     "<AssociatedDeviceGuest>%d</AssociatedDeviceGuest></Item>" % (i, m, ip, rate, sig, ch, 1 if guest else 0))
+    return ('<?xml version="1.0" encoding="UTF-8"?><List><TotalAssociations>%d</TotalAssociations>%s</List>'
+            % (len(clients), "".join(items))).encode("utf-8")

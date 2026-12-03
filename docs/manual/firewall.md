@@ -161,6 +161,10 @@ With the executor set up for such a family, *Change* mode offers **New rule** be
 
 The plan is written into the firewall's configuration first and put live with one apply at the end. Where the firewall's release has its own revert timer, the executor arms it before the apply and confirms only after it has read every changed rule back as planned; if the executor or its connection fails in between, the firewall puts the rules back by itself after 60 seconds. On releases without it, Lanloom's own backup is the way back. The adapter guide in [COMPATIBILITY.md](../COMPATIBILITY.md) lists the releases.
 
+### Home routers: a home network and a guest network
+
+A home router read over its local interface (its adapter guide is listed in [COMPATIBILITY.md](../COMPATIBILITY.md)) has no zones, rules or VLANs, and Lanloom does not invent any. The live configuration shows the checks, the equipment (the box and its repeaters), a **Networks** card with the home network and, when the box has guest access, the **guest network as a network of its own - without a VLAN tag** - and the **Wireless networks** card (name, network, bands, security kind, guests). The card says in plain words that this box separates only a home and a guest network and does not know VLANs. The guest network's address range is read from the devices in it and marked *range assumed* only when none shows an address; client isolation and a timed guest access are shown as read. Wireless devices carry their band, network name, signal, link rate and channel in the configuration state.
+
 ### Routers with a ubus API
 
 Some routers keep their firewall in zones of their own configuration and offer a local ubus API. Lanloom reads them like any zone firewall: every firewall zone is a zone, the router itself is the zone *This router*, rules appear in configuration order, followed by the zone forwardings and each zone's input policy (both carry a *built-in* chip). Wireless networks, port forwards, fixed addresses, clients and the checks work as for the other families; the adapter guide is listed in [COMPATIBILITY.md](../COMPATIBILITY.md).

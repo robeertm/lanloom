@@ -239,6 +239,7 @@
 .fw-table th { text-align: left; font-weight: var(--ll-fw-semibold); color: var(--ll-text-2); padding: 6px 10px; border-bottom: 1px solid var(--ll-border-strong); white-space: nowrap; }
 .fw-table td { padding: 7px 10px; border-bottom: 1px solid var(--ll-border); vertical-align: top; }
 .fw-table tr:last-child td { border-bottom: 0; }
+@media (max-width: 480px) { .fw-table th, .fw-table td { padding-left: 6px; padding-right: 6px; } }   /* a five-column table (wireless networks) fits a phone */
 
 @media (max-width: 640px) {
   .fw-rule { grid-template-columns: minmax(0, 1fr) auto; }

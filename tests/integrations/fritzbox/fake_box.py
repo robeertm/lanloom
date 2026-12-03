@@ -19,6 +19,9 @@ class FakeBox:
         self.answers = fx.services()
         self.hosts_xml = fx.hostlist_xml()
         self.mesh_json = fx.mesh_json()
+        self.wlan_xml = fx.wlan_list_xml()
+        self.wlan_list = True         # the device list action is offered (False: the release has only GetTotalAssociations ...)
+        self.assoc = {}               # control path -> [(mac, ip, signal, rate, guest)] answered by the per-client actions
         self.mode = "ok"              # ok | tr064_off | http
         self.faults = {}              # (path, action) -> UPnP error code answered as HTTP 500 (403: a plain HTTP 403)
         self.busy_next = 0            # the next N authenticated calls (SOAP or list document) are answered with HTTP 503
@@ -97,12 +100,15 @@ class FakeBox:
             self.requests.append(rec)
         if self.mode == "http":
             return self._send(h, 500, b"<html>error</html>", "text/html")
-        if method == "GET" and (h.path.startswith("/hostlist.lua?sid=") or h.path.startswith("/meshlist.lua?sid=")):
+        if method == "GET" and (h.path.startswith("/hostlist.lua?sid=") or h.path.startswith("/meshlist.lua?sid=")
+                                or h.path.startswith("/wlandevicelist.lua?sid=")):
             if self.busy_next > 0:
                 self.busy_next -= 1
                 return self._send(h, 503, b"")
             if h.path.split("sid=")[1] != fx.SID:
                 return self._send(h, 403, b"")
+            if h.path.startswith("/wlandevicelist.lua"):
+                return self._send(h, 200, self.wlan_xml)
             if h.path.startswith("/hostlist.lua"):
                 return self._send(h, 200, self.hosts_xml)
             return self._send(h, 200, self.mesh_json, "application/json")
@@ -133,6 +139,20 @@ class FakeBox:
             return self._send(h, 200, fx.envelope(service, action, {"NewX_AVM-DE_HostListPath": "/hostlist.lua?sid=%s" % fx.SID}))
         if key == ("/upnp/control/hosts", "X_AVM-DE_GetMeshListPath"):
             return self._send(h, 200, fx.envelope(service, action, {"NewX_AVM-DE_MeshListPath": "/meshlist.lua?sid=%s" % fx.SID}))
+        if action == "X_AVM-DE_GetWLANDeviceListPath" and h.path.startswith("/upnp/control/wlanconfig"):
+            if not self.wlan_list:
+                return self._send(h, 500, fx.fault(401, "Invalid Action"))
+            return self._send(h, 200, fx.envelope(service, action, {"NewX_AVM-DE_WLANDeviceListPath": "/wlandevicelist.lua?sid=%s" % fx.SID}))
+        if action == "GetTotalAssociations" and h.path in self.assoc:
+            return self._send(h, 200, fx.envelope(service, action, {"NewTotalAssociations": len(self.assoc[h.path])}))
+        if action == "GetGenericAssociatedDeviceInfo" and h.path in self.assoc:
+            i = int(re.search(rb"<NewAssociatedDeviceIndex>(\d+)<", raw).group(1))
+            if i >= len(self.assoc[h.path]):
+                return self._send(h, 500, fx.fault(714, "NoSuchEntryInArray"))
+            m, ip, sig, rate, guest = self.assoc[h.path][i]
+            return self._send(h, 200, fx.envelope(service, action, {
+                "NewAssociatedDeviceMACAddress": m, "NewAssociatedDeviceIPAddress": ip, "NewAssociatedDeviceAuthState": "1",
+                "NewX_AVM-DE_Speed": rate, "NewX_AVM-DE_SignalStrength": sig, "NewX_AVM-DE_ChannelWidth": "0"}))
         if key in self.answers:
             return self._send(h, 200, fx.envelope(service, action, self.answers[key]))
         return self._send(h, 500, fx.fault(401, "Invalid Action"))

@@ -12,18 +12,19 @@ reconnect, no reboot, no change of any setting.
 
 It reads which devices the box knows (name, address, wired or wireless, active now), where they hang in the mesh (which
 repeater, which LAN port, which radio band), the box and its mesh devices with model, firmware and state, the home
-network with its DHCP range and the state of the internet connection, and turns them into the neutral model
+network with its DHCP range, the wireless networks (band, channel, standard, guest access with client isolation and timer), the
+wireless clients (signal, rate, channel) and the state of the internet connection, and turns them into the neutral model
 (equipment, end devices, a network, plain checks) plus the topology observation the core merges with its other sources.
 """
 from .. import IntegrationManifest
 
-READ_AREAS = ["inventory", "clients", "topology", "networks", "wans", "stats"]
+READ_AREAS = ["inventory", "clients", "topology", "networks", "ssids", "wans", "stats"]
 
 CAPABILITIES = {
     "family": "fritzbox",
     "api": {"kind": "official-local", "version": ""},
     "read": list(READ_AREAS),
-    "write": {},                       # stage A: reading only; port forwards and the guest network come after a test bench of their own
+    "write": {},                       # reading only; port forwards and the guest network come after a test bench of their own
     "rollback": {"device_native": False, "object_snapshot": True},
     "limits": {"objects_per_plan": 10, "logins_per_hour": 60},
     "lockout": ["mgmt_network", "gateway_uplink", "self_path"],

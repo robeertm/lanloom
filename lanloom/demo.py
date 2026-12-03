@@ -1162,11 +1162,12 @@ def _demo_ros():
 
 
 def _demo_home():
-    """The home router family (reads hosts, mesh topology and the internet connection, but no rules): "Sample home router"."""
+    """The home router family (reads hosts, mesh topology, wireless networks and the internet connection, but no rules and no
+    switch ports): "Sample home router"."""
     from . import integrations
     fams = [m.family for m in integrations.BUILTIN if m.selectable and m.read
-            and {"clients", "topology", "networks", "wans"} <= set(m.capabilities.get("read") or [])
-            and not {"acl", "policies", "zones", "ssids", "guests", "dns"} & set(m.capabilities.get("read") or [])]
+            and {"clients", "topology", "networks", "ssids", "wans"} <= set(m.capabilities.get("read") or [])
+            and not {"acl", "policies", "zones", "guests", "dns", "ports", "port_profiles"} & set(m.capabilities.get("read") or [])]
     return fams[0] if fams else None
 
 

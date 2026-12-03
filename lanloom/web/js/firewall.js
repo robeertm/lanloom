@@ -830,8 +830,16 @@
         [150, 600, 1200].forEach(ms => setTimeout(aim, ms));
       }
     }
+    // a home router that separates only a home and a guest network (no VLAN): its networks with the plain note, nothing invented
+    const nets = (s.networks || []).filter(n => n.purpose !== 'wan' && n.purpose !== 'vpn');
+    if ((s.controller || {}).segments === 'home_guest' && nets.length) out.push(h('section', { class: 'card fw-extra fw-nets', id: 'fw-networks' },
+      h('h2', {}, t('nc.net.title', { n: nets.length })), h('p', { class: 'muted fw-hint nc-novlan' }, t('nc.net.no_vlan')),
+      table([t('fw.col.name'), t('nc.net.cidr'), t('fw.col.state')],
+        nets.map(n => [h('strong', {}, n.name), h('span', { class: 'mono' }, n.cidr || '—'),
+          [n.enabled === false ? t('fw.state.off') : t('fw.state.on'), n.purpose === 'guest' && n.isolated === true ? t('nc.net.isolated') : null,
+            n.timed ? t('nc.net.timed') : null, n.assumed ? t('nc.net.assumed') : null].filter(Boolean).join(' · ')]))));
     const ss = s.ssids || [];
-    if (ss.length) out.push(h('section', { class: 'card fw-extra' }, h('h2', {}, t('fw.ssid.title')),
+    if (ss.length) out.push(h('section', { class: 'card fw-extra', id: 'fw-wireless' }, h('h2', {}, t('fw.ssid.title')),
       table([t('fw.col.name'), t('fw.col.network'), t('fw.col.bands'), t('fw.col.security'), t('fw.col.state')],
         ss.map(w => [h('strong', {}, w.name), w.network ? s.networks.filter(n => n.id === w.network).map(n => n.name)[0] || '—' : t('fw.ssid.native'),
           (w.bands || []).map(b => b.replace('ghz', ' GHz')).join(', ') || '—', t('fw.sec.' + (w.security || 'other').replace(/[^a-z0-9_]/g, '_')) === 'fw.sec.' + (w.security || 'other').replace(/[^a-z0-9_]/g, '_') ? w.security : t('fw.sec.' + w.security),
@@ -842,7 +850,8 @@
         fw.map(p => [h('strong', {}, p.name), h('span', { class: 'mono' }, p.wan_port || '—'), h('span', { class: 'mono' }, (p.dst_ip || '?') + (p.dst_port ? ':' + p.dst_port : '')),
           (p.proto || '').toUpperCase().replace('_', '/'), [p.enabled ? t('fw.state.on') : t('fw.state.off'), p.source_limited ? t('fw.fwd.limited') : null].filter(Boolean).join(' · ')]))
         : h('p', { class: 'muted' }, t('fw.fwd.none'))));
-    const checks = s.findings || [];
+    // the plain note on VLANs is said once, in the networks card (the night report keeps it as a check)
+    const checks = (s.findings || []).filter(f => !(f.kind === 'no_vlan' && nets.length && (s.controller || {}).segments === 'home_guest'));
     if (checks.length && !(opts && opts.checksShown)) {      // with the insight cards the checks are shown there
       const order = { alert: 0, warn: 1, info: 2 };
       const card = h('section', { class: 'card fw-extra fw-checks', id: 'fw-checks' }, h('h2', {}, t('fw.checks.title')), h('p', { class: 'muted' }, t('fw.checks.lead')),

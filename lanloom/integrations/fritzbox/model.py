@@ -18,8 +18,23 @@ Collected replies (every key is optional)::
     wans      [{kind, status, uptime_s, error}]      WANIPConnection / WANPPPConnection GetStatusInfo
     hosts     [{ip, mac, active, name, interface, port, speed, guest, model}]   the host list (every device the box knows)
     mesh      {schema_version, nodes: [...]}          the mesh topology (JSON)
-    denied    [area, ...]                            areas the account may not read (device, lan, wan, mesh): the
-                                                     night report notes them
+    wlan      {aps, clients}                         the wireless side (XF3), see below
+    denied    [area, ...]                            areas the account may not read (device, lan, wan, mesh, wlan, guest):
+                                                     the night report notes them
+
+The wireless side (``wlan``)::
+
+    aps       [{index, ssid, enabled, band, channel, standard, bssid, security, guest, isolation, timed}]
+              one row per WLANConfiguration service the box offers. The band is what the box says (X_AVM-DE_FrequencyBand),
+              never what the number of the service suggests; ``guest`` is the access point type (normal or guest) of the
+              extended information (None when the account may not read it); ``isolation`` the client isolation, ``timed``
+              the timed guest access. The network key is never read.
+    clients   [{mac, ip, signal, rate, channel, width, guest, band}]
+              the wireless clients (signal in percent as the box reports it, rate in Mbit/s, the channel the client is on)
+
+The guest access of the box is one more network without a VLAN tag (purpose ``guest``, ``vlan`` None): the box separates
+exactly a home network and a guest network and knows no VLANs. Its range is read from the addresses of the guest devices
+(and only assumed, with ``assumed`` set, when the box shows none).
 
 It builds::
 
@@ -30,8 +45,8 @@ It builds::
     findings      plain checks: a mesh device is offline, the internet connection is down
     known_hosts   opaque ids of every host (the night report compares them between nights)
 
-Never copied: the serial number, the device log, passwords and keys, the external address, the guest and VPN
-details. Neutral ids are opaque hashes; hardware addresses are only used for the topology observation.
+Never copied: the serial number, the device log, passwords and keys (the network key of a wireless network included), the
+external address, the VPN details. Neutral ids are opaque hashes; hardware addresses are only used for the topology observation.
 """
 import hashlib
 import ipaddress
@@ -48,6 +63,11 @@ BANDS = {"2G": "2.4ghz", "5G": "5ghz", "6G": "6ghz"}
 MAX_DOC = 4 * 1024 * 1024
 FAULT_NOT_AUTHORIZED = 606
 FAULT_INVALID_ACTION = 401
+GUEST_DEFAULT_CIDR = "192.168.179.0/24"   # the box's usual guest range: only an assumption, marked as one
+BAND_OF_NUMBER = {"2400": "2.4ghz", "5000": "5ghz", "6000": "6ghz"}      # X_AVM-DE_FrequencyBand (MHz)
+SECURITY = {"none": "open", "wpa": "wpa_personal", "11i": "wpa2_personal", "wpaand11i": "wpa2_personal",
+            "11iandwpa3": "wpa2_wpa3_personal", "wpa3": "wpa3_personal"}   # BeaconType
+WLAN_MAX = 256
 
 
 # ---------------------------------------------------------------------------- small helpers
@@ -168,6 +188,71 @@ def parse_hostlist(data) -> list:
                     "name": f.get("HostName") or f.get("FriendlyName"), "interface": f.get("InterfaceType"),
                     "port": num(f.get("X_AVM-DE_Port")), "speed": num(f.get("X_AVM-DE_Speed")),
                     "guest": flag(f.get("X_AVM-DE_Guest")), "model": f.get("X_AVM-DE_Model")})
+    return out
+
+
+def parse_wlan_devicelist(data) -> list:
+    """Rows of the wireless device list document (``<List><Item>...</Item></List>``), None when it is not one. A client
+    on channel 0 is connected to no access point of the box and is left out (the box's own paper says so)."""
+    root = _xml_root(data)
+    if root is None or _local(root.tag) != "List":
+        return None
+    out = []
+    for item in root:
+        if _local(item.tag) != "Item" or len(out) >= WLAN_MAX:
+            continue
+        f = {_local(c.tag): (c.text or "").strip() for c in item if not len(c)}
+        row = wlan_client(f.get("AssociatedDeviceMACAddress"), f.get("AssociatedDeviceIPAddress"), f.get("X_AVM-DE_SignalStrength"),
+                          f.get("X_AVM-DE_Speed"), f.get("AssociatedDeviceChannel"), f.get("X_AVM-DE_ChannelWidth"),
+                          flag(f.get("AssociatedDeviceGuest")))
+        if row and row["channel"] != 0:
+            out.append(row)
+    return out
+
+
+def wlan_client(mac, ip, signal, rate, channel, width, guest, band=None):
+    """One wireless client as a plain row (None without a usable hardware address). The signal is the percentage the box
+    reports (not dBm); numbers outside their range are dropped, never guessed."""
+    mac = norm_mac(mac)
+    if not mac:
+        return None
+    sig, spd, ch, wd = num(signal), num(rate), num(channel), num(width)
+    return {"mac": mac, "ip": _ip(ip), "signal": sig if isinstance(sig, (int, float)) and 0 <= sig <= 100 else None,
+            "rate": spd if isinstance(spd, (int, float)) and 0 < spd < 100000 else None,
+            "channel": int(ch) if isinstance(ch, (int, float)) and 0 <= ch < 1000 else None,
+            "width": int(wd) if isinstance(wd, (int, float)) and 0 <= wd <= 320 else None, "guest": guest, "band": band}
+
+
+def wlan_ap(index: int, info, ext):
+    """One wireless service as a row: ``info`` is the out arguments of ``GetInfo``, ``ext`` those of
+    ``X_AVM-DE_GetWLANExtInfo`` (None when the account may not call it or the box does not offer it). Nothing of the
+    network key is in either reply and nothing of it is kept."""
+    i, e = _d(info), _d(ext)
+    band = BAND_OF_NUMBER.get(str(e.get("NewX_AVM-DE_FrequencyBand") or i.get("NewX_AVM-DE_FrequencyBand") or "").strip())
+    ap_type = str(e.get("NewX_AVM-DE_APType") or "").strip().lower()
+    on = flag(i.get("NewEnable"))
+    if ap_type == "guest" and flag(e.get("NewX_AVM-DE_APEnabled")) is not None:
+        on = flag(e.get("NewX_AVM-DE_APEnabled"))
+    channel = num(i.get("NewChannel"))
+    return {"index": index, "ssid": text(i.get("NewSSID"), 32), "enabled": on, "band": band,
+            "channel": int(channel) if isinstance(channel, (int, float)) and 0 < channel < 1000 else None,
+            "standard": text(i.get("NewStandard"), 12), "bssid": norm_mac(i.get("NewBSSID")),
+            "security": SECURITY.get(str(i.get("NewBeaconType") or "").strip().lower(), "other") if i.get("NewBeaconType") else None,
+            "guest": (ap_type == "guest") if ap_type in ("guest", "normal") else None,
+            "isolation": flag(e.get("NewX_AVM-DE_UserIsolation")), "timed": flag(e.get("NewX_AVM-DE_TimeoutActive"))}
+
+
+def _channel_bands(channel) -> set:
+    """Bands a channel number can belong to (the numbers of the 6 GHz band overlap the others)."""
+    out = set()
+    if not isinstance(channel, int) or channel <= 0:
+        return out
+    if channel <= 14:
+        out.add("2.4ghz")
+    if channel in range(36, 65, 4) or channel in range(100, 145, 4) or channel in range(149, 178, 4):
+        out.add("5ghz")
+    if channel <= 233 and channel % 4 == 1:
+        out.add("6ghz")
     return out
 
 
@@ -354,7 +439,109 @@ def _network(raw, box_ip):
             "enabled": True, "isolated": False, "gateway_ip": ip, "management": True, "primary": True}
 
 
-def _devices(raw, tree: _Tree, hosts: list, by_mac: dict, net) -> list:
+class _Wlan:
+    """The wireless side of the collected replies: access points, clients by hardware address, the band a client is on."""
+
+    def __init__(self, raw: dict):
+        w = _d(raw.get("wlan"))
+        self.aps = [a for a in _list(w.get("aps")) if isinstance(a.get("index"), int)]
+        self.clients = {norm_mac(c.get("mac")): c for c in _list(w.get("clients")) if norm_mac(c.get("mac"))}
+        self.bands = {a["band"] for a in self.aps if a.get("band") and a.get("enabled") is not False}
+
+    def band_of(self, client):
+        """Band of a client: what the reading said, else the one band its channel can be on among the bands the box sends."""
+        if not client:
+            return None
+        if client.get("band") in BAND_OF_NUMBER.values():
+            return client["band"]
+        cand = _channel_bands(client.get("channel"))
+        cand = cand & self.bands if self.bands else cand
+        return next(iter(cand)) if len(cand) == 1 else None
+
+    def ssid_for(self, band, guest: bool):
+        """Name of the wireless network of this band and kind, only when there is exactly one (never a guess)."""
+        names = {a["ssid"] for a in self.aps if a.get("ssid") and a.get("enabled") is not False and a.get("band") == band
+                 and bool(a.get("guest")) == bool(guest)} if band else set()
+        return next(iter(names)) if len(names) == 1 else None
+
+
+def _guest_cidr(ips: list):
+    """The smallest range (/24 down to /16) that holds every given address; the /24 of the first when none does."""
+    addrs = []
+    for ip in ips:
+        try:
+            a = ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        if a.version == 4:
+            addrs.append(a)
+    if not addrs:
+        return None
+    for prefix in range(24, 15, -1):
+        net = ipaddress.ip_network("%s/%d" % (addrs[0], prefix), strict=False)
+        if all(a in net for a in addrs):
+            return str(net)
+    return str(ipaddress.ip_network("%s/24" % addrs[0], strict=False))
+
+
+def _guest_macs(hosts: list, wl: "_Wlan") -> set:
+    return {h["mac"] for h in hosts if h.get("guest")} | {m for m, c in wl.clients.items() if c.get("guest")}
+
+
+def _guest_network(hosts: list, wl: "_Wlan", home):
+    """The guest access of the box as its own segment without a VLAN tag, or None when the box shows no guest access
+    (no guest access point switched on, no guest device). The range comes from the addresses of the guest devices; the
+    box's usual guest range is only assumed (``assumed``) when none shows. ``isolated`` is the client isolation as read
+    (None when not known), ``via`` the ways guests come in (radio, lan: the guest LAN port), ``timed`` a timed guest access."""
+    macs = _guest_macs(hosts, wl)
+    on = [a for a in wl.aps if a.get("guest") and a.get("enabled") is not False]
+    if not macs and not on:
+        return None
+    ips = [h.get("ip") for h in hosts if h["mac"] in macs] + [c.get("ip") for m, c in wl.clients.items() if m in macs]
+    cidr = _guest_cidr([i for i in ips if i])
+    assumed = cidr is None
+    cidr = cidr or GUEST_DEFAULT_CIDR
+    if home and ipaddress.ip_network(cidr).overlaps(ipaddress.ip_network(home["cidr"])):
+        return None                                   # not a segment of its own on this box: its devices stay in the home network
+    flags = [a["isolation"] for a in on if a.get("isolation") is not None]
+    wired = any(_is_wired(h) for h in hosts if h["mac"] in macs and h["mac"] not in wl.clients)
+    radio = bool(on) or any(m in wl.clients for m in macs) or any(h["mac"] in macs and not _is_wired(h) for h in hosts)
+    return {"id": oid("n", "guest"), "name": "Guest network", "cidr": cidr, "vlan": None, "zone": None, "purpose": "guest",
+            "dhcp": None, "internet": True, "enabled": bool(on) or bool(macs), "isolated": any(flags) if flags else None,
+            "gateway_ip": None, "management": False, "primary": False, "assumed": assumed,
+            "timed": any(a.get("timed") for a in on), "via": [v for v, yes in (("radio", radio), ("lan", wired)) if yes]}
+
+
+def _ssids(wl: "_Wlan", net, gnet) -> list:
+    """One entry per wireless network name and kind (a name on two radios is one network with two bands)."""
+    out, by_key = [], {}
+    for a in wl.aps:
+        if not a.get("ssid"):
+            continue
+        guest = bool(a.get("guest"))
+        key = (a["ssid"], guest)
+        radio = {"band": a.get("band"), "channel": a.get("channel"), "standard": a.get("standard")}
+        row = by_key.get(key)
+        if row is None:
+            home = gnet if guest else net
+            row = {"id": oid("s", "%s|%d" % key), "name": a["ssid"], "network": home["id"] if home else None, "bands": [],
+                   "security": a.get("security") or "other", "hidden": None, "enabled": a.get("enabled") is not False,
+                   "guest": guest, "isolation": bool(a.get("isolation")), "timed": bool(a.get("timed")), "radios": []}
+            by_key[key] = row
+            out.append(row)
+        else:
+            row["enabled"] = row["enabled"] or a.get("enabled") is not False
+            row["isolation"] = row["isolation"] or bool(a.get("isolation"))
+            row["timed"] = row["timed"] or bool(a.get("timed"))
+        if a.get("band") and a["band"] not in row["bands"]:
+            row["bands"] = sorted(row["bands"] + [a["band"]])
+        row["radios"].append(radio)
+    return out[:MAX_ITEMS]
+
+
+def _devices(raw, tree: _Tree, hosts: list, by_mac: dict, net, wl: "_Wlan" = None, gnet=None) -> list:
+    wl = wl or _Wlan({})
+    guests = _guest_macs(hosts, wl)
     box_id = by_mac.get(tree.box_mac) if tree.box_mac else oid("e", "box")
     cidr = ipaddress.ip_network(net["cidr"]) if net else None
     out, count = [], {}
@@ -362,7 +549,7 @@ def _devices(raw, tree: _Tree, hosts: list, by_mac: dict, net) -> list:
     for h in hosts:
         if h["mac"] in by_mac or h["mac"] == tree.box_mac:
             continue                                            # a mesh device or the box itself is equipment
-        wired, parent, port, band = _is_wired(h), None, None, None
+        wired, parent, port, band = _is_wired(h) and h["mac"] not in wl.clients, None, None, None
         up = tree.uplink_of_mac(h["mac"])
         if up:
             parent = by_mac.get(up[0]) if up[0] else box_id
@@ -377,13 +564,21 @@ def _devices(raw, tree: _Tree, hosts: list, by_mac: dict, net) -> list:
     for h, wired, parent, port, band in rows[:MAX_ITEMS]:
         ip = _ip(h.get("ip"))
         net_id = net["id"] if net and ip and ipaddress.ip_address(ip).version == cidr.version and ipaddress.ip_address(ip) in cidr else None
+        guest = h["mac"] in guests
+        w = wl.clients.get(h["mac"]) if not wired else None
+        if guest and gnet:
+            net_id = gnet["id"]
+        band = band or (wl.band_of(w) if w else None)
+        ssid = wl.ssid_for(band, guest) if not wired else None
         out.append({"id": oid("c", h["mac"]), "name": text(h.get("name")) or "?", "kind": "client", "network": net_id, "ip": ip,
                     "fixed": False, "fixed_ip": None, "wired": wired,
                     "alone_on_port": bool(wired and parent and port and count.get((parent, port)) == 1),
                     "private_address": bool(int(h["mac"][:2], 16) & 2), "protected": None,
-                    "parent": parent, "port": str(port) if port else None, "ssid": None, "band": band if not wired else None,
-                    "blocked": False, "guest": bool(h.get("guest")), "online": bool(h.get("active")),
-                    "network_by_port": False})
+                    "parent": parent, "port": str(port) if port else None, "ssid": ssid, "band": band if not wired else None,
+                    "blocked": False, "guest": guest, "online": bool(h.get("active")) or bool(w),
+                    "network_by_port": False,
+                    "signal_pct": w["signal"] if w else None, "rate_mbit": w["rate"] if w else None,
+                    "channel": w["channel"] if w else None})
     return out
 
 
@@ -402,13 +597,14 @@ def _wans(raw) -> list:
 
 
 # ---------------------------------------------------------------------------- checks
-AREAS_DENIED = ("device", "lan", "wan", "mesh")
+AREAS_DENIED = ("device", "lan", "wan", "mesh", "wlan", "guest")
 
 
 def findings(state: dict, denied=()) -> list:
     """Plain checks, most important first. Kinds (texts in the translations as fwr.finding.<kind>):
-    ``wan_down``, ``mesh_device_offline``, and a note per area the account may not read (``denied_device``,
-    ``denied_lan``, ``denied_wan``, ``denied_mesh``)."""
+    ``wan_down``, ``mesh_device_offline``, ``guest_timed`` (the guest access switches itself off), ``no_vlan`` (the box
+    separates only home and guest network, a note while a guest network is there), and a note per area the account may
+    not read (``denied_device``, ``denied_lan``, ``denied_wan``, ``denied_mesh``, ``denied_wlan``, ``denied_guest``)."""
     out = []
 
     def add(kind, level, subject, **params):
@@ -420,6 +616,11 @@ def findings(state: dict, denied=()) -> list:
     for e in state.get("equipment") or []:
         if not e.get("online") and not e.get("pending") and e.get("kind") != "router":
             add("mesh_device_offline", "warn", e["id"], device=e.get("name"))
+    for n in state.get("networks") or []:
+        if n.get("purpose") == "guest":
+            if n.get("timed"):
+                add("guest_timed", "info", n["id"])
+            add("no_vlan", "info", n["id"])
     for area in AREAS_DENIED:
         if area in (denied or ()):
             add("denied_%s" % area, "info", area)
@@ -436,21 +637,24 @@ def to_neutral(raw: dict) -> dict:
     hosts = _hosts(raw)
     eq, by_mac = _equipment(raw, tree, hosts)
     net = _network(raw, tree.box_ip)
-    devices = _devices(raw, tree, hosts, by_mac, net)
+    wl = _Wlan(raw)
+    gnet = _guest_network(hosts, wl, net)
+    devices = _devices(raw, tree, hosts, by_mac, net, wl, gnet)
     clients_of = {}
     for d in devices:
         if d["parent"] and d["online"]:
             clients_of[d["parent"]] = clients_of.get(d["parent"], 0) + 1
     for e in eq:
         e["stats"]["clients"] = clients_of.get(e["id"])
-    state = {"v": 2, "zones": [], "networks": [net] if net else [], "devices": devices, "equipment": eq, "ports": [],
-             "policies": [], "ssids": [], "dhcp_reservations": [], "port_forwards": [], "wans": _wans(raw), "vpn": [],
+    state = {"v": 2, "zones": [], "networks": [n for n in (net, gnet) if n], "devices": devices, "equipment": eq, "ports": [],
+             "policies": [], "ssids": _ssids(wl, net, gnet), "dhcp_reservations": [], "port_forwards": [], "wans": _wans(raw), "vpn": [],
              "raw": [], "acl_digest": [], "allow": []}
     # the night report keeps no device list between nights (core drops ``devices``): the opaque ids are what it compares
     state["known_hosts"] = sorted(d["id"] for d in devices)[:MAX_ITEMS]
     state["findings"] = findings(state, raw.get("denied"))
     state["controller"] = {"version": tree.box_firmware or "", "class": CONTROLLER_CLASS, "apis": ["official"],
-                           "site": None, "mesh_schema": tree.graph["schema"], "mesh": bool(tree.graph["root"])}
+                           "site": None, "mesh_schema": tree.graph["schema"], "mesh": bool(tree.graph["root"]),
+                           "segments": "home_guest"}      # the box separates a home and a guest network only: no VLAN
     return state
 
 
@@ -461,6 +665,8 @@ def topology_event(raw: dict, t: float) -> dict:
     raw = raw if isinstance(raw, dict) else {}
     tree = _Tree(raw)
     hosts = _hosts(raw)
+    wl = _Wlan(raw)
+    guests = _guest_macs(hosts, wl)
     devices, clients = [], []
     box_mac = tree.box_mac
     if box_mac:
@@ -480,7 +686,7 @@ def topology_event(raw: dict, t: float) -> dict:
         mac = h["mac"]
         if mac in eq_macs or not h.get("active"):
             continue
-        wired, parent, port, band = _is_wired(h), None, None, None
+        wired, parent, port, band = _is_wired(h) and mac not in wl.clients, None, None, None
         up = tree.uplink_of_mac(mac)
         if up:
             parent = up[0] or box_mac
@@ -491,6 +697,8 @@ def topology_event(raw: dict, t: float) -> dict:
             port = int(h["port"]) if wired and isinstance(h.get("port"), int) and h["port"] > 0 else None
         if not parent:
             continue
+        band = band or (wl.band_of(wl.clients.get(mac)) if not wired else None)
         clients.append({"mac": mac, "ip": _ip(h.get("ip")), "name": name_str(h.get("name")), "medium": "wired" if wired else "radio",
-                        "parent_mac": parent, "port": str(port) if port else None, "band": band if not wired else None, "ssid": None})
+                        "parent_mac": parent, "port": str(port) if port else None, "band": band if not wired else None,
+                        "ssid": wl.ssid_for(band, mac in guests) if not wired else None})
     return {"type": "topology", "source": "controller", "t": t, "devices": _unique(devices, 1000), "clients": _unique(clients, MAX_ITEMS)}

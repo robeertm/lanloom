@@ -28,6 +28,13 @@ paused for 1, then 5, then 15 minutes (the pause grows with every 503 in a row a
 counts as a refused sign-in. An answer that is not usable (UPnP error 714 entry missing, 820 internal error, a second
 factor asked for: 866 to 868) leaves the area out and goes on; nothing is aborted for it.
 
+Wireless (XF3): the four ``WLANConfiguration`` services are read one by one (``GetInfo``: name, channel, standard, address of the
+radio; ``X_AVM-DE_GetWLANExtInfo``: access point type normal or guest, client isolation, timed guest access) and the band of an
+index is always read from the box (``X_AVM-DE_FrequencyBand``), never taken from its number. The wireless clients come from one
+document (``X_AVM-DE_GetWLANDeviceListPath``: signal, rate, channel, guest flag); an older release without that action is read
+client by client (``GetTotalAssociations`` and ``GetGenericAssociatedDeviceInfo``, at most 64 per reading). The keys of the
+wireless networks (``GetSecurityKeys``) are never asked: no call and no path of the table can hand out a password.
+
 An account made only for Lanloom is the rule; what keeps Lanloom from changing anything is its own side: the allow-list above.
 
 Cadence: hosts and mesh every 60 s (the "light" poll), everything else every 5 minutes. Events:
@@ -62,7 +69,9 @@ FULL_S = 300.0
 LOGINS_PER_HOUR = 60
 PAUSE_AFTER_REFUSAL_S = 900.0
 BRAKE_STEPS_S = (60.0, 300.0, 900.0)        # pause after the 1st, 2nd, 3rd and every further 503 in a row
-AREAS = ("device", "lan", "wan", "mesh")    # areas an account may be denied (the host list is a must)
+AREAS = ("device", "lan", "wan", "mesh", "wlan", "guest")   # areas an account may be denied (the host list is a must)
+WLAN_CLIENTS_MAX = 64                       # clients read one by one when the release has no device list document
+WLAN_LIST_MAX = 256                         # clients taken from the device list document
 
 # TR-064 services: control path and service type (the box's own description lists the same pairs)
 HOSTS = ("/upnp/control/hosts", "urn:dslforum-org:service:Hosts:1")
@@ -71,6 +80,9 @@ LAN = ("/upnp/control/lanhostconfigmgm", "urn:dslforum-org:service:LANHostConfig
 LANIF = ("/upnp/control/lanethernetifcfg", "urn:dslforum-org:service:LANEthernetInterfaceConfig:1")
 WANIP = ("/upnp/control/wanipconnection1", "urn:dslforum-org:service:WANIPConnection:1")
 WANPPP = ("/upnp/control/wanpppconn1", "urn:dslforum-org:service:WANPPPConnection:1")
+# the wireless services: WLANConfiguration:1..4 (which one is which band the box tells: never the number)
+WLANS = tuple(("/upnp/control/wlanconfig%d" % n, "urn:dslforum-org:service:WLANConfiguration:%d" % n) for n in (1, 2, 3, 4))
+WLAN_ACTIONS = ("GetInfo", "X_AVM-DE_GetWLANExtInfo", "X_AVM-DE_GetWLANDeviceListPath", "GetTotalAssociations")
 CALLS = {                                   # service -> the Get actions that may be called (no arguments)
     HOSTS: ("X_AVM-DE_GetHostListPath", "X_AVM-DE_GetMeshListPath"),
     DEVICEINFO: ("GetInfo",),
@@ -79,10 +91,32 @@ CALLS = {                                   # service -> the Get actions that ma
     WANIP: ("GetStatusInfo",),
     WANPPP: ("GetStatusInfo",),
 }
+CALLS.update({svc: WLAN_ACTIONS for svc in WLANS})
+# the one action with an argument (fallback for releases without the device list): the index of the client, 0..63
+INDEX_ARG = "NewAssociatedDeviceIndex"
+
+
+def _index_ok(value) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9]{1,2}", value) is not None and int(value) < WLAN_CLIENTS_MAX
+
+
+ARG_CALLS = {svc: {"GetGenericAssociatedDeviceInfo": {INDEX_ARG: _index_ok}} for svc in WLANS}
 LIST_PATH_RE = r"/(?:[a-z]{1,16}/)?(?:hostlist|meshlist)\.lua\?sid=[0-9a-f]{16}"
-ALLOW = read_allowlist(
-    (LIST_PATH_RE,),
-    soap=[(re.escape(path), {(stype, action): {} for action in actions}) for (path, stype), actions in CALLS.items()])
+# the document that lists the wireless clients (the name of the page is not in the box's own paper: both spellings are taken)
+WLAN_LIST_PATH_RE = r"/(?:[a-z]{1,16}/)?(?i:wlan)?(?i:devicelist)\.lua\?sid=[0-9a-f]{16}"
+
+
+def _soap_rows() -> list:
+    rows = []
+    for (path, stype), actions in CALLS.items():
+        table = {(stype, action): {} for action in actions}
+        for action, args in ARG_CALLS.get((path, stype), {}).items():
+            table[(stype, action)] = dict(args)
+        rows.append((re.escape(path), table))
+    return rows
+
+
+ALLOW = read_allowlist((LIST_PATH_RE + "|" + WLAN_LIST_PATH_RE,), soap=_soap_rows())
 
 _LOCK = threading.Lock()
 _LEDGER = {}                                # key -> ([sign-in times], pause-until)
@@ -196,11 +230,11 @@ class FritzboxReader:
                 "source.family.tls" if exc.key.endswith("certificate") else "source.family.protocol"
             raise SourceError(key) from None
 
-    def _soap(self, service: tuple, action: str):
+    def _soap(self, service: tuple, action: str, args=None):
         """Out arguments of one call (dict); None when the box does not offer it; DENIED when the account may not call it."""
         self._before()
         before = self._t.challenges
-        status, _, data = self._send("POST", service[0], {"service": service[1], "action": action, "args": {}})
+        status, _, data = self._send("POST", service[0], {"service": service[1], "action": action, "args": dict(args or {})})
         refused = status == 401
         self._after(before, refused)
         if status == 503:
@@ -230,9 +264,9 @@ class FritzboxReader:
         self._relieve()
         return parsed
 
-    def _document(self, path, accept: str):
+    def _document(self, path, accept: str, pattern: str = LIST_PATH_RE):
         """Body of a document whose path a call handed out (checked against the allow-list pattern); None on any problem."""
-        if not isinstance(path, str) or not re.fullmatch(LIST_PATH_RE, path):
+        if not isinstance(path, str) or not re.fullmatch(pattern, path):
             return None
         status, _, data = self._send("GET", path, headers={"Accept": accept})
         if status == 503:
@@ -268,9 +302,9 @@ class FritzboxReader:
             return None
         return mesh if isinstance(mesh, dict) and isinstance(mesh.get("nodes"), list) else None
 
-    def _ask(self, area: str, denied: set, service: tuple, action: str):
+    def _ask(self, area: str, denied: set, service: tuple, action: str, args=None):
         """One action of the static part: its out arguments, or None (not offered, denied or not usable; the area is noted)."""
-        out = self._soap(service, action)
+        out = self._soap(service, action, args)
         if out is DENIED:
             denied.add(area)
         elif out is UNUSABLE:
@@ -300,7 +334,55 @@ class FritzboxReader:
                 wans.append({"kind": kind, "status": res.get("NewConnectionStatus"), "uptime_s": model.num(res.get("NewUptime")),
                              "error": model.text(res.get("NewLastConnectionError"), 48)})
         raw["wans"] = wans
+        wlan = self._read_wlan(denied)
+        if wlan:
+            raw["wlan"] = wlan
         return raw
+
+    def _read_wlan(self, denied: set):
+        """The wireless side: every WLANConfiguration service the box offers (one reading of its own and its extended
+        information each), then the clients. The account that may read none of it leaves the areas ``wlan`` / ``guest`` out
+        and the first refusal ends the round (the other services would be refused the same way)."""
+        aps, services = [], []
+        for index, svc in enumerate(WLANS, 1):
+            if "wlan" in denied:
+                break
+            info = self._ask("wlan", denied, svc, "GetInfo")
+            if info is None:
+                continue                                    # this service is not there (a box has two to four)
+            ext = None if "guest" in denied else self._ask("guest", denied, svc, "X_AVM-DE_GetWLANExtInfo")
+            aps.append(model.wlan_ap(index, info, ext))
+            services.append(svc)
+        if not aps:
+            return None
+        return {"aps": aps, "clients": self._wlan_clients(denied, aps, services) or []}
+
+    def _wlan_clients(self, denied: set, aps: list, services: list):
+        """Wireless clients: the device list document of the first service (it lists the clients of every access point);
+        a release without that action is read client by client (at most ``WLAN_CLIENTS_MAX`` per reading)."""
+        out = self._ask("wlan", denied, services[0], "X_AVM-DE_GetWLANDeviceListPath")
+        if out is not None:
+            doc = self._document(out.get("NewX_AVM-DE_WLANDeviceListPath"), "text/xml, application/xml", WLAN_LIST_PATH_RE)
+            return model.parse_wlan_devicelist(doc) if doc else None
+        if "wlan" in denied:
+            return None
+        rows, budget = [], WLAN_CLIENTS_MAX
+        for ap, svc in zip(aps, services):
+            if budget <= 0 or "wlan" in denied:
+                break
+            total = model.num((self._ask("wlan", denied, svc, "GetTotalAssociations") or {}).get("NewTotalAssociations"))
+            for i in range(min(int(total), budget) if isinstance(total, (int, float)) and total > 0 else 0):
+                one = self._ask("wlan", denied, svc, "GetGenericAssociatedDeviceInfo", {INDEX_ARG: str(i)})
+                if one is None:
+                    break
+                budget -= 1
+                if str(one.get("NewAssociatedDeviceAuthState") or "1").strip() not in ("0", "false"):
+                    row = model.wlan_client(one.get("NewAssociatedDeviceMACAddress"), one.get("NewAssociatedDeviceIPAddress"),
+                                            one.get("NewX_AVM-DE_SignalStrength"), one.get("NewX_AVM-DE_Speed"), ap["channel"],
+                                            one.get("NewX_AVM-DE_ChannelWidth"), ap["guest"], ap["band"])
+                    if row:
+                        rows.append(row)
+        return rows
 
     def collect(self, light: bool = False) -> dict:
         """Blocking: every reply this poll could get (keys see ``model``). Call from a thread."""
@@ -338,6 +420,8 @@ class FritzboxReader:
             missing.add("networks")
         if not state["wans"]:
             missing.add("wans")
+        if not state["ssids"]:
+            missing.add("ssids")
         caps = capabilities.refine(capabilities.validate(CAPABILITIES, self.family), version=state["controller"]["version"] or "",
                                    read_missing=missing)
         self._caps = caps

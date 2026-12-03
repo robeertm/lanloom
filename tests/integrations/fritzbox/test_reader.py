@@ -71,9 +71,10 @@ def test_read_allow_list_holds_soap_rows_and_two_documents_only():
     posts = [r for r in read.ALLOW.rules if r.method == "POST"]
     assert posts and all(r.soap is not None for r in posts)
     rows = {(r.path.pattern, k) for r in posts for k in r.soap}
-    assert len(rows) == 7
+    assert len(rows) == 7 + 5 * len(read.WLANS)
     assert all(re.fullmatch(r"(?:X_AVM-DE_)?Get\w*", action) for _, (_, action) in rows)
-    assert all(not args for r in posts for args in r.soap.values()), "no call carries an argument"
+    with_args = {action: sorted(args) for r in posts for (_, action), args in r.soap.items() if args}
+    assert with_args == {"GetGenericAssociatedDeviceInfo": ["NewAssociatedDeviceIndex"]}, "one call carries an argument: the index of a client"
     assert [r.method for r in read.ALLOW.rules if r.method != "POST"] == ["GET"]
 
 
@@ -101,7 +102,23 @@ WANIP = read.WANIP
     # what is forbidden for good (XF1): keys and passwords, call lists, the system log, smart home, the undocumented pages
     ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetSecurityKeys")),
     ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetSSID")),
-    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetInfo")),
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetSpecificAssociatedDeviceInfo")),
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "X_AVM-DE_GetWLANHybridMode")),
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetBeaconAdvertisement")),
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "SetSecurityKeys", NewKeyPassphrase="x")),
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "X_AVM-DE_SetWLANGlobalEnable", NewX_AVM_DE_WLANGlobalEnable="0")),
+    ("POST", "/upnp/control/wlanconfig5", body("urn:dslforum-org:service:WLANConfiguration:5", "GetInfo")),
+    ("POST", "/upnp/control/wlanconfig2", body("urn:dslforum-org:service:WLANConfiguration:1", "GetInfo")),
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetInfo", NewX="1")),
+    # the one call with an argument: the index must be a number below 64, and it must be there
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetGenericAssociatedDeviceInfo")),
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetGenericAssociatedDeviceInfo", NewAssociatedDeviceIndex="64")),
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetGenericAssociatedDeviceInfo", NewAssociatedDeviceIndex="-1")),
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetGenericAssociatedDeviceInfo", NewAssociatedDeviceIndex="1; reboot")),
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetGenericAssociatedDeviceInfo", NewAssociatedDeviceIndex=1)),
+    ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetGenericAssociatedDeviceInfo", NewAssociatedDeviceIndex="1", NewX="2")),
+    ("GET", "/wlandevicelist.lua", None), ("GET", "/wlandevicelist.lua?sid=0123", None), ("GET", "/wlandevicelist.lua?sid=0123456789abcdef&x=1", None),
+    ("GET", "/wlankeys.lua?sid=0123456789abcdef", None), ("GET", "/a/b/wlandevicelist.lua?sid=0123456789abcdef", None),
     ("POST", "/upnp/control/deviceinfo", body(read.DEVICEINFO[1], "GetDeviceLog")),
     ("POST", "/upnp/control/deviceinfo", body(read.DEVICEINFO[1], "X_AVM-DE_GetDeviceLogPath")),
     ("POST", "/upnp/control/deviceinfo", body(read.DEVICEINFO[1], "GetSecurityPort")),
@@ -170,7 +187,7 @@ def test_collect_reads_hosts_mesh_and_the_box_with_get_calls_only(box):
     assert raw["info"] == {"model": "FRITZ!Box 7590", "firmware": "7.57", "uptime_s": 864000}
     assert raw["lan"]["ip"] == fx.BOX_IP and raw["lan"]["dhcp"] is True and raw["lan_mac"] == fx.BOX
     assert [(w["kind"], w["status"]) for w in raw["wans"]] == [("ip", "Connected"), ("ppp", "Unconfigured")]
-    assert {(m, p) for m, p, _ in calls(box)} == {("POST", p) for p in (HOSTS[0], read.DEVICEINFO[0], read.LAN[0], read.LANIF[0], read.WANIP[0], read.WANPPP[0])}
+    assert {(m, p) for m, p, _ in calls(box)} == {("POST", p) for p in (HOSTS[0], read.DEVICEINFO[0], read.LAN[0], read.LANIF[0], read.WANIP[0], read.WANPPP[0]) + tuple(w[0] for w in read.WLANS)}
     assert all(a.startswith(("Get", "X_AVM-DE_Get")) for _, _, a in calls(box))
     assert {r["method"] for r in box.requests} == {"GET", "POST"}
     assert "SERIAL-DO-NOT-KEEP" not in repr(raw) and "log line" not in repr(raw)
@@ -181,7 +198,7 @@ def test_the_digest_challenge_is_answered_once_and_reused(box):
     r.collect()
     first = [x for x in box.requests if x["method"] == "POST"]
     assert first[0]["auth"] == "" and all(x["auth"] == "Digest" for x in first[1:]), "one challenge, then every call carries the answer"
-    assert r._t.challenges == 1 and box.bad_attempts == 0 and box.good_calls == 7
+    assert r._t.challenges == 1 and box.bad_attempts == 0 and box.good_calls == 7 + len(read.WLANS), "7 calls and one try per wireless service"
 
 
 def test_a_stale_nonce_is_answered_again_without_a_refusal(box):
@@ -524,7 +541,7 @@ def test_the_table_of_calls_is_only_get_actions_of_known_services():
     forbidden = ("Security", "SSID", "Key", "Password", "Call", "Phonebook", "Log", "Homeauto", "Config", "Set", "Add", "Delete")
     for service, actions in read.CALLS.items():
         for action in actions:
-            assert re.fullmatch(r"(?:X_AVM-DE_)?Get(?:Info|StatusInfo|HostListPath|MeshListPath)", action), action
+            assert re.fullmatch(r"(?:X_AVM-DE_)?Get(?:Info|StatusInfo|HostListPath|MeshListPath|WLANExtInfo|WLANDeviceListPath|TotalAssociations)", action), action
             assert not any(w in action for w in forbidden), action
     assert "(?:hostlist|meshlist)" in read.LIST_PATH_RE and "data" not in read.LIST_PATH_RE
 

@@ -181,10 +181,14 @@ def test_demo_has_a_sample_router_without_product_names():
     for st in (before, after):
         neutral.validate(st)
         assert st["controller"]["label"] == "Sample home router" and "fritz" not in json.dumps(st).lower()
-    assert len(before["equipment"]) == 2 and len(before["devices"]) == 4 and len(after["devices"]) == 5
+    assert len(before["equipment"]) == 2 and len(before["devices"]) == 6 and len(after["devices"]) == 7
+    guest = [n for n in before["networks"] if n["purpose"] == "guest"]
+    assert len(guest) == 1 and guest[0]["vlan"] is None and guest[0]["isolated"] is True and len(before["ssids"]) == 2
+    assert sum(1 for d in before["devices"] if d["guest"]) == 2 and before["controller"]["segments"] == "home_guest"
     sec = report.night_section(contrib_state(before), after, NOW, "Sample home router")
     ks = [i["key"] for i in sec["items"]]
-    assert ks == ["night.home.firmware", "night.home.hosts_new"] and sec["summary"] == "night.home.summary_calm"
+    assert sorted(ks) == sorted(["night.home.firmware", "night.home.hosts_new", "fwr.finding.guest_timed", "fwr.finding.no_vlan"])
+    assert sec["summary"] == "night.home.summary_calm"
     caps = demo_live.home_capabilities(fam)
     assert caps["write"] == {} and caps["family"] == fam
 
