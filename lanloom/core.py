@@ -167,7 +167,7 @@ class Core:
         self._ports_light: dict = {}       # integration id -> last time the light poll carried ports
         self._topo_cache = None            # (key, resolved topology)
         self._topo_sig = ""
-        self._topo_held = {}               # child -> last resolved wired cable of a network device (topology.hold)
+        self._topo_held = {}               # child -> last resolved wired cable (network devices; others while they answer)
         self._topo_held_logged = set()
         self._manual_ver = 0
         self.structure_version = 0
@@ -1066,11 +1066,19 @@ class Core:
         devices = [self.device_view(d) for d in self.store.devices()]
         topo = topology.resolve(devices, self.manual_links(), self.topo_obs)
         ids = {d["id"] for d in devices}
-        topo = topology.hold(topo, self._topo_held, time.time(), ids.__contains__, topology.HOLD_S)
+        up = {d["id"] for d in devices if d.get("status") == "up"}    # an ordinary device's cable is held only while it answers
+        topo = topology.hold(topo, self._topo_held, time.time(), ids.__contains__, topology.HOLD_S, online=up.__contains__)
         held = {c for c, l in topo["links"].items() if l.get("held")}
-        for child in sorted(held - self._topo_held_logged):      # once per gap: which reading left the cable out shows in the log
+        infra = set(topo.get("infra") or ())
+        new = sorted(held - self._topo_held_logged)
+        for child in (c for c in new if c in infra):                # once per gap: which reading left the cable out shows in the log
             log.info("topology: the cable of %s to %s is missing from the latest reading, the last one is kept for up to %d s",
                      child, topo["links"][child]["parent"], int(topology.HOLD_S))
+        clients = [c for c in new if c not in infra]
+        if clients:                                                 # ordinary devices: one line per reading, not one per device
+            log.info("topology: the latest reading left out the cables of %d wired device(s) that still answer (%s), "
+                     "the last ones are kept while they answer, for up to %d s",
+                     len(clients), ", ".join(clients[:5]) + (", ..." if len(clients) > 5 else ""), int(topology.HOLD_S))
         self._topo_held_logged = held
         self._topo_cache = (key, topo)
         return topo

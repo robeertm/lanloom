@@ -467,26 +467,32 @@ def _signature(links: dict) -> str:
     return repr(sorted((c, l["parent"], l["port"], l["own_port"], l["medium"], l["source"], l["reason"]) for c, l in links.items()))
 
 
-def hold(topo: dict, memory: dict, now: float, exists, hold_s: float = HOLD_S) -> dict:
+def hold(topo: dict, memory: dict, now: float, exists, hold_s: float = HOLD_S, online=None) -> dict:
     """Keeps the wired cable of a network device (switch, access point, router) that one reading briefly left out (#45).
 
-    ``memory`` {child: {"link": link, "seen": time}} is the caller's store, updated in place: every wired, not manual
-    link of an infrastructure device is noted with the time it was last resolved. A noted link that is missing from
-    ``topo`` comes back for up to ``hold_s`` seconds after it was last seen, marked ``held``, when both ends still exist
-    (``exists(id)``, or a virtual node of ``topo``) and it closes no loop; a link the sources resolve differently always
-    wins. The signature stays that of the held picture, so a reading that misses a cable for a minute does not rebuild
-    the views. Returns ``topo`` itself when nothing is held, else a copy with the held links, children and infra."""
+    ``memory`` {child: {"link": link, "seen": time, "infra": bool}} is the caller's store, updated in place: every
+    wired, not manual link of an infrastructure device is noted with the time it was last resolved. A noted link that is
+    missing from ``topo`` comes back for up to ``hold_s`` seconds after it was last seen, marked ``held``, when both ends
+    still exist (``exists(id)``, or a virtual node of ``topo``) and it closes no loop; a link the sources resolve
+    differently always wins. The signature stays that of the held picture, so a reading that misses a cable for a minute
+    does not rebuild the views.
+
+    ``online`` (optional, ``online(id) -> bool``) extends this to ordinary wired devices: their cable is noted as well,
+    but only comes back while ``online`` says the device still answers. A device that was really unplugged stops
+    answering and drops its cable then; without ``online`` only network devices are held (the behaviour before).
+    Returns ``topo`` itself when nothing is held, else a copy with the held links, children and infra."""
     links = topo.get("links") or {}
     infra = set(topo.get("infra") or [])
     for child, l in links.items():
         if l.get("held"):
             continue
-        if l.get("source") != "manual" and l.get("medium") in (None, "wired") and child in infra:
-            memory[child] = {"link": dict(l), "seen": now}
+        wired = l.get("source") != "manual" and l.get("medium") in (None, "wired")
+        if wired and (child in infra or online is not None):
+            memory[child] = {"link": dict(l), "seen": now, "infra": child in infra}
         else:
-            memory.pop(child, None)              # a manual, radio or virtual link, or no infrastructure: nothing to hold
+            memory.pop(child, None)              # a manual, radio or virtual link: nothing to hold
     nodes = topo.get("nodes") or {}
-    back = {}
+    back, back_infra = {}, set()
     for child, m in sorted(memory.items()):
         if child in links:
             continue
@@ -494,12 +500,17 @@ def hold(topo: dict, memory: dict, now: float, exists, hold_s: float = HOLD_S) -
         parent = link.get("parent")
         if now - m["seen"] > hold_s or not (exists(child) or child in nodes) or not (exists(parent) or parent in nodes):
             continue
+        is_infra = m.get("infra", True)
+        if not is_infra and not (online is not None and online(child)):
+            continue                             # an ordinary device that no longer answers may really have left
         node, guard = parent, 0
         while node is not None and node != child and guard < 10000:
             node, guard = ((links.get(node) or back.get(node)) or {}).get("parent"), guard + 1
         if node == child:
             continue
         back[child] = dict(link, held=True, age_s=round(max(0.0, now - m["seen"]), 1) + (link.get("age_s") or 0.0))
+        if is_infra:
+            back_infra.add(child)
     for child in [c for c, m in memory.items() if now - m["seen"] > hold_s]:
         del memory[child]
     if not back:
@@ -512,7 +523,7 @@ def hold(topo: dict, memory: dict, now: float, exists, hold_s: float = HOLD_S) -
     for p in children:
         children[p].sort(key=lambda c: (port_key(out["links"][c]["port"]), out["links"][c]["medium"] or "", c))
     out["children"] = children
-    out["infra"] = sorted(infra | set(back))
+    out["infra"] = sorted(infra | back_infra)
     out["signature"] = _signature(out["links"])
     return out
 

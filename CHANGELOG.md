@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Network: **ordinary wired devices no longer drop into their subnet group for a minute when one controller reading leaves them out.** Since 1.72.2 the last cable of a switch, access point or router is kept when a reading misses it; a server or small computer on a switch port still fell back to *Default · subnet* in the same minute and the board was rebuilt. Their last wired cable is now kept as well, for up to ten minutes, but only while the device still answers: a device that was really unplugged stops answering and leaves its old port then. The log notes such gaps in one line per reading. Manual entries, wireless links and a cable seen elsewhere are never held ([docs/TOPOLOGY.md](docs/TOPOLOGY.md)).
+
 ## [1.72.4] – 2026-12-03
 
 ### Fixed

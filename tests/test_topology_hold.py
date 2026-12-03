@@ -54,7 +54,7 @@ def test_a_link_the_sources_resolve_differently_wins():
 
 
 @pytest.mark.parametrize("link,infra", [
-    (_link("pc", "sw", port="5"), set()),                       # an ordinary device: it may really have left
+    (_link("pc", "sw", port="5"), set()),                       # an ordinary device without a presence answer: it may have left
     (_link("sw", "gw", medium="radio"), {"sw"}),                 # a wireless link
     (_link("sw", "gw", source="manual"), {"sw"}),                # a manual entry: removing it takes effect at once
 ])
@@ -62,6 +62,36 @@ def test_only_wired_cables_of_network_devices_are_held(link, infra):
     mem = {}
     topology.hold(_topo({link["child"]: link}, infra=infra), mem, 1000.0, ALL)
     assert topology.hold(_topo({}), mem, 1010.0, ALL)["links"] == {}
+
+
+def test_an_ordinary_wired_device_is_held_while_it_still_answers():
+    mem = {}
+    good = _topo({"sw": _link("sw", "gw", own_port="1"), "pc": _link("pc", "sw", port="5")}, infra={"sw"})
+    assert topology.hold(good, mem, 1000.0, ALL, online={"pc"}.__contains__) is good
+    gap = topology.hold(_topo({"sw": _link("sw", "gw", own_port="1")}, infra={"sw"}), mem, 1030.0, ALL, online={"pc"}.__contains__)
+    pc = gap["links"]["pc"]
+    assert (pc["parent"], pc["port"], pc["held"]) == ("sw", "5", True)
+    assert gap["signature"] == good["signature"] and "pc" in gap["children"]["sw"]
+    assert "pc" not in gap["infra"]                             # still an ordinary device, not a network device
+
+
+def test_an_ordinary_device_that_stopped_answering_drops_its_cable():
+    mem = {}
+    topology.hold(_topo({"pc": _link("pc", "sw", port="5")}), mem, 1000.0, ALL, online=ALL)
+    assert topology.hold(_topo({}), mem, 1010.0, ALL, online=set().__contains__)["links"] == {}
+    assert "pc" in mem                                          # it comes back if it answers again within the hold time
+    assert "pc" in topology.hold(_topo({}), mem, 1020.0, ALL, online=ALL)["links"]
+    assert "pc" not in topology.hold(_topo({}), mem, 1000.0 + topology.HOLD_S + 1, ALL, online=ALL)["links"]
+
+
+@pytest.mark.parametrize("link", [
+    _link("pc", "ap", medium="radio"),                           # a wireless client roams, its link is never held
+    _link("pc", "sw", source="manual", port="5"),                # a manual entry: removing it takes effect at once
+])
+def test_ordinary_devices_keep_the_exclusions(link):
+    mem = {}
+    topology.hold(_topo({"pc": link}), mem, 1000.0, ALL, online=ALL)
+    assert topology.hold(_topo({}), mem, 1010.0, ALL, online=ALL)["links"] == {}
 
 
 def test_no_cable_is_held_when_an_end_is_gone_or_it_would_close_a_loop():
@@ -131,3 +161,29 @@ def test_the_held_switch_cable_ends_when_the_hold_time_is_over(core, monkeypatch
     time.sleep(0.01)
     core._topo_cache = None
     assert SWITCH not in core.topology()["links"]
+
+
+def test_a_reading_without_a_wired_client_keeps_it_on_its_port_while_it_answers(core, caplog):
+    _feed(core)
+    links = core.topology()["links"]
+    wired = sorted(c for c, l in links.items() if l["parent"] == SWITCH and l["source"] == "controller"
+                   and l["medium"] == "wired" and not l["reason"] and c not in core.topology()["infra"])   # alone on its port
+    assert wired
+    child, port = wired[0], links[wired[0]]["port"]
+    mac = core.store.device(child)["mac"]
+    core.presence[child] = time.time()                                                     # it still answers
+    sig, version = core.topology()["signature"], core.structure_version
+    caplog.set_level("INFO", logger="lanloom")
+    ev = demo.controller_event(time.time())
+    for d in ev["devices"]:
+        if d["mac"] == demo._mac(demo.SWITCH):
+            d["uplink"] = None
+    ev["clients"] = [c for c in ev["clients"] if c["mac"] != mac]
+    ev["clients"].append({"mac": demo._mac(demo.GATEWAY), "ip": None, "name": None, "medium": "wired",
+                          "parent_mac": demo._mac(demo.SWITCH), "port": "1", "band": None, "ssid": None})
+    core.on_event("int:4", 4, ev)
+    core._topo_cache = None
+    link = core.topology()["links"][child]
+    assert (link["parent"], link["port"], link.get("held")) == (SWITCH, port, True)
+    assert core.topology()["signature"] == sig and core.structure_version == version      # the views are not rebuilt
+    assert sum("wired device(s) that still answer" in r.getMessage() for r in caplog.records) == 1
