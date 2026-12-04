@@ -67,7 +67,7 @@
     "board.grade.periodic": "Periodic",
     "board.grade.sluggish": "Sluggish",
     "board.grade.interrupted": "Interrupted",
-    "board.grade.unknown": "Unknown",
+    "board.grade.unknown": "No reading",
     "board.status.up": "Online",
     "board.status.down": "Offline",
     "board.status.off": "Off",
