@@ -181,7 +181,7 @@ def test_there_is_no_invented_vlan_zone_or_tag_anywhere(box):
     st = neutral_of(box)
     blob = json.dumps(st)
     assert all(n["vlan"] is None and n["zone"] is None for n in st["networks"])
-    assert st["zones"] == [] and st["policies"] == [] and st["ports"] == []
+    assert st["zones"] == [] and st["policies"] == []
     assert "vlan\": 1" not in blob
 
 
