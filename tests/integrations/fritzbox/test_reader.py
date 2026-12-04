@@ -71,11 +71,13 @@ def test_read_allow_list_holds_soap_rows_and_two_documents_only():
     posts = [r for r in read.ALLOW.rules if r.method == "POST"]
     assert posts and all(r.soap is not None for r in posts)
     rows = {(r.path.pattern, k) for r in posts for k in r.soap}
-    assert len(rows) == 7 + 5 * len(read.WLANS)
+    # hosts 2, device 1, lan 2, wan 3 (ip, ppp), wireless 5 each, internet line (XF4): common 5, dsl 3, fibre 3
+    assert len(rows) == 8 + 5 * len(read.WLANS) + 5 + 3 + 3
     assert all(re.fullmatch(r"(?:X_AVM-DE_)?Get\w*", action) for _, (_, action) in rows)
     with_args = {action: sorted(args) for r in posts for (_, action), args in r.soap.items() if args}
-    assert with_args == {"GetGenericAssociatedDeviceInfo": ["NewAssociatedDeviceIndex"]}, "one call carries an argument: the index of a client"
-    assert [r.method for r in read.ALLOW.rules if r.method != "POST"] == ["GET"]
+    assert with_args == {"GetGenericAssociatedDeviceInfo": ["NewAssociatedDeviceIndex"], "X_AVM-DE_GetOnlineMonitor": ["NewSyncGroupIndex"]}, \
+        "two calls carry an argument: the index of a client and the sync group of the monitor"
+    assert [r.method for r in read.ALLOW.rules if r.method != "POST"] == ["GET", "GET"]     # the two list documents, the box's public description
 
 
 def body(service, action, **args):
@@ -119,6 +121,23 @@ WANIP = read.WANIP
     ("POST", "/upnp/control/wlanconfig1", body("urn:dslforum-org:service:WLANConfiguration:1", "GetGenericAssociatedDeviceInfo", NewAssociatedDeviceIndex="1", NewX="2")),
     ("GET", "/wlandevicelist.lua", None), ("GET", "/wlandevicelist.lua?sid=0123", None), ("GET", "/wlandevicelist.lua?sid=0123456789abcdef&x=1", None),
     ("GET", "/wlankeys.lua?sid=0123456789abcdef", None), ("GET", "/a/b/wlandevicelist.lua?sid=0123456789abcdef", None),
+    # the internet line (XF4): reads only, by name; no setter, no reconnect, no packet counters, nothing with another argument
+    ("POST", read.WANCOMMON[0], body(read.WANCOMMON[1], "X_AVM-DE_SetWANAccessType", NewAccessType="DSL")),
+    ("POST", read.WANCOMMON[0], body(read.WANCOMMON[1], "X_AVM-DE_GetActiveProvider")),
+    ("POST", read.WANCOMMON[0], body(read.WANCOMMON[1], "GetCommonLinkProperties", NewX="1")),
+    ("POST", read.WANCOMMON[0], body(read.WANCOMMON[1], "X_AVM-DE_GetOnlineMonitor")),
+    ("POST", read.WANCOMMON[0], body(read.WANCOMMON[1], "X_AVM-DE_GetOnlineMonitor", NewSyncGroupIndex="1")),
+    ("POST", read.WANCOMMON[0], body(read.WANCOMMON[1], "X_AVM-DE_GetOnlineMonitor", NewSyncGroupIndex="0; reboot")),
+    ("POST", read.WANDSL[0], body(read.WANDSL[1], "X_AVM-DE_GetDSLDiagnoseInfo")),
+    ("POST", read.WANDSL[0], body(read.WANDSL[1], "SetEnable", NewEnable="0")),
+    ("POST", read.WANIP[0], body(read.WANIP[1], "GetGenericPortMappingEntry", NewPortMappingIndex="0")),
+    ("POST", read.WANIP[0], body(read.WANIP[1], "X_AVM-DE_SetIPv6Config")),
+    ("POST", read.WANDSL[0], body(read.WANCOMMON[1], "GetCommonLinkProperties")),
+    ("POST", "/upnp/control/wanfiber", body(read.FIBER_STYPE, "SetInfo")),
+    ("POST", "/upnp/control/wanfiber", body(read.FIBER_STYPE, "GetInfoGPON", NewX="1")),
+    ("POST", "/upnp/control/wan fiber", body(read.FIBER_STYPE, "GetInfo")),
+    ("POST", "/upnp/control/wanfiber/../deviceconfig", body(read.FIBER_STYPE, "GetInfo")),
+    ("POST", "/upnp/control/wanfiber", body("urn:dslforum-org:service:DeviceConfig:1", "Reboot")),
     ("POST", "/upnp/control/deviceinfo", body(read.DEVICEINFO[1], "GetDeviceLog")),
     ("POST", "/upnp/control/deviceinfo", body(read.DEVICEINFO[1], "X_AVM-DE_GetDeviceLogPath")),
     ("POST", "/upnp/control/deviceinfo", body(read.DEVICEINFO[1], "GetSecurityPort")),
@@ -141,7 +160,7 @@ WANIP = read.WANIP
     # paths
     ("POST", "/upnp/control/hosts/../deviceconfig", body(HOSTS[1], "X_AVM-DE_GetHostListPath")),
     ("POST", "/upnp/control/hosts?x=1", body(HOSTS[1], "X_AVM-DE_GetHostListPath")),
-    ("GET", "/tr64desc.xml", None), ("GET", "/", None), ("GET", "/login_sid.lua", None),
+    ("GET", "/tr64desc.xml?x=1", None), ("GET", "/igddesc.xml", None), ("GET", "/", None), ("GET", "/login_sid.lua", None),
     ("GET", "/hostlist.lua", None), ("GET", "/hostlist.lua?sid=0123", None), ("GET", "/hostlist.lua?sid=0123456789abcdef&x=1", None),
     ("GET", "/hostlist.lua?sid=0123456789ABCDEF", None), ("GET", "/calllist.lua?sid=0123456789abcdef", None),
     ("GET", "/../hostlist.lua?sid=0123456789abcdef", None), ("GET", "/a/b/hostlist.lua?sid=0123456789abcdef", None),
@@ -187,7 +206,7 @@ def test_collect_reads_hosts_mesh_and_the_box_with_get_calls_only(box):
     assert raw["info"] == {"model": "FRITZ!Box 7590", "firmware": "7.57", "uptime_s": 864000}
     assert raw["lan"]["ip"] == fx.BOX_IP and raw["lan"]["dhcp"] is True and raw["lan_mac"] == fx.BOX
     assert [(w["kind"], w["status"]) for w in raw["wans"]] == [("ip", "Connected"), ("ppp", "Unconfigured")]
-    assert {(m, p) for m, p, _ in calls(box)} == {("POST", p) for p in (HOSTS[0], read.DEVICEINFO[0], read.LAN[0], read.LANIF[0], read.WANIP[0], read.WANPPP[0]) + tuple(w[0] for w in read.WLANS)}
+    assert {(m, p) for m, p, _ in calls(box)} == {("POST", p) for p in (HOSTS[0], read.DEVICEINFO[0], read.LAN[0], read.LANIF[0], read.WANIP[0], read.WANPPP[0], read.WANCOMMON[0]) + tuple(w[0] for w in read.WLANS)}
     assert all(a.startswith(("Get", "X_AVM-DE_Get")) for _, _, a in calls(box))
     assert {r["method"] for r in box.requests} == {"GET", "POST"}
     assert "SERIAL-DO-NOT-KEEP" not in repr(raw) and "log line" not in repr(raw)
@@ -198,7 +217,7 @@ def test_the_digest_challenge_is_answered_once_and_reused(box):
     r.collect()
     first = [x for x in box.requests if x["method"] == "POST"]
     assert first[0]["auth"] == "" and all(x["auth"] == "Digest" for x in first[1:]), "one challenge, then every call carries the answer"
-    assert r._t.challenges == 1 and box.bad_attempts == 0 and box.good_calls == 7 + len(read.WLANS), "7 calls and one try per wireless service"
+    assert r._t.challenges == 1 and box.bad_attempts == 0 and box.good_calls == 8 + 5 + len(read.WLANS), "8 calls, 5 for the internet line (a box without the service answers none) and one try per wireless service"
 
 
 def test_a_stale_nonce_is_answered_again_without_a_refusal(box):

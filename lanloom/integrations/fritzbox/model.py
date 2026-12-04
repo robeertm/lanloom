@@ -19,8 +19,9 @@ Collected replies (every key is optional)::
     hosts     [{ip, mac, active, name, interface, port, speed, guest, model}]   the host list (every device the box knows)
     mesh      {schema_version, nodes: [...]}          the mesh topology (JSON)
     wlan      {aps, clients}                         the wireless side (XF3), see below
-    denied    [area, ...]                            areas the account may not read (device, lan, wan, mesh, wlan, guest):
-                                                     the night report notes them
+    internet  {link, dsl, fiber, flow, ipv6}         the state of the internet line (XF4), see below
+    denied    [area, ...]                            areas the account may not read (device, lan, wan, mesh, wlan, guest,
+                                                     internet): the night report notes them
 
 The wireless side (``wlan``)::
 
@@ -31,6 +32,18 @@ The wireless side (``wlan``)::
               the timed guest access. The network key is never read.
     clients   [{mac, ip, signal, rate, channel, width, guest, band}]
               the wireless clients (signal in percent as the box reports it, rate in Mbit/s, the channel the client is on)
+
+The internet line (``internet``, every part optional, every figure a plain number or None)::
+
+    link      {access, status, max_down_bps, max_up_bps, sync_down_bps, sync_up_bps, brutto_down_bps, brutto_up_bps, tariff_down_bps,
+               tariff_up_bps}   how the box is connected (dsl, fiber, cable, ethernet, mobile, ip_client, other) and the rates it knows
+    dsl       {state, modulation, profile, path, rate_down_kbit, rate_up_kbit, max_down_kbit, max_up_kbit, snr_down_db, snr_up_db,
+               atten_down_db, atten_up_db, crc, fec, resyncs, errored_s, severe_s}    the DSL line
+    fiber     {mode, level_dbm, level_low_dbm, level_high_dbm, tx_dbm, tx_low_dbm, tx_high_dbm, resyncs, showtime_min, errors_rx,
+               errors_tx, uni, gem_ports}    the optical line (the serial number, PON and ONU ids are never copied)
+    flow      {down_bps, up_bps, max_down_bps, max_up_bps, prio: {realtime, high, default, low}, source: monitor|counters}
+    ipv6      {status, uptime_s}
+    The external address of the connection is in the box's reply but is never read into any of these.
 
 The guest access of the box is one more network without a VLAN tag (purpose ``guest``, ``vlan`` None): the box separates
 exactly a home network and a guest network and knows no VLANs. Its range is read from the addresses of the guest devices
@@ -46,7 +59,7 @@ It builds::
     known_hosts   opaque ids of every host (the night report compares them between nights)
 
 Never copied: the serial number, the device log, passwords and keys (the network key of a wireless network included), the
-external address, the VPN details. Neutral ids are opaque hashes; hardware addresses are only used for the topology observation.
+external address, the serial number and the PON and ONU ids of an optical line, the VPN details. Neutral ids are opaque hashes; hardware addresses are only used for the topology observation.
 """
 import hashlib
 import ipaddress
@@ -240,6 +253,190 @@ def wlan_ap(index: int, info, ext):
             "security": SECURITY.get(str(i.get("NewBeaconType") or "").strip().lower(), "other") if i.get("NewBeaconType") else None,
             "guest": (ap_type == "guest") if ap_type in ("guest", "normal") else None,
             "isolation": flag(e.get("NewX_AVM-DE_UserIsolation")), "timed": flag(e.get("NewX_AVM-DE_TimeoutActive"))}
+
+
+# ---------------------------------------------------------------------------- the internet line (XF4)
+# Field names: the box maker's TR-064 papers (https://fritz.support/resources/): WANCommonInterfaceConfig version 22 (2026-02-25: tables 1, 8,
+# 9, 10), WANDSLInterfaceConfig version 9 (tables 1, 2, 6), X_AVM-DE_WANFiber version 2 (tables 1, 3, 5, 8), WANIPConnection version 7
+# (GetInfo with the IPv6 fields). Units as the papers give them: link rates in bit/s, DSL rates in kbit/s, DSL noise margin and attenuation
+# in tenths of a dB, optical levels in dBm/1000, the monitor's figures in bytes/s.
+ACCESS_KINDS = {"dsl": "dsl", "x_avm-de_fiber": "fiber", "fiber": "fiber", "x_avm-de_cable": "cable", "cable": "cable",
+                "ethernet": "ethernet", "x_avm-de_umts": "mobile", "x_avm-de_lte": "mobile", "mobile": "mobile",
+                "ip-client": "ip_client", "other": "other", "unknown": None}
+ACCESS_VALUES = frozenset(v for v in ACCESS_KINDS.values() if v)
+WRAP_32 = 1 << 32
+
+
+def access_kind(*names):
+    """Kind of access from the names the box uses (``X_AVM-DE_GetAddonInfos`` says Fiber, ``GetCommonLinkProperties`` says
+    X_AVM-DE_Fiber): the first name that is known wins; None when none is."""
+    for n in names:
+        kind = ACCESS_KINDS.get(str(n or "").strip().lower())
+        if kind:
+            return kind
+    return None
+
+
+def _rate(value, scale=1):
+    """A rate as a number: None for a missing value, a negative one, or the default 0 (the box's 'not known')."""
+    n = num(value)
+    return n * scale if isinstance(n, (int, float)) and n > 0 else None
+
+
+def _tenth(value):
+    n = num(value)
+    return round(n / 10.0, 1) if isinstance(n, (int, float)) and 0 <= n < 2000 else None
+
+
+def _count(value):
+    n = num(value)
+    return int(n) if isinstance(n, (int, float)) and n >= 0 else None
+
+
+def _dbm(value):
+    n = num(value)
+    return round(n / 1000.0, 2) if isinstance(n, (int, float)) and -60000 <= n <= 30000 and n != 0 else None
+
+
+def parse_link(common, addon):
+    """``{access, status, ...rates}`` from ``GetCommonLinkProperties`` and ``X_AVM-DE_GetAddonInfos`` (either may be None; None when
+    both are)."""
+    c, a = _d(common), _d(addon)
+    if not c and not a:
+        return None
+    return {"access": access_kind(a.get("NewX_AVM-DE_WANAccessType"), c.get("NewWANAccessType")),
+            "status": text(c.get("NewPhysicalLinkStatus"), 16),
+            "max_down_bps": _rate(c.get("NewLayer1DownstreamMaxBitRate")), "max_up_bps": _rate(c.get("NewLayer1UpstreamMaxBitRate")),
+            "sync_down_bps": _rate(a.get("NewX_AVM-DE_SyncDownstream")), "sync_up_bps": _rate(a.get("NewX_AVM-DE_SyncUpstream")),
+            "brutto_down_bps": _rate(a.get("NewX_AVM-DE_BruttoDownstream")), "brutto_up_bps": _rate(a.get("NewX_AVM-DE_BruttoUpstream")),
+            "tariff_down_bps": _rate(a.get("NewX_AVM-DE_TariffDataRateDownstream")),
+            "tariff_up_bps": _rate(a.get("NewX_AVM-DE_TariffDataRateUpstream"))}
+
+
+def parse_dsl(info, stats, dslinfo):
+    """The DSL line from ``GetInfo``, ``GetStatisticsTotal`` and ``X_AVM-DE_GetDSLInfo`` (the last one wins where both answer);
+    None when none of them answered."""
+    i, s, x = _d(info), _d(stats), _d(dslinfo)
+    if not (i or s or x):
+        return None
+
+    def pick(key):
+        return x.get(key) if x.get(key) not in (None, "") else i.get(key)
+
+    return {"state": text(pick("NewLinkStatus") or pick("NewStatus"), 16), "modulation": text(x.get("NewModulationType"), 24),
+            "profile": text(x.get("NewCurrentProfile"), 16), "path": text(i.get("NewDataPath"), 16),
+            "rate_down_kbit": _rate(pick("NewDownstreamCurrRate")), "rate_up_kbit": _rate(pick("NewUpstreamCurrRate")),
+            "max_down_kbit": _rate(pick("NewDownstreamMaxRate")), "max_up_kbit": _rate(pick("NewUpstreamMaxRate")),
+            "snr_down_db": _tenth(pick("NewDownstreamNoiseMargin")), "snr_up_db": _tenth(pick("NewUpstreamNoiseMargin")),
+            "atten_down_db": _tenth(pick("NewDownstreamAttenuation")), "atten_up_db": _tenth(pick("NewUpstreamAttenuation")),
+            "crc": _count(s.get("NewCRCErrors") if s.get("NewCRCErrors") not in (None, "") else x.get("NewCRCErrors")),
+            "fec": _count(s.get("NewFECErrors") if s.get("NewFECErrors") not in (None, "") else x.get("NewFECErrors")),
+            "resyncs": _count(s.get("NewLinkRetrain")), "errored_s": _count(s.get("NewErroredSecs")),
+            "severe_s": _count(s.get("NewSeverelyErroredSecs"))}
+
+
+def parse_fiber(info, stats, gpon):
+    """The optical line from ``GetInfo``, ``GetStatistics`` and (for GPON) ``GetInfoGPON``; None when none answered. The serial
+    number of the transceiver and of the GPON unit, the PON id and the ONU id are in those replies and are never read."""
+    i, s, g = _d(info), _d(stats), _d(gpon)
+    if not (i or s or g):
+        return None
+    return {"mode": text(i.get("NewFiberMode"), 16), "level_dbm": _dbm(i.get("NewOpticalSignalLevel")),
+            "level_low_dbm": _dbm(i.get("NewLowerOpticalThreshold")), "level_high_dbm": _dbm(i.get("NewUpperOpticalThreshold")),
+            "tx_dbm": _dbm(i.get("NewTransmitOpticalLevel")), "tx_low_dbm": _dbm(i.get("NewLowerTransmitPowerThreshold")),
+            "tx_high_dbm": _dbm(i.get("NewUpperTransmitPowerThreshold")), "resyncs": _count(s.get("NewResyncs")),
+            "showtime_min": _count(s.get("NewMinutesInShowtime")), "errors_rx": _count(s.get("NewPacketErrorsReceived")),
+            "errors_tx": _count(s.get("NewPacketErrorsSent")), "uni": text(g.get("NewUNIType"), 8), "gem_ports": _count(g.get("NewGEMPortCount"))}
+
+
+def parse_desc_control(data, service_type):
+    """Control path of one service from the box's description document (``/tr64desc.xml``, public): the ``controlURL`` of the
+    ``service`` whose ``serviceType`` is the given one, None when there is none or the path is not a plain control path."""
+    root = _xml_root(data)
+    if root is None:
+        return None
+    for svc in root.iter():
+        if _local(svc.tag) != "service":
+            continue
+        f = {_local(c.tag): (c.text or "").strip() for c in svc if not len(c)}
+        path = f.get("controlURL", "")
+        if f.get("serviceType") == service_type and re.fullmatch(r"/upnp/control/[A-Za-z0-9_]{1,48}", path):
+            return path
+    return None
+
+
+def _series(value):
+    """Mean of a comma separated list of numbers (the monitor sends the last readings, bytes/s); None when there is none."""
+    vals = []
+    for part in str(value or "").split(",")[:64]:
+        n = num(part)
+        if isinstance(n, (int, float)) and n >= 0:
+            vals.append(n)
+    return sum(vals) / len(vals) if vals else None
+
+
+def parse_monitor(out):
+    """Throughput from ``X_AVM-DE_GetOnlineMonitor`` (sync group 0): ``{down_bps, up_bps, max_down_bps, max_up_bps, prio, source}`` in
+    bit/s (the box counts bytes per second). ``ds_current_bps`` is the downstream figure, ``us_current_bps`` the upstream one; the
+    paper's wording of the two (and of ``mc_current_bps``) is not clear, a reading from a running box settles it (XF8). None when the
+    box gives neither figure."""
+    o = _d(out)
+    down, up = _series(o.get("Newds_current_bps")), _series(o.get("Newus_current_bps"))
+    if down is None and up is None:
+        return None
+    prio = {k: (None if _series(o.get("Newprio_%s_bps" % k)) is None else round(_series(o.get("Newprio_%s_bps" % k)) * 8))
+            for k in ("realtime", "high", "default", "low")}
+    return {"down_bps": None if down is None else round(down * 8), "up_bps": None if up is None else round(up * 8),
+            "max_down_bps": _rate(o.get("Newmax_ds"), 8), "max_up_bps": _rate(o.get("Newmax_us"), 8),
+            "prio": prio if any(v for v in prio.values()) else None, "source": "monitor"}
+
+
+def counter_delta(prev, cur, reset: bool):
+    """Bytes moved between two readings of a 32 bit byte counter: the plain difference; after a new connection (``reset``) the new
+    value itself (the counter restarted at 0); a lower value without a new connection is one overflow of the 32 bits when the old
+    value was in the upper half of the range, else nothing is claimed (None)."""
+    if prev is None or cur is None:
+        return None
+    if cur >= prev:
+        return cur - prev
+    if reset:
+        return cur
+    return cur + WRAP_32 - prev if prev >= WRAP_32 // 2 else None
+
+
+def counter_flow(prev, cur, max_down_bps=None, max_up_bps=None):
+    """Throughput from two readings ``{t, sent, recv, uptime_s}`` of the byte counters (the fall-back when the monitor does not
+    answer); None when there is nothing to claim. The counters are 0 while the box does not offer its status over UPnP. A rate
+    above what the line can carry (more than one overflow in between) is not claimed."""
+    if not prev or not cur or cur["t"] <= prev["t"]:
+        return None
+    if cur["sent"] == 0 and cur["recv"] == 0:
+        return None
+    window = cur["t"] - prev["t"]
+    up0, up1 = prev.get("uptime_s"), cur.get("uptime_s")
+    reset = isinstance(up0, (int, float)) and isinstance(up1, (int, float)) and up1 < up0
+    if reset:
+        window = min(window, up1) if up1 else 0
+    if window <= 0:
+        return None
+    sent, recv = counter_delta(prev["sent"], cur["sent"], reset), counter_delta(prev["recv"], cur["recv"], reset)
+    if sent is None or recv is None:
+        return None
+    up_bps, down_bps = sent * 8 / window, recv * 8 / window
+    if (max_down_bps and down_bps > max_down_bps * 1.25) or (max_up_bps and up_bps > max_up_bps * 1.25):
+        return None
+    return {"down_bps": round(down_bps), "up_bps": round(up_bps), "max_down_bps": None, "max_up_bps": None, "prio": None, "source": "counters"}
+
+
+def parse_ipv6(info):
+    """``{status, uptime_s}`` of the IPv6 side from ``WANIPConnection GetInfo``; None when the box does not tell. The external
+    address of that reply is not read."""
+    i = _d(info)
+    status = text(i.get("NewX_AVM-DE_IPv6ConnectionStatus"), 24)
+    if not status:
+        return None
+    up = num(i.get("NewX_AVM-DE_IPv6Uptime"))
+    return {"status": status, "uptime_s": int(up) if isinstance(up, (int, float)) and up >= 0 else None}
 
 
 def _channel_bands(channel) -> set:
@@ -606,8 +803,50 @@ def igd_summary(igd) -> dict:
     return out
 
 
-def _wans(raw) -> list:
+LINK_KEYS = ("access", "status", "max_down_bps", "max_up_bps", "sync_down_bps", "sync_up_bps", "brutto_down_bps", "brutto_up_bps",
+             "tariff_down_bps", "tariff_up_bps")
+DSL_KEYS = ("state", "modulation", "profile", "path", "rate_down_kbit", "rate_up_kbit", "max_down_kbit", "max_up_kbit", "snr_down_db",
+            "snr_up_db", "atten_down_db", "atten_up_db", "crc", "fec", "resyncs", "errored_s", "severe_s")
+FIBER_KEYS = ("mode", "level_dbm", "level_low_dbm", "level_high_dbm", "tx_dbm", "tx_low_dbm", "tx_high_dbm", "resyncs", "showtime_min",
+              "errors_rx", "errors_tx", "uni", "gem_ports")
+FLOW_KEYS = ("down_bps", "up_bps", "max_down_bps", "max_up_bps", "source")
+PRIO_KEYS = ("realtime", "high", "default", "low")
+
+
+def _pick(d, keys) -> dict:
+    """Only the named keys of a reply row, numbers and short texts only (nothing else of a reply reaches the state)."""
+    out = {}
+    for k in keys:
+        v = _d(d).get(k)
+        out[k] = v if isinstance(v, (int, float)) and not isinstance(v, bool) else text(v, 32) if isinstance(v, str) else None
+    return out
+
+
+def _internet(raw):
+    """The internet line (see the module paper) as a dict of the neutral state, or None when the box told nothing of it."""
+    i = _d(raw.get("internet"))
+    link, dsl, fiber, flow, ipv6 = (_d(i.get(k)) for k in ("link", "dsl", "fiber", "flow", "ipv6"))
+    if not (link or dsl or fiber or flow or ipv6):
+        return None
+    access = link.get("access") if link.get("access") in ACCESS_VALUES else ("dsl" if dsl else "fiber" if fiber else None)
+    out = {"v": 1, "access": access, "link": _pick(link, LINK_KEYS) if link else None, "dsl": None, "fiber": None, "flow": None,
+           "ipv6": None}
+    if dsl and access in ("dsl", None):
+        out["dsl"] = _pick(dsl, DSL_KEYS)
+    if fiber and access in ("fiber", None):
+        out["fiber"] = _pick(fiber, FIBER_KEYS)
+    if flow:
+        out["flow"] = _pick(flow, FLOW_KEYS)
+        out["flow"]["prio"] = _pick(flow.get("prio"), PRIO_KEYS) if isinstance(flow.get("prio"), dict) else None
+    if ipv6:
+        out["ipv6"] = {"status": text(ipv6.get("status"), 24), "uptime_s": _count(ipv6.get("uptime_s"))}
+    return out
+
+
+def _wans(raw, internet=None) -> list:
     out, seen = [], set()
+    flow = _d(_d(internet).get("flow"))
+    access = _d(internet).get("access")
     for w in _list(raw.get("wans")):
         kind = text(w.get("kind"), 8) or "ip"
         status = str(w.get("status") or "").lower()
@@ -615,20 +854,33 @@ def _wans(raw) -> list:
             continue
         seen.add(kind)
         up = status == "connected"
-        out.append({"id": oid("w", kind), "name": "Internet", "type": "ppp" if kind == "ppp" else "ip", "failover": None, "enabled": True,
-                    "up": up, "link": up, "latency_ms": None, "loss": None, "device": None})
+        row = {"id": oid("w", kind), "name": "Internet", "type": "ppp" if kind == "ppp" else "ip", "failover": None, "enabled": True,
+               "up": up, "link": up, "latency_ms": None, "loss": None, "device": None}
+        if len(out) == 0:                                    # the first connection carries what the line measures
+            if access in ("cable", "mobile"):
+                row["kind"] = "cable" if access == "cable" else "cellular"
+            if up and flow.get("down_bps") is not None:
+                row["rx_bps"] = flow["down_bps"]
+            if up and flow.get("up_bps") is not None:
+                row["tx_bps"] = flow["up_bps"]
+        out.append(row)
     return out
 
 
 # ---------------------------------------------------------------------------- checks
-AREAS_DENIED = ("device", "lan", "wan", "mesh", "wlan", "guest")
+SNR_WARN_DB = 6.0           # below this noise margin a DSL line has little room left (warn), below SNR_ALERT_DB it is about to drop
+SNR_ALERT_DB = 3.0
+FIBER_MARGIN_DB = 2.0       # an optical level closer than this to one of its thresholds is a warning, beyond it an alert
+AREAS_DENIED = ("device", "lan", "wan", "mesh", "wlan", "guest", "internet")
 
 
 def findings(state: dict, denied=()) -> list:
     """Plain checks, most important first. Kinds (texts in the translations as fwr.finding.<kind>):
     ``wan_down``, ``mesh_device_offline``, ``guest_timed`` (the guest access switches itself off), ``no_vlan`` (the box
     separates only home and guest network, a note while a guest network is there), and a note per area the account may
-    not read (``denied_device``, ``denied_lan``, ``denied_wan``, ``denied_mesh``, ``denied_wlan``, ``denied_guest``)."""
+    not read (``denied_device``, ``denied_lan``, ``denied_wan``, ``denied_mesh``, ``denied_wlan``, ``denied_guest``, ``denied_internet``),
+    and the plain checks of the line (XF4): ``line_snr_low`` (the noise margin of a DSL line is below what the line needs),
+    ``fiber_level_low`` / ``fiber_level_high`` (the optical level is near or beyond one of its thresholds)."""
     out = []
 
     def add(kind, level, subject, **params):
@@ -640,6 +892,17 @@ def findings(state: dict, denied=()) -> list:
     for e in state.get("equipment") or []:
         if not e.get("online") and not e.get("pending") and e.get("kind") != "router":
             add("mesh_device_offline", "warn", e["id"], device=e.get("name"))
+    inet = _d(state.get("internet"))
+    dsl, fiber = _d(inet.get("dsl")), _d(inet.get("fiber"))
+    snr = [v for v in (dsl.get("snr_down_db"), dsl.get("snr_up_db")) if isinstance(v, (int, float))]
+    if snr and dsl.get("state") in (None, "Up") and min(snr) < SNR_WARN_DB:
+        add("line_snr_low", "alert" if min(snr) < SNR_ALERT_DB else "warn", "line", snr=min(snr))
+    level, low, high = fiber.get("level_dbm"), fiber.get("level_low_dbm"), fiber.get("level_high_dbm")
+    if isinstance(level, (int, float)):
+        if isinstance(low, (int, float)) and level - low < FIBER_MARGIN_DB:
+            add("fiber_level_low", "alert" if level < low else "warn", "line", dbm=level, limit=low)
+        if isinstance(high, (int, float)) and high - level < FIBER_MARGIN_DB:
+            add("fiber_level_high", "alert" if level > high else "warn", "line", dbm=level, limit=high)
     for n in state.get("networks") or []:
         if n.get("purpose") == "guest":
             if n.get("timed"):
@@ -665,6 +928,7 @@ def to_neutral(raw: dict) -> dict:
     wl = _Wlan(raw)
     gnet = _guest_network(hosts, wl, net)
     devices = _devices(raw, tree, hosts, by_mac, net, wl, gnet)
+    internet = _internet(raw)
     clients_of = {}
     for d in devices:
         if d["parent"] and d["online"]:
@@ -672,10 +936,12 @@ def to_neutral(raw: dict) -> dict:
     for e in eq:
         e["stats"]["clients"] = clients_of.get(e["id"])
     state = {"v": 2, "zones": [], "networks": [n for n in (net, gnet) if n], "devices": devices, "equipment": eq, "ports": [],
-             "policies": [], "ssids": _ssids(wl, net, gnet), "dhcp_reservations": [], "port_forwards": [], "wans": _wans(raw) or _igd_wan(igd), "vpn": [],
+             "policies": [], "ssids": _ssids(wl, net, gnet), "dhcp_reservations": [], "port_forwards": [], "wans": _wans(raw, internet) or _igd_wan(igd), "vpn": [],
              "raw": [], "acl_digest": [], "allow": []}
     # the night report keeps no device list between nights (core drops ``devices``): the opaque ids are what it compares
     state["known_hosts"] = sorted(d["id"] for d in devices)[:MAX_ITEMS]
+    if internet:
+        state["internet"] = internet
     state["findings"] = findings(state, raw.get("denied"))
     state["controller"] = {"version": tree.box_firmware or "", "class": CONTROLLER_CLASS, "apis": ["official"],
                            "site": None, "mesh_schema": tree.graph["schema"], "mesh": bool(tree.graph["root"]),

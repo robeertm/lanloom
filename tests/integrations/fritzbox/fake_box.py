@@ -20,6 +20,7 @@ class FakeBox:
         self.hosts_xml = fx.hostlist_xml()
         self.mesh_json = fx.mesh_json()
         self.wlan_xml = fx.wlan_list_xml()
+        self.desc_xml = fx.tr64desc_xml()      # the box's public description (no sign-in)
         self.wlan_list = True         # the device list action is offered (False: the release has only GetTotalAssociations ...)
         self.assoc = {}               # control path -> [(mac, ip, signal, rate, guest)] answered by the per-client actions
         self.mode = "ok"              # ok | tr064_off | http
@@ -112,6 +113,8 @@ class FakeBox:
             if h.path.startswith("/hostlist.lua"):
                 return self._send(h, 200, self.hosts_xml)
             return self._send(h, 200, self.mesh_json, "application/json")
+        if method == "GET" and h.path == "/tr64desc.xml":
+            return self._send(h, 200, self.desc_xml)
         if method != "POST" or not h.path.startswith("/upnp/control/"):
             return self._send(h, 405, b"")
         if self.mode == "tr064_off":

@@ -35,6 +35,15 @@ document (``X_AVM-DE_GetWLANDeviceListPath``: signal, rate, channel, guest flag)
 client by client (``GetTotalAssociations`` and ``GetGenericAssociatedDeviceInfo``, at most 64 per reading). The keys of the
 wireless networks (``GetSecurityKeys``) are never asked: no call and no path of the table can hand out a password.
 
+The internet line (XF4, area ``internet``, read every five minutes with the rest): how the box is connected (``GetCommonLinkProperties``,
+``X_AVM-DE_GetAddonInfos`` where the release has it), for a DSL line the sync rates, noise margin, attenuation, error and retrain counters,
+for an optical line the levels with their thresholds and the resyncs (the extra GPON details only when the fibre mode says GPON), the
+throughput (``X_AVM-DE_GetOnlineMonitor``, sync group 0; without it the byte counters, whose 32 bits overflow and which restart at
+0 with every new connection) and the IPv6 state. Every action is read on its own; one the account may not call (or the release does not
+offer) leaves out only its part. The external address, the serial numbers and the PON and ONU ids of those replies are never read into
+anything that is kept. The optical service has no fixed control path in the paper: it is taken from the box's own description (``/tr64desc.xml``,
+a public document), checked against one pattern.
+
 An account made only for Lanloom is the rule; what keeps Lanloom from changing anything is its own side: the allow-list above.
 
 Cadence: hosts and mesh every 60 s (the "light" poll), everything else every 5 minutes. Events:
@@ -69,7 +78,7 @@ FULL_S = 300.0
 LOGINS_PER_HOUR = 60
 PAUSE_AFTER_REFUSAL_S = 900.0
 BRAKE_STEPS_S = (60.0, 300.0, 900.0)        # pause after the 1st, 2nd, 3rd and every further 503 in a row
-AREAS = ("device", "lan", "wan", "mesh", "wlan", "guest")   # areas an account may be denied (the host list is a must)
+AREAS = ("device", "lan", "wan", "mesh", "wlan", "guest", "internet")   # areas an account may be denied (the host list is a must)
 WLAN_CLIENTS_MAX = 64                       # clients read one by one when the release has no device list document
 WLAN_LIST_MAX = 256                         # clients taken from the device list document
 
@@ -82,14 +91,24 @@ WANIP = ("/upnp/control/wanipconnection1", "urn:dslforum-org:service:WANIPConnec
 WANPPP = ("/upnp/control/wanpppconn1", "urn:dslforum-org:service:WANPPPConnection:1")
 # the wireless services: WLANConfiguration:1..4 (which one is which band the box tells: never the number)
 WLANS = tuple(("/upnp/control/wlanconfig%d" % n, "urn:dslforum-org:service:WLANConfiguration:%d" % n) for n in (1, 2, 3, 4))
+WANCOMMON = ("/upnp/control/wancommonifconfig1", "urn:dslforum-org:service:WANCommonInterfaceConfig:1")
+WANDSL = ("/upnp/control/wandslifconfig1", "urn:dslforum-org:service:WANDSLInterfaceConfig:1")
+FIBER_STYPE = "urn:dslforum-org:service:X_AVM-DE_WANFiber:1"
+FIBER_PATH_RE = r"/upnp/control/[A-Za-z0-9_]{1,48}"      # the optical service's control path is taken from the box's description
+FIBER_DEFAULT_PATH = "/upnp/control/wanfiber"
+FIBER_ACTIONS = ("GetInfo", "GetInfoGPON", "GetStatistics")
+DESC_PATH = "/tr64desc.xml"
+DESC_PATH_RE = re.escape(DESC_PATH)
 WLAN_ACTIONS = ("GetInfo", "X_AVM-DE_GetWLANExtInfo", "X_AVM-DE_GetWLANDeviceListPath", "GetTotalAssociations")
 CALLS = {                                   # service -> the Get actions that may be called (no arguments)
     HOSTS: ("X_AVM-DE_GetHostListPath", "X_AVM-DE_GetMeshListPath"),
     DEVICEINFO: ("GetInfo",),
     LAN: ("GetInfo",),
     LANIF: ("GetInfo",),
-    WANIP: ("GetStatusInfo",),
+    WANIP: ("GetStatusInfo", "GetInfo"),
     WANPPP: ("GetStatusInfo",),
+    WANCOMMON: ("GetCommonLinkProperties", "X_AVM-DE_GetAddonInfos", "GetTotalBytesSent", "GetTotalBytesReceived"),
+    WANDSL: ("GetInfo", "GetStatisticsTotal", "X_AVM-DE_GetDSLInfo"),
 }
 CALLS.update({svc: WLAN_ACTIONS for svc in WLANS})
 # the one action with an argument (fallback for releases without the device list): the index of the client, 0..63
@@ -101,6 +120,8 @@ def _index_ok(value) -> bool:
 
 
 ARG_CALLS = {svc: {"GetGenericAssociatedDeviceInfo": {INDEX_ARG: _index_ok}} for svc in WLANS}
+# the online monitor: sync group 0 only (the first connection)
+ARG_CALLS[WANCOMMON] = {"X_AVM-DE_GetOnlineMonitor": {"NewSyncGroupIndex": lambda v: v == "0"}}
 LIST_PATH_RE = r"/(?:[a-z]{1,16}/)?(?:hostlist|meshlist)\.lua\?sid=[0-9a-f]{16}"
 # the document that lists the wireless clients (the name of the page is not in the box's own paper: both spellings are taken)
 WLAN_LIST_PATH_RE = r"/(?:[a-z]{1,16}/)?(?i:wlan)?(?i:devicelist)\.lua\?sid=[0-9a-f]{16}"
@@ -113,10 +134,11 @@ def _soap_rows() -> list:
         for action, args in ARG_CALLS.get((path, stype), {}).items():
             table[(stype, action)] = dict(args)
         rows.append((re.escape(path), table))
+    rows.append((FIBER_PATH_RE, {(FIBER_STYPE, action): {} for action in FIBER_ACTIONS}))
     return rows
 
 
-ALLOW = read_allowlist((LIST_PATH_RE + "|" + WLAN_LIST_PATH_RE,), soap=_soap_rows())
+ALLOW = read_allowlist((LIST_PATH_RE + "|" + WLAN_LIST_PATH_RE, DESC_PATH_RE), soap=_soap_rows())
 
 _LOCK = threading.Lock()
 _LEDGER = {}                                # key -> ([sign-in times], pause-until)
@@ -183,6 +205,8 @@ class FritzboxReader:
         self.unusable_areas = ()            # areas the box answered without anything usable (last poll)
         self._unusable = set()
         self.last_areas = ()
+        self._fiber_path = None             # control path of the optical service (from the box's description)
+        self._counters = None               # last reading of the byte counters {t, sent, recv, uptime_s}
 
     def __repr__(self):
         return "FritzboxReader(%s)" % self._host
@@ -340,10 +364,65 @@ class FritzboxReader:
                 wans.append({"kind": kind, "status": res.get("NewConnectionStatus"), "uptime_s": model.num(res.get("NewUptime")),
                              "error": model.text(res.get("NewLastConnectionError"), 48)})
         raw["wans"] = wans
+        internet = self._read_internet(denied, next((w["uptime_s"] for w in wans if w.get("status") == "Connected"), None))
+        if internet:
+            raw["internet"] = internet
         wlan = self._read_wlan(denied)
         if wlan:
             raw["wlan"] = wlan
         return raw
+
+    def _fiber_service(self):
+        """(control path, service type) of the optical service: from the box's description, the usual path when the description cannot be read."""
+        if self._fiber_path is None:
+            doc = self._document(DESC_PATH, "text/xml, application/xml", DESC_PATH_RE)
+            self._fiber_path = (model.parse_desc_control(doc, FIBER_STYPE) if doc else None) or FIBER_DEFAULT_PATH
+            if not re.fullmatch(FIBER_PATH_RE, self._fiber_path):
+                self._fiber_path = FIBER_DEFAULT_PATH
+        return (self._fiber_path, FIBER_STYPE)
+
+    def _read_internet(self, denied: set, wan_uptime):
+        """The internet line (XF4): the kind of access, the line's own figures, the throughput and the IPv6 state; every action on
+        its own (one the account may not call leaves out only its part and notes the area ``internet``)."""
+        link = model.parse_link(self._ask("internet", denied, WANCOMMON, "GetCommonLinkProperties"),
+                                self._ask("internet", denied, WANCOMMON, "X_AVM-DE_GetAddonInfos"))
+        out = {}
+        access = (link or {}).get("access")
+        if link:
+            out["link"] = link
+        if access == "dsl":
+            dsl = model.parse_dsl(self._ask("internet", denied, WANDSL, "GetInfo"), self._ask("internet", denied, WANDSL, "GetStatisticsTotal"),
+                                  self._ask("internet", denied, WANDSL, "X_AVM-DE_GetDSLInfo"))
+            if dsl:
+                out["dsl"] = dsl
+        elif access == "fiber":
+            svc = self._fiber_service()
+            info = self._ask("internet", denied, svc, "GetInfo")
+            stats = self._ask("internet", denied, svc, "GetStatistics")
+            gpon = self._ask("internet", denied, svc, "GetInfoGPON") if str((info or {}).get("NewFiberMode") or "").upper() == "GPON" else None
+            fiber = model.parse_fiber(info, stats, gpon)
+            if fiber:
+                out["fiber"] = fiber
+        flow = model.parse_monitor(self._ask("internet", denied, WANCOMMON, "X_AVM-DE_GetOnlineMonitor", {"NewSyncGroupIndex": "0"}))
+        if flow is None:
+            flow = self._counter_flow(denied, wan_uptime, link or {})
+        if flow:
+            out["flow"] = flow
+        ipv6 = model.parse_ipv6(self._ask("internet", denied, WANIP, "GetInfo"))
+        if ipv6:
+            out["ipv6"] = ipv6
+        return out
+
+    def _counter_flow(self, denied: set, wan_uptime, link: dict):
+        """Throughput from the byte counters when the monitor gives none: two readings five minutes apart, 32 bit overflow and the restart
+        at 0 with a new connection handled (see ``model.counter_flow``)."""
+        sent = model.num((self._ask("internet", denied, WANCOMMON, "GetTotalBytesSent") or {}).get("NewTotalBytesSent"))
+        recv = model.num((self._ask("internet", denied, WANCOMMON, "GetTotalBytesReceived") or {}).get("NewTotalBytesReceived"))
+        if not isinstance(sent, (int, float)) or not isinstance(recv, (int, float)):
+            return None
+        cur = {"t": now(), "sent": sent, "recv": recv, "uptime_s": wan_uptime}
+        prev, self._counters = self._counters, cur
+        return model.counter_flow(prev, cur, link.get("max_down_bps"), link.get("max_up_bps"))
 
     def _read_wlan(self, denied: set):
         """The wireless side: every WLANConfiguration service the box offers (one reading of its own and its extended

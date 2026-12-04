@@ -179,3 +179,111 @@ def wlan_list_xml(clients=WLAN_CLIENTS) -> bytes:
                      "<AssociatedDeviceGuest>%d</AssociatedDeviceGuest></Item>" % (i, m, ip, rate, sig, ch, 1 if guest else 0))
     return ('<?xml version="1.0" encoding="UTF-8"?><List><TotalAssociations>%d</TotalAssociations>%s</List>'
             % (len(clients), "".join(items))).encode("utf-8")
+
+
+# ---------------------------------------------------------------------------- the internet line (XF4)
+# Field names: the box maker's TR-064 papers (https://fritz.support/resources/): WANCommonInterfaceConfig version 22 (2026-02-25), tables 1
+# (GetCommonLinkProperties), 8 (X_AVM-DE_GetAddonInfos), 9 and 10 (X_AVM-DE_GetOnlineMonitor, bytes per second); WANDSLInterfaceConfig
+# version 9 (2025-08-07), tables 1, 2, 6 (noise margin and attenuation in tenths of a dB, rates in kbit/s); X_AVM-DE_WANFiber version 2
+# (2025-08-08), tables 1, 3, 5 and 8 (levels in dBm/1000); WANIPConnection version 7 (2025-12-18), GetInfo with the two IPv6 fields.
+# Everything below is made up; the external address is from the documentation range and must never be kept.
+EXTERNAL_IP = "203.0.113.77"
+SECRETS = ("SFP-SERIAL-DO-NOT-KEEP", "GPON-SERIAL-DO-NOT-KEEP", "PON-DO-NOT-KEEP", EXTERNAL_IP)
+FIBER_PATH = "/upnp/control/x_fibercfg"
+COMMON = "/upnp/control/wancommonifconfig1"
+DSL = "/upnp/control/wandslifconfig1"
+WANIP_PATH = "/upnp/control/wanipconnection1"
+
+
+def tr64desc_xml(fiber_path: str = FIBER_PATH) -> bytes:
+    """The box's public description: the services with their control paths (only the ones that matter here)."""
+    rows = [("urn:dslforum-org:service:WANCommonInterfaceConfig:1", COMMON), ("urn:dslforum-org:service:WANDSLInterfaceConfig:1", DSL),
+            ("urn:dslforum-org:service:X_AVM-DE_WANFiber:1", fiber_path)]
+    items = "".join("<service><serviceType>%s</serviceType><serviceId>x</serviceId><controlURL>%s</controlURL><eventSubURL>%s</eventSubURL>"
+                    "<SCPDURL>/x.xml</SCPDURL></service>" % (t, c, c) for t, c in rows)
+    return ('<?xml version="1.0"?><root xmlns="urn:dslforum-org:device-1-0"><device><deviceType>urn:dslforum-org:device:InternetGatewayDevice:1'
+            '</deviceType><serviceList>%s</serviceList></device></root>' % items).encode("utf-8")
+
+
+def monitor_answer(down=(100000, 120000, 110000), up=(20000, 22000, 18000)) -> dict:
+    """``X_AVM-DE_GetOnlineMonitor``: the last readings as comma separated lists (bytes per second)."""
+    return {"NewTotalNumberSyncGroups": "1", "NewSyncGroupName": "ppp0", "NewSyncGroupMode": "VDSL", "Newmax_ds": "13500000", "Newmax_us": "5000000",
+            "Newds_current_bps": ",".join(map(str, down)), "Newmc_current_bps": "0,0,0", "Newus_current_bps": ",".join(map(str, up)),
+            "Newprio_realtime_bps": "1000,1000,1000", "Newprio_high_bps": "2000,2000,2000", "Newprio_default_bps": "15000,17000,13000",
+            "Newprio_low_bps": "2000,2000,2000"}
+
+
+def dsl_services(snr_down: int = 71, snr_up: int = 62, retrain: int = 3) -> dict:
+    """DSL line: access type DSL, link rates, the DSL services. ``snr_*`` in tenths of a dB."""
+    info = {"NewEnable": "1", "NewStatus": "Up", "NewDataPath": "Fast", "NewUpstreamCurrRate": "38000", "NewDownstreamCurrRate": "108000",
+            "NewUpstreamMaxRate": "45000", "NewDownstreamMaxRate": "120000", "NewUpstreamNoiseMargin": str(snr_up),
+            "NewDownstreamNoiseMargin": str(snr_down), "NewUpstreamAttenuation": "105", "NewDownstreamAttenuation": "134",
+            "NewATURVendor": "00000000", "NewATURCountry": "0", "NewUpstreamPower": "0", "NewDownstreamPower": "0"}
+    return {
+        (COMMON, "GetCommonLinkProperties"): {"NewWANAccessType": "DSL", "NewLayer1UpstreamMaxBitRate": "40000000",
+            "NewLayer1DownstreamMaxBitRate": "115000000", "NewPhysicalLinkStatus": "Up"},
+        (COMMON, "X_AVM-DE_GetAddonInfos"): {"NewX_AVM-DE_ManualDownstream": "0", "NewX_AVM-DE_ManualUpstream": "0",
+            "NewX_AVM-DE_SyncDownstream": "108000000", "NewX_AVM-DE_SyncUpstream": "38000000", "NewX_AVM-DE_BruttoDownstream": "105000000",
+            "NewX_AVM-DE_BruttoUpstream": "37000000", "NewX_AVM-DE_TariffDataRateDownstream": "100000000",
+            "NewX_AVM-DE_TariffDataRateUpstream": "40000000", "NewX_AVM-DE_L2Downstream": "104000000", "NewX_AVM-DE_L2Upstream": "36000000",
+            "NewX_AVM-DE_WANAccessType": "DSL"},
+        (COMMON, "X_AVM-DE_GetOnlineMonitor"): monitor_answer(),
+        (DSL, "GetInfo"): info,
+        (DSL, "GetStatisticsTotal"): {"NewReceiveBlocks": "1", "NewTransmitBlocks": "1", "NewCellDelin": "0", "NewLinkRetrain": str(retrain),
+            "NewInitErrors": "0", "NewInitTimeouts": "0", "NewLossOfFraming": "0", "NewErroredSecs": "30", "NewSeverelyErroredSecs": "2",
+            "NewFECErrors": "5000", "NewATUCFECErrors": "0", "NewHECErrors": "0", "NewATUCHECErrors": "0", "NewATUCCRCErrors": "0",
+            "NewCRCErrors": "17"},
+        (DSL, "X_AVM-DE_GetDSLInfo"): dict(info, NewSNRGds="1", NewSNRGus="1", NewSNRpsds="", NewSNRpsus="", NewSNRMTds="0", NewSNRMTus="0",
+            NewLATNds="", NewLATNus="", NewFECErrors="5000", NewCRCErrors="17", NewLinkStatus="Up", NewModulationType="VDSL",
+            NewCurrentProfile="35b"),
+        (WANIP_PATH, "GetInfo"): {"NewConnectionStatus": "Connected", "NewUptime": "3600", "NewExternalIPAddress": EXTERNAL_IP,
+            "NewX_AVM-DE_IPv6ConnectionStatus": "Connected", "NewX_AVM-DE_IPv6Uptime": "3500"},
+    }
+
+
+def fiber_services(mode: str = "AON", level: int = -19500, resyncs: int = 1, fiber_path: str = FIBER_PATH) -> dict:
+    """Optical line: access type fibre, the levels (dBm/1000), the optical service on ``fiber_path``; GPON adds its extra reply."""
+    out = {
+        (COMMON, "GetCommonLinkProperties"): {"NewWANAccessType": "X_AVM-DE_Fiber", "NewLayer1UpstreamMaxBitRate": "1000000000",
+            "NewLayer1DownstreamMaxBitRate": "1000000000", "NewPhysicalLinkStatus": "Up"},
+        (COMMON, "X_AVM-DE_GetAddonInfos"): {"NewX_AVM-DE_SyncDownstream": "1000000000", "NewX_AVM-DE_SyncUpstream": "1000000000",
+            "NewX_AVM-DE_BruttoDownstream": "0", "NewX_AVM-DE_BruttoUpstream": "0", "NewX_AVM-DE_TariffDataRateDownstream": "500000000",
+            "NewX_AVM-DE_TariffDataRateUpstream": "250000000", "NewX_AVM-DE_WANAccessType": "Fiber"},
+        (COMMON, "X_AVM-DE_GetOnlineMonitor"): monitor_answer(),
+        (fiber_path, "GetInfo"): {"NewOpticalSignalLevel": str(level), "NewLowerOpticalThreshold": "-28000", "NewUpperOpticalThreshold": "-8000",
+            "NewTransmitOpticalLevel": "2000", "NewLowerTransmitPowerThreshold": "-3000", "NewUpperTransmitPowerThreshold": "7000",
+            "NewSFPVendor": "Maker", "NewSFPPartNumber": "P1", "NewSFPSerialNumber": "SFP-SERIAL-DO-NOT-KEEP", "NewSFPType": "1",
+            "NewTXWaveLength": "1310", "NewFiberMode": mode},
+        (fiber_path, "GetStatistics"): {"NewBytesSent": "1", "NewBytesReceived": "1", "NewPacketsSent": "1", "NewPacketsReceived": "1",
+            "NewPacketErrorsSent": "0", "NewPacketErrorsReceived": "4", "NewPacketsMulticast": "0", "NewConnectionRateDown": "1000000",
+            "NewConnectionRateUp": "1000000", "NewBestTrainState": "0", "NewResyncs": str(resyncs), "NewMinutesInShowtime": "5000"},
+        (WANIP_PATH, "GetInfo"): {"NewConnectionStatus": "Connected", "NewUptime": "3600", "NewExternalIPAddress": EXTERNAL_IP,
+            "NewX_AVM-DE_IPv6ConnectionStatus": "Unconfigured", "NewX_AVM-DE_IPv6Uptime": "0"},
+    }
+    if mode == "GPON":
+        out[(fiber_path, "GetInfoGPON")] = {"NewGponSerial": "GPON-SERIAL-DO-NOT-KEEP", "NewPONId": "PON-DO-NOT-KEEP", "NewONUId": "77",
+                                            "NewUNIType": "VEIP", "NewGEMPortCount": "3"}
+    return out
+
+
+def cable_services() -> dict:
+    """Cable (DOCSIS): the access type is all there is; the paper documents no levels."""
+    return {
+        (COMMON, "GetCommonLinkProperties"): {"NewWANAccessType": "X_AVM-DE_Cable", "NewLayer1UpstreamMaxBitRate": "50000000",
+            "NewLayer1DownstreamMaxBitRate": "1000000000", "NewPhysicalLinkStatus": "Up"},
+        (COMMON, "X_AVM-DE_GetAddonInfos"): {"NewX_AVM-DE_SyncDownstream": "0", "NewX_AVM-DE_SyncUpstream": "0",
+            "NewX_AVM-DE_WANAccessType": "Cable"},
+        (COMMON, "X_AVM-DE_GetOnlineMonitor"): monitor_answer(),
+        (WANIP_PATH, "GetInfo"): {"NewConnectionStatus": "Connected", "NewUptime": "3600", "NewExternalIPAddress": EXTERNAL_IP,
+            "NewX_AVM-DE_IPv6ConnectionStatus": "Connected", "NewX_AVM-DE_IPv6Uptime": "3000"},
+    }
+
+
+def client_services() -> dict:
+    """The box used as an IP client behind another router: no connection of its own."""
+    return {
+        (COMMON, "GetCommonLinkProperties"): {"NewWANAccessType": "unknown", "NewLayer1UpstreamMaxBitRate": "0",
+            "NewLayer1DownstreamMaxBitRate": "0", "NewPhysicalLinkStatus": "Unavailable"},
+        (COMMON, "X_AVM-DE_GetAddonInfos"): {"NewX_AVM-DE_WANAccessType": "IP-Client"},
+        (WANIP_PATH, "GetStatusInfo"): {"NewConnectionStatus": "Unconfigured", "NewLastConnectionError": "ERROR_NONE", "NewUptime": "0"},
+    }
