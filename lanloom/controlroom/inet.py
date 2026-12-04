@@ -1,7 +1,7 @@
 """The internet line in the control room: what the gateway tells about the line itself (kind of access, DSL or optical figures,
 throughput) with a ring of readings, so a dip is seen against the line's own past.
 
-**Source:** the ``internet`` part of a controller family's state (``lanloom/integrations/fritzbox/model.py``: ``access``, ``link``,
+**Source:** the ``internet`` part of a controller family's state (a home-router family's translation module: ``access``, ``link``,
 ``dsl``, ``fiber``, ``flow``, ``ipv6``). Without such a part there is no card: a gateway that tells nothing of its line shows nothing here.
 Nothing identifying is in that part (no external address, no serial numbers, no PON or ONU ids) and none is kept.
 
@@ -85,8 +85,10 @@ class InternetBook:
         best = None
         for e in entries:
             inet = (e.get("state") or {}).get("internet")
-            if isinstance(inet, dict) and (best is None or e["t"] > best[2]):
-                best = (inet, float(e.get("age_s") or 0), e["t"])
+            t = e.get("t")
+            t = float(t) if t is not None else self.clock() - float(e.get("age_s") or 0)
+            if isinstance(inet, dict) and (best is None or t > best[2]):
+                best = (inet, float(e.get("age_s") or 0), t)
         return best or (None, None, None)
 
     @staticmethod

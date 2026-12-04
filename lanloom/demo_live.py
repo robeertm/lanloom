@@ -650,14 +650,15 @@ def controller_capabilities(family: str) -> dict:
 def _home_internet() -> dict:
     """The sample home router's internet line (XF4): a VDSL line with a healthy margin and a throughput that swells slowly."""
     import math
-    wave = 0.5 + 0.5 * math.sin(time.time() / 37.0)
+    now = time.time()                                       # the same day rhythm as the week the demo seeds, so the plot has no jump at "now"
+    wave = (0.5 + 0.5 * math.sin((now % 86400) / 86400 * 2 * math.pi - 2.2)) * (0.8 + 0.1 * (math.sin(now / 611.0) + math.sin(now / 97.0)))
     return {"link": {"access": "dsl", "status": "Up", "max_down_bps": 115_000_000, "max_up_bps": 40_000_000, "sync_down_bps": 108_000_000,
                      "sync_up_bps": 38_000_000, "brutto_down_bps": 105_000_000, "brutto_up_bps": 37_000_000, "tariff_down_bps": 100_000_000,
                      "tariff_up_bps": 40_000_000},
             "dsl": {"state": "Up", "modulation": "VDSL", "profile": "35b", "path": "Fast", "rate_down_kbit": 108000, "rate_up_kbit": 38000,
                     "max_down_kbit": 120000, "max_up_kbit": 45000, "snr_down_db": 7.1, "snr_up_db": 6.2, "atten_down_db": 13.4, "atten_up_db": 10.5,
                     "crc": 17, "fec": 5000, "resyncs": 3, "errored_s": 30, "severe_s": 2},
-            "flow": {"down_bps": round(9e6 + 34e6 * wave), "up_bps": round(1.5e6 + 4e6 * wave), "max_down_bps": 108_000_000, "max_up_bps": 38_000_000,
+            "flow": {"down_bps": round(4e6 + 38e6 * wave), "up_bps": round(0.8e6 + 4.5e6 * wave), "max_down_bps": 108_000_000, "max_up_bps": 38_000_000,
                      "prio": {"realtime": 200_000, "high": 400_000, "default": round(1e6 + 3e6 * wave), "low": 300_000}, "source": "monitor"},
             "ipv6": {"status": "Connected", "uptime_s": 86000}}
 

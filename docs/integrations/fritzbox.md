@@ -10,10 +10,11 @@ What you get:
 - **Wireless networks:** every wireless network the box sends (two to four radios) with its name, band, channel, standard and security (only its kind, such as WPA2 or WPA3 - never the key). Which radio is which band is what the box says about it (`X_AVM-DE_FrequencyBand`), never what the number of its service suggests: the guest access can sit on the third or the fourth service, and the 6 GHz radio on either of the others. A name on two radios is one network with two bands.
 - **Wireless clients:** for each device on air its signal (in percent, as the box reports it - not dBm), link rate, channel and whether it is a guest. A device is named with its wireless network only when its band has exactly one network of that kind; Lanloom never guesses.
 - **Guest access as a network of its own:** see *Guest network and VLANs* below.
-- **Checks** in plain words: the internet connection is down, a mesh device is not connected, the guest access is timed, and a note on what the box cannot separate.
+- **The internet line:** how the box is connected (DSL, fibre, cable, Ethernet, mobile network, or *behind another router*), the rates it knows (line rate, rate booked with the provider), for a DSL line the noise margin and attenuation in both directions, the error and retrain counters, the modulation and profile, for a fibre line the optical level with its two thresholds and the resyncs, the throughput and the IPv6 state. They show in the control room under *Internet*, see *The internet line* below.
+- **Checks** in plain words: the internet connection is down, the noise margin of a DSL line is low, an optical level is near one of its thresholds, a mesh device is not connected, the guest access is timed, and a note on what the box cannot separate.
 - **Night report:** the family contributes its own section (mesh devices that went offline, came back, joined or left, firmware changes of the box or a mesh device, devices the box had not known at the last report, and the checks above); it appears only when this connection exists.
 
-Never kept: the serial number, the device log (the reply that carries it is read and dropped), passwords and keys (the network key of a wireless network is never asked), the external address, VPN details. Hardware addresses are only used to match devices in the topology; in the configuration view every object has an opaque id.
+Never kept: the serial number, the device log (the reply that carries it is read and dropped), passwords and keys (the network key of a wireless network is never asked), the external address (the reply of the connection carries it and it is dropped on reading), the serial number of a fibre module or optical unit and its PON and ONU numbers, VPN details. Hardware addresses are only used to match devices in the topology; in the configuration view every object has an opaque id.
 
 ## Before any account: what the scan finds out
 
@@ -46,6 +47,34 @@ The topology (which device hangs on the box, on which repeater, on which LAN por
 
 Lanloom does not try the rights out and does not ask extra questions for them: it sees which actions the box refuses (UPnP error `606`, or HTTP `403`) while it reads. Every action is read on its own; a refused one leaves only its area out. The connection then runs and says so: **Connected (read only) – this account may not read: device information, internet connection state, guest access details** (the status line of the connection and the result of the connection test). The only must is the host list: an account that may not even read that one is shown as *Access denied for this account*.
 
+## The internet line
+
+Read every five minutes with the rest, every action on its own (an action the account may not call, or a release does not offer, leaves out only its part; the status then names the area *internet*). What the box offers depends on how it is connected:
+
+| connection | what Lanloom shows |
+|---|---|
+| DSL | line rates (current and maximum), noise margin and attenuation down and up, modulation and profile, CRC and FEC errors, errored seconds, retrains (resyncs) |
+| Fibre (point-to-point or GPON) | optical level and its lower and upper threshold, transmit level, resyncs, receive errors; the extra GPON details only when the fibre mode says GPON (any other answers *action unknown*) |
+| Cable | the kind of access and the rates only: the box's interface description documents no levels for a cable line |
+| Ethernet, mobile network | the kind of access and the throughput |
+| Box behind another router | the kind *behind another router*; the box has no connection of its own, so there is no internet state and no outage to report |
+
+**Throughput** comes from the box's online monitor (sync group 0), in bytes per second as the box counts, shown as the unit you chose. When a release or the account does not give it, Lanloom falls back on the byte counters of the connection: two readings five minutes apart. The counters are 32 bits wide and restart at 0 with every new connection; Lanloom counts one overflow between two readings, counts the new value after a new connection, claims nothing when the counters stay at 0 (the box then does not offer its status over UPnP) or when the rate would be above what the line can carry (it ran over more than once). The page says which of the two a figure comes from.
+
+**Levels and the ring.** The control room keeps one row per five minutes for seven days (throughput, noise margin, line rate, optical level, retrain counter) and judges against the line's own past:
+
+| check | limits |
+|---|---|
+| Noise margin | below 6 dB yellow, below 3 dB red |
+| Dip of the margin | 3 dB below the median of the last days yellow, 6 dB red (needs a few hours of readings) |
+| Drop of the line rate | 15 % below the best of the last days yellow, 40 % red |
+| Resyncs in 24 hours | 2 or more yellow, 6 or more red (a counter that fell means the box restarted: one) |
+| Optical level | nearer than 2 dB to a threshold yellow, beyond it red |
+
+The *night report* names resyncs (a single one as a note, several as a point), a dip of the margin and a drop of the line rate inside the night. The external address, the serial numbers of the fibre module and unit and the PON and ONU numbers are in the box's replies; none of them is read into anything Lanloom keeps, and a test fails if one shows up.
+
+Field names come from the interface descriptions the box maker publishes (WAN common interface config, WAN DSL interface config, the optical service, WAN IP connection); the units are the ones they give (link rates in bit/s, DSL rates in kbit/s, margin and attenuation in tenths of a dB, optical levels in thousandths of a dBm). Lanloom has not yet read them from a running box; until it has, the list of tested versions says so.
+
 ## Guest network and VLANs
 
 **This box separates only a home network and a guest network. It does not know VLANs.** (The only VLAN number it has is the one it uses towards the internet provider.) Lanloom therefore shows the guest access as **one more network without a VLAN tag** - no VLAN number, no zone, nothing invented - and says so in the network view and in the night report. Its properties:
@@ -70,9 +99,10 @@ A guest range that lies inside the home range (as can happen when the box only s
 
 Exactly one code path sends requests, through an allow-list that is checked before anything leaves the app (`lanloom/integrations/fritzbox/read.py`, `ALLOW`):
 
-- `POST` to the control path of one service with a SOAP call from this table, each without arguments: `X_AVM-DE_GetHostListPath` and `X_AVM-DE_GetMeshListPath` (service Hosts), `GetInfo` (DeviceInfo, LANHostConfigManagement, LANEthernetInterfaceConfig), `GetStatusInfo` (WANIPConnection, WANPPPConnection), and on each of the four wireless services (WLANConfiguration 1 to 4) `GetInfo`, `X_AVM-DE_GetWLANExtInfo`, `X_AVM-DE_GetWLANDeviceListPath` and `GetTotalAssociations`. Lanloom builds the envelope itself from the checked row.
-- The one call with an argument, only for releases that have no wireless device list: `GetGenericAssociatedDeviceInfo` with the number of the client (0 to 63, at most 64 per reading).
+- `POST` to the control path of one service with a SOAP call from this table, each without arguments: `X_AVM-DE_GetHostListPath` and `X_AVM-DE_GetMeshListPath` (service Hosts), `GetInfo` (DeviceInfo, LANHostConfigManagement, LANEthernetInterfaceConfig), `GetStatusInfo` (WANIPConnection, WANPPPConnection), `GetInfo` (WANIPConnection again, for the IPv6 state), for the internet line `GetCommonLinkProperties`, `X_AVM-DE_GetAddonInfos`, `GetTotalBytesSent` and `GetTotalBytesReceived` (WANCommonInterfaceConfig), `GetInfo`, `GetStatisticsTotal` and `X_AVM-DE_GetDSLInfo` (WANDSLInterfaceConfig, DSL only), `GetInfo`, `GetStatistics` and `GetInfoGPON` (the optical service, fibre only, the last one only for GPON), and on each of the four wireless services (WLANConfiguration 1 to 4) `GetInfo`, `X_AVM-DE_GetWLANExtInfo`, `X_AVM-DE_GetWLANDeviceListPath` and `GetTotalAssociations`. Lanloom builds the envelope itself from the checked row.
+- Two calls with an argument: `GetGenericAssociatedDeviceInfo` with the number of the client (0 to 63, at most 64 per reading; only for releases that have no wireless device list) and `X_AVM-DE_GetOnlineMonitor` with the sync group `0` (the throughput).
 - `GET` of the host list (XML), the mesh topology (JSON) and the wireless device list (XML) at the path the box handed out; the path must match one exact pattern (`hostlist.lua`, `meshlist.lua` or the wireless device list with a session ID).
+- `GET /tr64desc.xml`, the box's public description (no sign-in), only on a fibre line: the optical service has no fixed control path in the maker's paper, so Lanloom takes it from the description, accepts only a plain `/upnp/control/<name>` path and falls back on the usual one otherwise.
 
 The box asks for HTTP digest authentication on the calls; Lanloom answers the challenge and reuses it. The box delays sign-ins after wrong passwords, so a refused sign-in pauses every further attempt for **15 minutes**, and sign-ins answered from a fresh challenge are capped at 60 an hour.
 
@@ -82,7 +112,7 @@ The anonymous half has its own, shorter list (`anon.py`, `ALLOW`): `GET /tr64des
 
 What Lanloom never asks, whatever the account may do: the keys and passwords of the wireless networks (`GetSecurityKeys` is not in the table, and a test fails if a call that could return a key is added), the call list and phone book, the device log and system log, smart home devices, configuration files, and the box's undocumented web pages. The table above is the complete list; a test fails if anything else is added to it.
 
-Cadence: every minute the hosts and the mesh, every five minutes everything else (the wireless networks and clients included: up to 9 calls on a box with four services and the device list, one more for each of up to 64 clients on a release without the list).
+Cadence: every minute the hosts and the mesh, every five minutes everything else (the wireless networks and clients included: up to 9 calls on a box with four services and the device list, one more for each of up to 64 clients on a release without the list; the internet line adds about 8 calls on a DSL or fibre line, 5 or 6 on any other).
 
 ## Releases
 
@@ -90,6 +120,7 @@ Cadence: every minute the hosts and the mesh, every five minutes everything else
 |---|---|
 | FRITZ!OS 7.x with TR-064 and the mesh list | everything above; field names checked against the published interface descriptions and the published mesh topology schema, not yet against a running box |
 | Releases without the wireless device list | wireless networks as above, clients one by one (at most 64 per reading) |
+| Releases without the addon information (older than the 2026 interface description) | the internet line without the booked rate and the line rates of that action; the link rates of the common interface still show |
 | Releases without the mesh list | hosts, box information and internet state; devices all hang on the box in the network view (no repeater tree), the family reports it |
 | Boxes with TR-064 switched off | not readable; the connection test says so |
 

@@ -34,6 +34,20 @@ shown as 24 hours of blocks, availability over 7 days, and a log of changes. A g
 **Mobile router.** The mobile-router card also reads the families of the mobile-WAN class (fixed-wireless routers, routers with a modem manager, industrial mobile routers, mobile sticks; the list is in [COMPATIBILITY.md](COMPATIBILITY.md)): they publish one record per modem (`cellular/1`, see [MOBILE-WAN.md](MOBILE-WAN.md)) with the technology, the serving cell, the aggregated carriers, the 5G anchor, the signal levels and the list of cell changes. Cell identity, tracking area, physical cell id and channel number are in the answer for administrators only.
 Switching to it is a point in the nightly report; so is a night on it.
 
+### The line itself (kind of access, line values, throughput)
+
+Read from the `internet` part of a controller family's state (`lanloom/controlroom/inet.py`; today the home-router family fills it, see
+[the connection's guide](integrations/fritzbox.md)): `access` (dsl, fiber, cable, ethernet, mobile, ip_client), `link` (rates), `dsl`, `fiber`,
+`flow` (throughput in bit/s with its `source`, monitor or counters) and `ipv6`. A gateway that tells nothing of its line shows no card; a cable line shows its kind only. Nothing identifying is in that part: no external address, no serial numbers, no PON or ONU numbers.
+
+* **Ring:** one row per five-minute slot for seven days (`inet_ring`: throughput down and up, noise margin down and up, line rate down and up,
+  optical level, retrain counter), written once per full reading of the gateway.
+* **Levels** (constants at the top of `inet.py`): noise margin below 6 dB yellow, below 3 dB red; a *dip* of the margin 3 dB (yellow) or 6 dB (red)
+  below its own median of the last days; a *drop* of the line rate 15 % / 40 % below its best of the last days; resyncs in 24 hours 2 or more yellow, 6 or more red;
+  optical level nearer than 2 dB to one of its thresholds yellow, beyond it red. A dip or a drop is judged only with at least twelve readings older than an hour.
+* **Where it shows:** the *Internet* section under the two axes (values with their level mark, the throughput plot of 24 hours with both directions on one scale,
+  the share of the upstream by priority where the box tells), and the checks in the *Internet* block and in *What needs a look*.
+
 ### Mobile-router card
 
 Read from the `cellular` list of a controller family, or from the entities of a home-automation hub whose names carry the usual
@@ -108,11 +122,12 @@ pick the targets of the internet check. Every change is in the audit log (`chain
 ## Nightly report
 
 One section, *Control room*, only when a source exists: an internet outage or flapping inside the night, a switch to the reserve
-line, a UPS on battery, a backup that failed, is overdue, has none or cannot be judged. A calm night is one line.
+line, where the gateway tells about its line the resyncs (several are a point, one is a note), a dip of the noise margin and a drop of the line rate,
+a UPS on battery, a backup that failed, is overdue, has none or cannot be judged. A calm night is one line.
 
 ## Data and outgoing connections
 
-Tables: `wan_slots`, `wan_log`, `ups_log`, `backup_chains`, `backup_chain_devices`, `backup_runs`, `backup_checks`, `backup_learn` (all inside Lanloom's own
+Tables: `wan_slots`, `wan_log`, `inet_ring`, `ups_log`, `backup_chains`, `backup_chain_devices`, `backup_runs`, `backup_checks`, `backup_learn` (all inside Lanloom's own
 database and its backup). The only connections the control room opens by itself are the optional internet check (to targets an
 administrator picked; category `own-internet-check` in `security/egress.json`) and the connection to a UPS service you set up
 (`configured-source`). Both are listed in the telemetry check, and there is no telemetry.
@@ -120,4 +135,4 @@ administrator picked; category `own-internet-check` in `security/egress.json`) a
 ## Demo data
 
 The sample network has two internet lines (fibre and a mobile reserve), a UPS, a storage box with a volume at 87 %, a week of history
-with a short outage and a night on the reserve line, and backup chains in every state. The probe of the sample network is simulated.
+with a short outage and a night on the reserve line, and backup chains in every state. The probe of the sample network is simulated. The sample home router has a VDSL line (margin 7 dB, 108 Mbit/s) with a week of throughput in the ring and one resync two days ago.

@@ -266,10 +266,10 @@
     const legend = h('ul', { class: 'cr-inet__legend' },
       h('li', {}, h('i', { class: 'cr-inet__key cr-inet__key--down', 'aria-hidden': 'true' }), t('cr.ui.inet.flow.down'), ' ', h('strong', { class: 'mono' }, rate(lastOf('rx')))),
       h('li', {}, h('i', { class: 'cr-inet__key cr-inet__key--up', 'aria-hidden': 'true' }), t('cr.ui.inet.flow.up'), ' ', h('strong', { class: 'mono' }, rate(lastOf('tx')))));
-    const axis = h('div', { class: 'cr-inet__axis muted' }, h('span', {}, t('cr.ui.inet.plot.ago', { h: p.hours })), h('span', {}, rate(vals[vals.length - 1])), h('span', {}, t('cr.ui.inet.plot.now')));
+    const axis = h('div', { class: 'cr-inet__axis muted' }, h('span', {}, t('cr.ui.inet.plot.ago', { h: p.hours })), h('span', {}, t('cr.ui.inet.plot.now')));
     const prio = inet.flow && inet.flow.prio ? h('p', { class: 'cr-inet__prio muted' }, t('cr.ui.inet.prio', {
       realtime: rate(inet.flow.prio.realtime || 0), high: rate(inet.flow.prio.high || 0), default: rate(inet.flow.prio.default || 0), low: rate(inet.flow.prio.low || 0) })) : null;
-    return h('div', { class: 'cr-inet__plot', dataset: { part: 'plot' } }, head, h('div', { class: 'cr-inet__plotbox' }, sv), axis, legend, prio);
+    return h('div', { class: 'cr-inet__plot', dataset: { part: 'plot' } }, head, h('div', { class: 'cr-inet__plotbox' }, sv, h('span', { class: 'cr-inet__top mono muted', 'aria-hidden': 'true' }, rate(top))), axis, legend, prio);
   }
   function inetSection(inet) {
     if (!inet) return null;
@@ -277,7 +277,7 @@
     const tech = [d.modulation, d.profile, d.mode].filter(Boolean).join(' · ');
     const chips = [h('span', { class: 'chip chip--accent' }, word('cr.ui.inet.kind.', inet.access || 'other')),
       tech ? h('span', { class: 'chip chip--muted' }, tech) : null,
-      d.ipv6 ? h('span', { class: 'chip chip--muted' }, ['IPv6', d.ipv6].join(' · '))   // protocol name and the box's own word for its state : null,
+      d.ipv6 ? h('span', { class: 'chip chip--muted' }, ['IPv6', d.ipv6].join(' · ')) : null,   // protocol name and the box's own word for its state
       chip(inet.level)];
     const checks = (inet.checks || []).map(c => note(c.level === 'danger' ? 'danger' : 'warn', say(c.key, c.vars)));
     const vals = inet.values || [];

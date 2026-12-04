@@ -293,7 +293,7 @@
 .cr-inet__head h3 { margin: 0; font-size: var(--ll-fs-md); font-weight: var(--ll-fw-semibold); }
 .cr-inet__lead { display: block; font-size: var(--ll-fs-sm); }
 .cr-inet__chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.cr-inet__cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 14px 22px; align-items: start; }
+.cr-inet__cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 14px 22px; align-items: stretch; }
 .cr-inet__cols > :only-child { grid-column: 1 / -1; }
 .cr-inet__rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--ll-border); border-radius: var(--ll-radius-md); background: var(--ll-surface); }
 .cr-inet__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: baseline; padding: 8px 14px; min-width: 0; }
@@ -307,8 +307,9 @@
 .cr-inet__plothead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px 12px; flex-wrap: wrap; }
 .cr-inet__plothead h4 { margin: 0; font-size: var(--ll-fs-sm); font-weight: var(--ll-fw-semibold); }
 .cr-inet__src { font-size: var(--ll-fs-xs); }
-.cr-inet__plotbox { border: 1px solid var(--ll-border); border-radius: var(--ll-radius-md); background: var(--ll-surface); padding: 8px 10px 4px; }
-.cr-inet__svg { display: block; width: 100%; height: 150px; }
+.cr-inet__plotbox { position: relative; flex: 1 1 auto; display: flex; border: 1px solid var(--ll-border); border-radius: var(--ll-radius-md); background: var(--ll-surface); padding: 8px 10px 4px; }
+.cr-inet__svg { display: block; width: 100%; height: 100%; min-height: 150px; }
+.cr-inet__top { position: absolute; top: 11px; left: 14px; font-size: var(--ll-fs-xs); background: var(--ll-surface); padding: 0 4px; border-radius: 4px; }
 .cr-inet__grid { stroke: var(--ll-border); stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
 .cr-inet__line { stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .cr-inet__line--down { stroke: var(--ll-accent); }

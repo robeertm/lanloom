@@ -313,7 +313,9 @@ def test_the_network_key_is_never_asked_and_nothing_secret_is_kept(box):
     assert not [1 for x in box.requests if b"SecurityKeys" in x["body"] or b"GetSSID" in x["body"]]
     asked = {a for _, _, a in calls(box)}
     assert asked <= {"GetInfo", "GetStatusInfo", "X_AVM-DE_GetHostListPath", "X_AVM-DE_GetMeshListPath", "X_AVM-DE_GetWLANExtInfo",
-                     "X_AVM-DE_GetWLANDeviceListPath", "GetTotalAssociations", "GetGenericAssociatedDeviceInfo"}
+                     "X_AVM-DE_GetWLANDeviceListPath", "GetTotalAssociations", "GetGenericAssociatedDeviceInfo",
+                     # XF4: the internet line, all read-only
+                     "GetCommonLinkProperties", "X_AVM-DE_GetAddonInfos", "X_AVM-DE_GetOnlineMonitor", "GetTotalBytesSent", "GetTotalBytesReceived"}
 
 
 def test_the_key_call_is_refused_before_a_byte_is_sent(box):

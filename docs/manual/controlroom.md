@@ -28,6 +28,13 @@ The same page in the dark theme: [controlroom-dark.png](../screenshots/controlro
   the last 24 hours as blocks of 15 minutes, availability and outages of 7 days, what happened, and one card per
   mobile-network router (signal quality of RSRP, RSRQ and SINR, bands with their role, data volume; the cell, tracking
   area and position only for administrators).
+- **The line itself** (under *Internet*, only when the gateway tells about its line, for example a home router read
+  over its local interface): how it is connected (DSL, fibre, cable, ...), the values of the line with a mark of their
+  own (line rate, noise margin and attenuation of a DSL line, optical level of a fibre line with its limits, resyncs
+  in 24 hours), and a plot of the throughput of the last 24 hours, down and up on one scale, one point per five
+  minutes. A margin that is low, a margin that sank against its usual value, a line rate that fell, several resyncs or an
+  optical level near its limit show as lines of the Internet block and under *Needs a look*. A cable line shows
+  its kind only. Yellow and red limits are in the [reference](../CONTROL-ROOM.md).
 
   ![The internet part](../screenshots/controlroom-internet-light.png)
 

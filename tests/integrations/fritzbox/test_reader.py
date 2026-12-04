@@ -557,11 +557,12 @@ def test_the_host_list_answered_unusable_is_a_protocol_problem_not_a_missing_rig
 
 
 def test_the_table_of_calls_is_only_get_actions_of_known_services():
-    forbidden = ("Security", "SSID", "Key", "Password", "Call", "Phonebook", "Log", "Homeauto", "Config", "Set", "Add", "Delete")
+    forbidden = ("Security", "SSID", "Key", "Password", "Call", "Phonebook", "Log", "Homeauto", "Config", "Set", "Delete")   # "Add" as a verb is checked below: GetAddonInfos only reads
     for service, actions in read.CALLS.items():
         for action in actions:
-            assert re.fullmatch(r"(?:X_AVM-DE_)?Get(?:Info|StatusInfo|HostListPath|MeshListPath|WLANExtInfo|WLANDeviceListPath|TotalAssociations)", action), action
+            assert re.fullmatch(r"(?:X_AVM-DE_)?Get(?:Info|StatusInfo|HostListPath|MeshListPath|WLANExtInfo|WLANDeviceListPath|TotalAssociations|CommonLinkProperties|AddonInfos|OnlineMonitor|TotalBytesSent|TotalBytesReceived|StatisticsTotal|DSLInfo|Statistics|InfoGPON)", action), action
             assert not any(w in action for w in forbidden), action
+            assert not re.search(r"(?:Get|Set)?Add[A-Z]", action.replace("GetAddonInfos", "")), action
     assert "(?:hostlist|meshlist)" in read.LIST_PATH_RE and "data" not in read.LIST_PATH_RE
 
 
