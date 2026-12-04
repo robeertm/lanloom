@@ -221,7 +221,7 @@ def test_the_digest_challenge_is_answered_once_and_reused(box):
     r.collect()
     first = [x for x in box.requests if x["method"] == "POST"]
     assert first[0]["auth"] == "" and all(x["auth"] == "Digest" for x in first[1:]), "one challenge, then every call carries the answer"
-    assert r._t.challenges == 1 and box.bad_attempts == 0 and box.good_calls == 8 + 5 + len(read.WLANS), "8 calls, 5 for the internet line (a box without the service answers none) and one try per wireless service"
+    assert r._t.challenges == 1 and box.bad_attempts == 0 and box.good_calls == 8 + 1 + 5 + len(read.WLANS), "8 calls, 1 for the user interface (XF2), 5 for the internet line (a box without the service answers none) and one try per wireless service"
 
 
 def test_a_stale_nonce_is_answered_again_without_a_refusal(box):
