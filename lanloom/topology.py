@@ -41,7 +41,9 @@ Core module (stage 2, see docs/ARCHITECTURE-CORE.md): standard library only, no 
 application can vendor the file unchanged. Stable API = 1: resolve(), hold(), subtree(), norm_mac(), is_virtual_mac(), clean_port(),
 port_key(), ORDER, MEDIA, BANDS, INFRA_KINDS. Breaking changes raise API. Additive since the home-router family: a
 controller observation may carry ``macs`` (more addresses of one device) and ``link_kbps`` (line rates of a link); a link
-carries ``rate`` (dict or None).
+carries ``rate`` (dict or None). Additive since the home router's access-point mode: a controller client or device uplink may
+carry ``weak: true`` (a guess of its source: any other controller reading of the device wins), and of two controller readings
+that disagree the one whose parent hangs on the other's parent (same port) wins (``_prefer_deeper``).
 """
 import re
 import time
@@ -238,7 +240,7 @@ def _from_controller(ix, ev, t, cands):
         pmac = norm_mac(up["mac"])
         parent = ix.find(mac=pmac) or ix.virtual("ctl", pmac.replace(":", ""), "switch", None, mac=pmac, source="controller")
         cands.append(_Cand(node, parent, "controller", t, port=up.get("port"), own_port=up.get("own_port"),
-                           medium=up.get("medium"), rate=up.get("link_kbps")))
+                           medium=up.get("medium"), rate=up.get("link_kbps"), weak=up.get("weak") is True))
     for c in ev.get("clients") or []:
         child = ix.find(mac=c.get("mac"), ip=c.get("ip"))
         pmac = norm_mac(c.get("parent_mac"))
@@ -252,7 +254,7 @@ def _from_controller(ix, ev, t, cands):
             cands.append(_Cand(parent, child, "controller", t, own_port=c.get("port"), medium=c.get("medium") or "wired"))
             continue
         cands.append(_Cand(child, parent, "controller", t, port=c.get("port"), medium=c.get("medium"),
-                           band=c.get("band"), ssid=c.get("ssid"), rate=c.get("link_kbps")))
+                           band=c.get("band"), ssid=c.get("ssid"), rate=c.get("link_kbps"), weak=c.get("weak") is True))
 
 
 def _from_hypervisor(ix, ev, t, cands):
@@ -446,6 +448,8 @@ def resolve(devices, manual=None, observations=None, now=None) -> dict:
             chosen[child] = cand
             break
 
+    _prefer_deeper(chosen, parent_of, by_child, loops)
+
     for child, c in chosen.items():                              # agreeing sources fill in what the winner does not know
         for o in by_child.get(child, []):
             if o is not c and o.parent == c.parent and _agrees(o, c):
@@ -549,6 +553,27 @@ def hold(topo: dict, memory: dict, now: float, exists, hold_s: float = HOLD_S, o
     out["infra"] = sorted(infra | back_infra)
     out["signature"] = _signature(out["links"])
     return out
+
+
+def _prefer_deeper(chosen, parent_of, by_child, loops):
+    """Two controller readings of one device that disagree: the one whose parent itself hangs on the other one's parent (on
+    the same port, when both name one) is the more specific one. A controller of the switch above sees the wireless clients
+    of an access point it does not manage as clients of the access point's switch port; the access point's own reading
+    says which radio they are on. A ``weak`` reading (a guess of its source) is never preferred this way."""
+    for child in sorted(chosen):
+        c = chosen[child]
+        if c.source != "controller":
+            continue
+        for o in by_child.get(child, []):
+            if o is c or o.source != "controller" or o.weak or o.parent == c.parent:
+                continue
+            via = chosen.get(o.parent)
+            if via is None or via.parent != c.parent or (c.port and via.port and c.port != via.port):
+                continue
+            if loops(child, o.parent):
+                continue
+            chosen[child], parent_of[child] = o, o.parent
+            break
 
 
 def _agrees(o, c) -> bool:

@@ -181,6 +181,9 @@ class FritzboxReader:
         if not 0 < port < 65536:
             raise SourceError("source.family.config", "port invalid")
         self._host = m.group(2)
+        if model.link_local(self._host.strip("[]")):
+            # every device of the family also answers on 169.254.1.1: that address names no box in particular
+            raise SourceError("source.family.link_local", "a link-local address names no box: use its address in the home network")
         self._base = "%s://%s:%d" % (scheme, self._host, port)
         self._user = str(username or "").strip()
         self._secret = _secret(password)
@@ -353,7 +356,7 @@ class FritzboxReader:
         lan = self._ask("lan", denied, LAN, "GetInfo")
         if lan is not None:
             routers = [x.strip() for x in str(lan.get("NewIPRouters") or "").split(",") if x.strip()]
-            raw["lan"] = {"ip": routers[0] if routers else None, "mask": lan.get("NewSubnetMask"),
+            raw["lan"] = {"ip": routers[0] if routers else None, "routers": routers[:4], "mask": lan.get("NewSubnetMask"),
                           "dhcp": model.flag(lan.get("NewDHCPServerEnable")), "first": lan.get("NewMinAddress"),
                           "last": lan.get("NewMaxAddress")}
         eth = self._ask("lan", denied, LANIF, "GetInfo")
@@ -496,6 +499,8 @@ class FritzboxReader:
             self._static = self._read_static(denied)
             self._static_denied = denied
         raw.update(self._static)
+        if model.ip_str(self._host):
+            raw["addr"] = self._host                    # the address Lanloom reads the box at (tells the box from the router it hands out)
         self.last_areas = tuple(sorted(k for k, v in raw.items() if v))
         raw["denied"] = list(self.denied_areas)
         self.unusable_areas = tuple(sorted(self._unusable))
@@ -586,8 +591,13 @@ class FritzboxReader:
             if self._upnp_only:
                 return {"link": raw["igd"].get("link"), "counters": "sent" in raw["igd"] or "received" in raw["igd"]}
             box = next((e for e in st["equipment"] if e.get("kind") == "router"), None) or {}
-            out = {"version": st["controller"]["version"] or None, "model": (raw.get("info") or {}).get("model") or box.get("model"),
-                   "devices": len(st["devices"]), "equipment": len(st["equipment"]), "mesh": st["controller"]["mesh"]}
+            box = box or (st["equipment"][0] if st["equipment"] else {})
+            ctl = st["controller"]
+            out = {"version": ctl["version"] or None, "model": (raw.get("info") or {}).get("model") or box.get("model"),
+                   "operating_mode": ctl.get("mode") or "unknown",
+                   "devices": len(st["devices"]), "equipment": len(st["equipment"]), "mesh": ctl["mesh"]}
+            if ctl.get("mode") == "ip_client" and ctl.get("upstream_ip"):
+                out["upstream"] = ctl["upstream_ip"]
             if self.denied_areas:
                 out["denied"] = list(self.denied_areas)
             return out

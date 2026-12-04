@@ -630,7 +630,7 @@ def test_the_capabilities_only_ever_narrow():
 def test_the_connection_test_reports_a_summary(box):
     ok, key, details = asyncio.run(reader(box).test())
     assert ok and key == "source.family.ok"
-    assert details == {"version": "7.57", "model": "FRITZ!Box 7590", "devices": 5, "equipment": 2, "mesh": True}
+    assert details == {"version": "7.57", "model": "FRITZ!Box 7590", "operating_mode": "router", "devices": 5, "equipment": 2, "mesh": True}
     assert "SERIAL" not in repr(details) and fx.PASSWORD not in repr(details)
 
 

@@ -128,8 +128,26 @@ def flag(value):
     return True if s in ("1", "true", "yes") else False if s in ("0", "false", "no") else None
 
 
+LINK_LOCAL = ipaddress.ip_network("169.254.0.0/16")
+
+
 def _ip(value):
-    return ip_str(value if isinstance(value, str) else None)
+    """An address as text, None when it is none - or when it is link-local: every device of the family also answers on
+    169.254.1.1 (and an automatic address of that range says nothing about the network), so such an address is never
+    taken as the address of the box, a mesh device or a host."""
+    out = ip_str(value if isinstance(value, str) else None)
+    if out and ipaddress.ip_address(out).version == 4 and ipaddress.ip_address(out) in LINK_LOCAL:
+        return None
+    return out
+
+
+def link_local(value) -> bool:
+    """True for an IPv4 address of the link-local range (169.254.0.0/16)."""
+    try:
+        a = ipaddress.ip_address(str(value or "").strip())
+    except ValueError:
+        return False
+    return a.version == 4 and a in LINK_LOCAL
 
 
 def _node_ip(n):
@@ -680,10 +698,67 @@ def _link_medium(link_type, parent_if, own_if) -> str:
     return "radio" if link_type == "WLAN" or _iface_band(parent_if) or _iface_band(own_if) else None
 
 
-class _Tree:
-    """Who hangs where, from the mesh topology when there is one, else everything on the box."""
+WAN_IDLE = ("", "unconfigured")
 
-    def __init__(self, raw: dict):
+
+def operating_mode(raw: dict, tree) -> tuple:
+    """How the box runs: ``(mode, signals, upstream address)``. ``mode`` is ``router`` (the gateway of its network: own
+    internet connection, own home network), ``ip_client`` (behind another router: access point, phone system and DECT base
+    only) or ``unknown`` (the account may read neither the LAN settings nor the internet connection: the box is then shown
+    as before, as the router).
+
+    Signals (all read with the calls the reader makes anyway, nothing extra is asked):
+
+    * ``router_elsewhere`` - the default router the box hands out (``NewIPRouters``) is not the box: not the address Lanloom
+      reads it at or the one its own mesh node has, or the host list names that address with a hardware address that is
+      not one of the box's;
+    * ``no_wan`` - no internet connection service of the box is configured (none answers, or each says ``Unconfigured``);
+    * ``dhcp_off`` - the box hands out no addresses;
+    * ``mesh_repeater`` - the box's own node is a repeater (role ``slave``) of a mesh: never the gateway.
+
+    ``ip_client`` needs ``mesh_repeater`` or ``router_elsewhere``, or ``no_wan`` together with ``dhcp_off``. The mesh list of
+    the family carries no counters of an internet line, so the mesh master alone tells nothing about the mode."""
+    lan = _d(raw.get("lan"))
+    denied = set(raw.get("denied") or ())
+    signals = []
+    routers = [r for r in (_ip(x) for x in (lan.get("routers") or [lan.get("ip")])[:4]) if r]
+    own_ips = {x for x in (_ip(raw.get("addr")), (tree.graph["nodes"].get(tree.own) or {}).get("ip") if tree.own else None)
+               if x and ipaddress.ip_address(x).version == 4}      # the routers the box hands out are IPv4 addresses
+    box_macs = set((tree.graph["nodes"].get(tree.own) or {}).get("macs") or ()) if tree.own else set()
+    if norm_mac(raw.get("lan_mac")):
+        box_macs.add(norm_mac(raw.get("lan_mac")))
+    upstream = None
+    if routers:
+        seen_elsewhere = [r for r in routers for h in _list(raw.get("hosts"))
+                          if _ip(h.get("ip")) == r and norm_mac(h.get("mac")) and norm_mac(h.get("mac")) not in box_macs]
+        if (own_ips and not own_ips & set(routers)) or seen_elsewhere:
+            signals.append("router_elsewhere")
+            upstream = (seen_elsewhere or [r for r in routers if r not in own_ips] or [None])[0]
+    wans = _list(raw.get("wans"))
+    wan_read = "wans" in raw and "wan" not in denied
+    if wan_read and all(str(w.get("status") or "").strip().lower() in WAN_IDLE for w in wans):
+        signals.append("no_wan")
+    if lan.get("dhcp") is False:
+        signals.append("dhcp_off")
+    if tree.role == "slave":
+        signals.append("mesh_repeater")
+    if "mesh_repeater" in signals or "router_elsewhere" in signals or {"no_wan", "dhcp_off"} <= set(signals):
+        return "ip_client", signals, upstream
+    if not lan and not wan_read:
+        return "unknown", signals, None
+    return "router", signals, None
+
+
+class _Tree:
+    """Who hangs where, from the mesh topology when there is one, else everything on the box.
+
+    ``own`` is the node of the device Lanloom talks to: the mesh master as a rule, but a repeater (or a second box of the
+    mesh) with a TR-064 interface of its own hands out the same mesh list, and there the own node is found by its LAN
+    hardware address or the address Lanloom reads it at. The box is always the own node; the mesh master is then one more
+    device of the mesh. ``upstream`` holds the nodes on the far side of the own node's uplink port when the box runs behind
+    another router (``ip_client``): they are the other router's side and never hang below the box."""
+
+    def __init__(self, raw: dict, mode: str = None):
         self.graph = mesh_graph(raw.get("mesh"))
         g = self.graph
         self.by_mac = {}                                        # hardware address -> node uid
@@ -691,33 +766,115 @@ class _Tree:
             for mac in n["macs"]:
                 self.by_mac.setdefault(mac, uid)
         info = _d(raw.get("info"))
-        self.box_ip = _ip(_d(raw.get("lan")).get("ip"))
-        self.box_mac = (g["nodes"][g["root"]]["mac"] if g["root"] else None) or norm_mac(raw.get("lan_mac"))
-        master = g["nodes"][g["root"]] if g["root"] else {}
-        # without the device information (the account may not read it) model and firmware come from the mesh master
-        self.box_model = text(info.get("model"), 48) or master.get("model")
-        self.box_firmware = text(info.get("firmware"), 32) or master.get("firmware")
-        # meshed devices other than the box (repeaters, powerline adapters of the mesh, also when no link is up) and the
-        # switches the box learned over LLDP (a link is the proof that they are there)
-        self.equipment_uids = [u for u, n in g["nodes"].items() if u != g["root"] and (n["mac"] or n["macs"])
-                               and (n["meshed"] or n["switch"])]
+        self.root = g["root"]
+        self.own = self._own_node(raw) or self.root
+        own = g["nodes"][self.own] if self.own else {}
+        self.addr = own.get("ip") or _ip(raw.get("addr"))     # the box's own address: its mesh node, else where Lanloom reads it
+        self.role = own.get("role") or None                    # the box's own role in the mesh (master, slave) when it has one
+        self.mode, self.signals, self.upstream_ip = operating_mode(raw, self) if mode is None else (mode, [], None)
+        lan_ip = _ip(_d(raw.get("lan")).get("ip"))
+        # the box's address: in router mode the first IPRouter is the box itself; behind another router it is that router,
+        # so the box is then the address Lanloom reads it at (or what the mesh list gives its own node)
+        self.box_ip = (self.addr or None) if self.mode == "ip_client" else lan_ip
+        self.box_mac = own.get("mac") or norm_mac(raw.get("lan_mac"))
+        # without the device information (the account may not read it) model and firmware come from the own mesh node
+        self.box_model = text(info.get("model"), 48) or own.get("model")
+        self.box_firmware = text(info.get("firmware"), 32) or own.get("firmware")
+        self.uplink_port = self._uplink_port()
+        self.upstream = self._upstream_nodes() if self.mode == "ip_client" else set()
+        # meshed devices other than the box (repeaters, powerline adapters of the mesh, the mesh master when the box is a
+        # repeater; also when no link is up) and the switches the box learned over LLDP (a link is the proof that they are
+        # there) - but nothing on the other router's side
+        self.equipment_uids = [u for u, n in g["nodes"].items() if u != self.own and (n["mac"] or n["macs"])
+                               and (n["meshed"] or n["switch"]) and u not in self.upstream]
+
+    def _own_node(self, raw):
+        g = self.graph
+        mac = norm_mac(raw.get("lan_mac"))
+        addr = _ip(raw.get("addr"))
+        hit = next((u for u, n in g["nodes"].items() if mac and mac in n["macs"] and (n["meshed"] or u == g["root"])), None)
+        return hit or next((u for u, n in g["nodes"].items() if addr and n["ip"] == addr and (n["meshed"] or u == g["root"])), None)
+
+    def _uplink_port(self):
+        """LAN port of the box that leads to the other router: the interface the mesh list marks as upstream; behind another
+        router without that mark LAN 1 (the port the family's IP client mode uses for the shared connection)."""
+        if not self.own:
+            return 1 if self.mode == "ip_client" else None
+        n = self.graph["nodes"][self.own]
+        for iu in n["ifaces"]:
+            d = n["ifdata"][iu]
+            if d["type"] == "LAN" and d["upstream"] is True and d["port"]:
+                return d["port"]
+        return 1 if self.mode == "ip_client" else None
+
+    def _upstream_nodes(self) -> set:
+        """Nodes reached through the box's uplink port (and everything behind them, the box itself excluded)."""
+        g = self.graph
+        if not self.own or not self.uplink_port:
+            return set()
+        n = g["nodes"][self.own]
+        start = set()
+        for iu in n["ifaces"]:
+            if n["ifdata"][iu]["type"] == "LAN" and n["ifdata"][iu]["port"] == self.uplink_port:
+                for lk in g["if_links"].get(iu, []):
+                    start.add(lk["b"] if lk["a"] == self.own else lk["a"])
+        out, frontier = set(start), list(start)
+        while frontier:
+            cur = frontier.pop()
+            for lk in g["links"]:
+                for here, there in ((lk["a"], lk["b"]), (lk["b"], lk["a"])):
+                    if here == cur and there != self.own and there not in out:
+                        out.add(there)
+                        frontier.append(there)
+        return out
+
+    def upstream_neighbor(self):
+        """(hardware address, port on that device) of the node directly on the box's uplink port, or None."""
+        g = self.graph
+        if not self.own or not self.upstream:
+            return None
+        n = g["nodes"][self.own]
+        for iu in n["ifaces"]:
+            if n["ifdata"][iu]["type"] == "LAN" and n["ifdata"][iu]["port"] == self.uplink_port:
+                for lk in g["if_links"].get(iu, []):
+                    other, oif = (lk["b"], lk["ib"]) if lk["a"] == self.own else (lk["a"], lk["ia"])
+                    if other in self.upstream and self.mac_of(other):
+                        return self.mac_of(other), _iface_port(oif)
+        return None
 
     def mac_of(self, uid):
         n = self.graph["nodes"][uid]
         return (n["chassis"] if n["switch"] else None) or n["mac"] or next(iter(sorted(n["macs"])), None)
 
     def uplink_of_mac(self, mac):
-        """The uplink of the mesh node that owns this hardware address (see ``uplink_of``), None when there is none."""
+        """The uplink of the mesh node that owns this hardware address (see ``uplink_of``), None when there is none or the
+        node is on the other router's side."""
         uid = self.by_mac.get(mac)
-        return self.uplink_of(uid) if uid else None
+        return self.uplink_of(uid) if uid and uid not in self.upstream else None
 
     def uplink_of(self, uid):
-        """(parent mac or None for the box, port on the parent, own port, medium, band) of a mesh node, or None."""
+        """(parent mac or None for the box, port on the parent, own port, medium, band) of a mesh node, or None. The mesh
+        list is a tree from the mesh master: below a repeater's own connection the box is that repeater, the master one more
+        device."""
+        if uid == self.own:
+            return None
         p = self.graph["parent"].get(uid)
+        if not p or p["node"] in self.upstream:
+            return None
+        if p["node"] == self.own and self.uplink_port and _iface_port(p["parent_if"]) == self.uplink_port and self.mode == "ip_client":
+            return None                                         # on the box's uplink port: the other router's side
+        return (None if p["node"] == self.own else self.mac_of(p["node"]), _iface_port(p["parent_if"]),
+                _iface_port(p["own_if"]), _link_medium(p["type"], p["parent_if"], p["own_if"]), _iface_band(p["parent_if"]) or _iface_band(p["own_if"]))
+
+    def own_uplink(self):
+        """Uplink of the box itself inside the mesh (a repeater's connection: towards the mesh master), else None."""
+        if not self.own or self.own == self.root:
+            return None
+        p = self.graph["parent"].get(self.own)
         if not p:
             return None
-        return (None if p["node"] == self.graph["root"] else self.mac_of(p["node"]), _iface_port(p["parent_if"]),
-                _iface_port(p["own_if"]), _link_medium(p["type"], p["parent_if"], p["own_if"]), _iface_band(p["parent_if"]) or _iface_band(p["own_if"]))
+        return (self.mac_of(p["node"]), _iface_port(p["parent_if"]), _iface_port(p["own_if"]),
+                _link_medium(p["type"], p["parent_if"], p["own_if"]), _iface_band(p["parent_if"]) or _iface_band(p["own_if"]))
 
     def facts_of_mac(self, mac) -> dict:
         """Readings of the link a node hangs on (see ``link_facts``), empty when it is not in the mesh."""
@@ -736,11 +893,11 @@ def _update_flags(raw, tree: _Tree, hosts: list) -> dict:
     """node uid -> (offered, version) for every mesh node the host list or the device information says something about."""
     out = {}
     ui = _d(raw.get("ui"))
-    if tree.graph["root"] and ui.get("update") is not None:
-        out[tree.graph["root"]] = (ui["update"], text(ui.get("version"), 32) if ui["update"] else None)
+    if tree.own and ui.get("update") is not None:
+        out[tree.own] = (ui["update"], text(ui.get("version"), 32) if ui["update"] else None)
     for h in hosts:
         uid = tree.by_mac.get(h["mac"])
-        if uid and uid != tree.graph["root"] and h.get("update") is not None:
+        if uid and uid != tree.own and h.get("update") is not None:
             out.setdefault(uid, (h["update"], None))
     return out
 
@@ -767,7 +924,9 @@ def _radios(tree: _Tree, uid: str, equipment: set) -> list:
 
 
 def _equipment(raw, tree: _Tree, hosts: list) -> tuple:
-    """(equipment, hardware address -> equipment id). The box is first."""
+    """(equipment, hardware address -> equipment id). The box is first: a router (``function: router``) when it is the
+    gateway of its network, an access point and phone system (``kind: ap``, ``function: ap_phone``) when it runs behind
+    another router or is a repeater of a mesh."""
     info = _d(raw.get("info"))
     g = tree.graph
     box_id = oid("e", tree.box_mac or "box")
@@ -775,21 +934,26 @@ def _equipment(raw, tree: _Tree, hosts: list) -> tuple:
     active = {h["mac"]: h.get("active") for h in hosts}
     flags = _update_flags(raw, tree, hosts)
     eq_uids = set(tree.equipment_uids)
-    box_name = text(info.get("model"), 48) or (g["nodes"][g["root"]]["name"] if g["root"] else None) or "?"
-    offered = flags.get(g["root"]) if g["root"] else None
-    out = [{"id": box_id, "name": box_name, "kind": "router", "model": tree.box_model, "firmware": tree.box_firmware,
+    box_name = text(info.get("model"), 48) or (g["nodes"][tree.own]["name"] if tree.own else None) or "?"
+    offered = flags.get(tree.own) if tree.own else None
+    router = tree.mode != "ip_client"
+    out = [{"id": box_id, "name": box_name, "kind": "router" if router else "ap", "function": "router" if router else "ap_phone",
+            "model": tree.box_model, "firmware": tree.box_firmware,
             "mgmt_ip": tree.box_ip, "online": True, "pending": False, "uplink": None,
             "update_available": offered[0] if offered else None, "update_version": offered[1] if offered else None,
-            "radios": _radios(tree, g["root"], eq_uids) if g["root"] else [],
+            "radios": _radios(tree, tree.own, eq_uids) if tree.own else [],
             "stats": {"cpu": None, "mem": None, "uptime_s": num(info.get("uptime_s")), "clients": None}}]
     macs = {uid: tree.mac_of(uid) for uid in tree.equipment_uids}
     for uid, mac in macs.items():
         by_mac[mac] = oid("e", mac)
         for other in g["nodes"][uid]["macs"]:                 # every address of a device is that device
             by_mac.setdefault(other, by_mac[mac])
-    if tree.box_mac and g["root"]:
-        for other in g["nodes"][g["root"]]["macs"]:
+    if tree.box_mac and tree.own:
+        for other in g["nodes"][tree.own]["macs"]:
             by_mac.setdefault(other, box_id)
+    own_up = tree.own_uplink()                                 # a repeater's own connection: the box hangs on the mesh master
+    if own_up and by_mac.get(own_up[0]):
+        out[0]["uplink"] = {"device": by_mac[own_up[0]], "port": own_up[1], "medium": own_up[3]}
     for uid, mac in macs.items():
         n = g["nodes"][uid]
         up = tree.uplink_of(uid)
@@ -803,6 +967,7 @@ def _equipment(raw, tree: _Tree, hosts: list) -> tuple:
             link.update({k: v for k, v in (("rate_down", facts.get("down")), ("rate_up", facts.get("up")),
                                            ("signal", facts.get("signal"))) if v is not None})
         out.append({"id": by_mac[mac], "name": n["name"] or n["model"] or "?", "kind": "switch" if n["switch"] else "ap",
+                    "function": "switch" if n["switch"] else "mesh_master" if uid == tree.root else "ap",
                     "model": n["model"], "firmware": n["firmware"], "mgmt_ip": n["ip"], "online": online, "pending": False,
                     "uplink": link, "update_available": offered[0] if offered else None,
                     "update_version": offered[1] if offered else None,
@@ -816,8 +981,8 @@ def _ports(tree: _Tree, by_mac: dict) -> list:
     upstream port, the neighbour device behind the cable, and whether the device blocks the port to break a loop."""
     g = tree.graph
     out = []
-    uids = ([g["root"]] if g["root"] else []) + list(tree.equipment_uids)
-    ids = {uid: (by_mac.get(tree.box_mac) if uid == g["root"] else by_mac.get(tree.mac_of(uid))) for uid in uids}
+    uids = ([tree.own] if tree.own else []) + list(tree.equipment_uids)
+    ids = {uid: (by_mac.get(tree.box_mac) if uid == tree.own else by_mac.get(tree.mac_of(uid))) for uid in uids}
     for uid in uids:
         eid, n = ids.get(uid), g["nodes"][uid]
         if not eid:
@@ -839,7 +1004,8 @@ def _ports(tree: _Tree, by_mac: dict) -> list:
             out.append({"id": oid("p", "%s:%s" % (tree.mac_of(uid) or uid, idx)), "device": eid, "idx": idx, "name": str(idx),
                         "link": link, "speed": d["rate"] // 1000 if link and d["rate"] and d["rate"] >= 1000 else None,
                         "media": None, "poe": None, "profile": None, "native_vlan": None, "native_network": None, "tagged": None,
-                        "is_uplink": d["upstream"] is True, "infra": bool(neighbor), "lldp_neighbor": neighbor,
+                        "is_uplink": d["upstream"] is True or (uid == tree.own and tree.mode == "ip_client" and idx == tree.uplink_port),
+                        "infra": bool(neighbor), "lldp_neighbor": neighbor,
                         "blocked": bool(d["blocked"]), "rx_bytes": None, "tx_bytes": None})
     return out[:MAX_ITEMS]
 
@@ -962,7 +1128,39 @@ def _ssids(wl: "_Wlan", net, gnet) -> list:
     return out[:MAX_ITEMS]
 
 
+BOX = object()                              # "the box itself" as the parent of a host (its hardware address may be unknown)
+
+
+def _attach(tree: _Tree, wl: "_Wlan", h: dict) -> tuple:
+    """Where a host hangs: (wired, parent, port, band, guessed). ``parent`` is ``BOX``, the hardware address of a mesh device
+    or None (the host is only visible at the box: behind another router the host list also names devices of the other
+    router's side). ``guessed`` marks the fallback "nothing better known: the box is the nearest device" of a router without
+    mesh data; a source that knows better wins over it."""
+    mac = h["mac"]
+    wired, parent, port, band, guessed = _is_wired(h) and mac not in wl.clients, None, None, None, False
+    up = tree.uplink_of_mac(mac)
+    hport = int(h["port"]) if isinstance(h.get("port"), int) and h["port"] > 0 else None
+    if up:
+        parent = up[0] or BOX
+        wired = up[3] == "wired" if up[3] else wired
+        port, band = (up[1] if wired else None), (None if wired else up[4])
+    elif not h.get("active"):
+        pass
+    elif tree.mode == "ip_client":
+        if mac in wl.clients:
+            parent, wired = BOX, False                          # a wireless client of the box itself
+        elif wired and not tree.graph["root"] and hport and hport != tree.uplink_port:
+            parent, port = BOX, hport                           # on a LAN port of the box other than its uplink
+    elif not tree.graph["root"]:
+        parent, guessed = BOX, True                             # no mesh data: the box is the nearest known device
+        port = hport if wired else None
+    return wired, parent, port, band, guessed
+
+
 def _devices(raw, tree: _Tree, hosts: list, by_mac: dict, net, wl: "_Wlan" = None, gnet=None) -> list:
+    """Every host of the box. Behind another router (``ip_client``) the network belongs to that router's source: a host
+    carries no network of this box (the guest network excepted) and only the box's own wireless and LAN clients hang below
+    it; every other host is only an observation (``seen_only``: visible at this box)."""
     wl = wl or _Wlan({})
     guests = _guest_macs(hosts, wl)
     box_id = by_mac.get(tree.box_mac) if tree.box_mac else oid("e", "box")
@@ -972,19 +1170,12 @@ def _devices(raw, tree: _Tree, hosts: list, by_mac: dict, net, wl: "_Wlan" = Non
     for h in hosts:
         if h["mac"] in by_mac or h["mac"] == tree.box_mac:
             continue                                            # a mesh device or the box itself is equipment
-        wired, parent, port, band = _is_wired(h) and h["mac"] not in wl.clients, None, None, None
-        up = tree.uplink_of_mac(h["mac"])
-        if up:
-            parent = by_mac.get(up[0]) if up[0] else box_id
-            wired = up[3] == "wired" if up[3] else wired
-            port, band = (up[1] if wired else None), (None if wired else up[4])
-        elif h.get("active") and not tree.graph["root"]:
-            parent = box_id                                      # no mesh data: the box is the nearest known device
-            port = int(h["port"]) if wired and isinstance(h.get("port"), int) and h["port"] > 0 else None
-        rows.append((h, wired, parent, port, band))
+        wired, parent, port, band, guessed = _attach(tree, wl, h)
+        parent = box_id if parent is BOX else by_mac.get(parent) if parent else None
+        rows.append((h, wired, parent, port, band, guessed))
         if parent and port:
             count[(parent, port)] = count.get((parent, port), 0) + 1
-    for h, wired, parent, port, band in rows[:MAX_ITEMS]:
+    for h, wired, parent, port, band, guessed in rows[:MAX_ITEMS]:
         ip = _ip(h.get("ip"))
         net_id = net["id"] if net and ip and ipaddress.ip_address(ip).version == cidr.version and ipaddress.ip_address(ip) in cidr else None
         guest = h["mac"] in guests
@@ -993,15 +1184,20 @@ def _devices(raw, tree: _Tree, hosts: list, by_mac: dict, net, wl: "_Wlan" = Non
             net_id = gnet["id"]
         band = band or (wl.band_of(w) if w else None)
         ssid = wl.ssid_for(band, guest) if not wired else None
-        out.append({"id": oid("c", h["mac"]), "name": text(h.get("name")) or "?", "kind": "client", "network": net_id, "ip": ip,
-                    "fixed": False, "fixed_ip": None, "wired": wired,
-                    "alone_on_port": bool(wired and parent and port and count.get((parent, port)) == 1),
-                    "private_address": bool(int(h["mac"][:2], 16) & 2), "protected": None,
-                    "parent": parent, "port": str(port) if port else None, "ssid": ssid, "band": band if not wired else None,
-                    "blocked": False, "guest": guest, "online": bool(h.get("active")) or bool(w),
-                    "network_by_port": False,
-                    "signal_pct": w["signal"] if w else None, "rate_mbit": w["rate"] if w else None,
-                    "channel": w["channel"] if w else None})
+        row = {"id": oid("c", h["mac"]), "name": text(h.get("name")) or "?", "kind": "client", "network": net_id, "ip": ip,
+               "fixed": False, "fixed_ip": None, "wired": wired,
+               "alone_on_port": bool(wired and parent and port and count.get((parent, port)) == 1),
+               "private_address": bool(int(h["mac"][:2], 16) & 2), "protected": None,
+               "parent": parent, "port": str(port) if port else None, "ssid": ssid, "band": band if not wired else None,
+               "blocked": False, "guest": guest, "online": bool(h.get("active")) or bool(w),
+               "network_by_port": False,
+               "signal_pct": w["signal"] if w else None, "rate_mbit": w["rate"] if w else None,
+               "channel": w["channel"] if w else None}
+        if guessed:
+            row["guessed"] = True
+        if tree.mode == "ip_client" and not parent:
+            row["seen_only"] = True
+        out.append(row)
     return out
 
 
@@ -1152,17 +1348,22 @@ def findings(state: dict, denied=()) -> list:
 
 # ---------------------------------------------------------------------------- the whole state
 def to_neutral(raw: dict) -> dict:
-    """Neutral model v2 from whatever replies are present. Raises nothing for missing areas (they stay empty)."""
+    """Neutral model v2 from whatever replies are present. Raises nothing for missing areas (they stay empty).
+
+    Behind another router (``controller.mode`` ``ip_client``) the box is an access point and phone system in that router's
+    network: no home network of its own (the network belongs to the other router's source or the scan), no internet
+    connection of its own (so no ``wan_down`` and no line state), and only its own wireless and LAN clients hang below it."""
     raw = raw if isinstance(raw, dict) else {}
     tree = _Tree(raw)
     hosts = _hosts(raw)
     eq, by_mac = _equipment(raw, tree, hosts)
     igd = _d(raw.get("igd"))
-    net = _network(raw, tree.box_ip)
+    behind = tree.mode == "ip_client"
+    net = None if behind else _network(raw, tree.box_ip)
     wl = _Wlan(raw)
-    gnet = _guest_network(hosts, wl, net)
+    gnet = _guest_network(hosts, wl, net if net else _network(raw, tree.box_ip) if behind else None)
     devices = _devices(raw, tree, hosts, by_mac, net, wl, gnet)
-    internet = _internet(raw)
+    internet = None if behind else _internet(raw)       # behind another router the line belongs to that router
     clients_of = {}
     for d in devices:
         if d["parent"] and d["online"]:
@@ -1170,8 +1371,8 @@ def to_neutral(raw: dict) -> dict:
     for e in eq:
         e["stats"]["clients"] = clients_of.get(e["id"])
     state = {"v": 2, "zones": [], "networks": [n for n in (net, gnet) if n], "devices": devices, "equipment": eq, "ports": _ports(tree, by_mac),
-             "policies": [], "ssids": _ssids(wl, net, gnet), "dhcp_reservations": [], "port_forwards": [], "wans": _wans(raw, internet) or _igd_wan(igd), "vpn": [],
-             "raw": [], "acl_digest": [], "allow": []}
+             "policies": [], "ssids": _ssids(wl, net, gnet), "dhcp_reservations": [], "port_forwards": [],
+             "wans": [] if behind else (_wans(raw, internet) or _igd_wan(igd)), "vpn": [], "raw": [], "acl_digest": [], "allow": []}
     # the night report keeps no device list between nights (core drops ``devices``): the opaque ids are what it compares
     state["known_hosts"] = sorted(d["id"] for d in devices)[:MAX_ITEMS]
     if internet:
@@ -1179,16 +1380,41 @@ def to_neutral(raw: dict) -> dict:
     state["findings"] = findings(state, raw.get("denied"))
     state["controller"] = {"version": tree.box_firmware or "", "class": CONTROLLER_CLASS, "apis": ["official"],
                            "site": None, "mesh_schema": tree.graph["schema"], "mesh": bool(tree.graph["root"]),
-                           "segments": "home_guest"}      # the box separates a home and a guest network only: no VLAN
+                           "segments": "home_guest",      # the box separates a home and a guest network only: no VLAN
+                           "mode": tree.mode, "mode_signals": list(tree.signals), "upstream_ip": tree.upstream_ip,
+                           "mesh_role": tree.role if tree.role in ("master", "slave") else None,
+                           "seen_only": sum(1 for d in devices if d.get("seen_only"))}
     if igd:
         state["controller"]["upnp"] = igd_summary(igd)
     return state
 
 
+def _own_uplink_view(tree: _Tree, hosts: list):
+    """The uplink of the box in the topology observation. A repeater's own connection: towards the mesh master, as the
+    mesh says. Behind another router: towards the device on the box's uplink port as the mesh list names it, else towards
+    that router (its hardware address from the host list) - only ``weak``: a controller of the other router's side knows the
+    switch port of the box better and wins."""
+    up = tree.own_uplink()
+    if up:
+        return {"mac": up[0], "port": str(up[1]) if up[1] else None, "own_port": str(up[2]) if up[2] else None, "medium": up[3]}
+    if tree.mode != "ip_client":
+        return None
+    own_port = str(tree.uplink_port) if tree.uplink_port else None
+    nb = tree.upstream_neighbor()
+    if nb:
+        return {"mac": nb[0], "port": str(nb[1]) if nb[1] else None, "own_port": own_port, "medium": "wired", "weak": True}
+    router = next((h["mac"] for h in hosts if tree.upstream_ip and _ip(h.get("ip")) == tree.upstream_ip), None)
+    if router and router != tree.box_mac:
+        return {"mac": router, "port": None, "own_port": own_port, "medium": "wired", "weak": True}
+    return None
+
+
 def topology_event(raw: dict, t: float) -> dict:
     """The topology observation for the core: same shape as the generic controller source (so the resolver ranks
     it as ``controller`` and merges it with manual links, LLDP and address tables). Only devices that are active
-    now appear as clients."""
+    now appear as clients. Behind another router the box is an access point (never the network's router, so the resolver
+    never takes it for the gateway) and only its own clients appear; a host the box only sees is left out. A client the
+    box hangs on itself for want of mesh data is marked ``weak``."""
     raw = raw if isinstance(raw, dict) else {}
     tree = _Tree(raw)
     hosts = _hosts(raw)
@@ -1198,9 +1424,9 @@ def topology_event(raw: dict, t: float) -> dict:
     box_mac = tree.box_mac
     if box_mac:
         devices.append({"mac": box_mac, "ip": tree.box_ip, "name": name_str(_d(raw.get("info")).get("model"), tree.box_model),
-                        "role": "router", "model": name_str(tree.box_model), "uplink": None})
-    eq_macs = set(tree.graph["nodes"][tree.graph["root"]]["macs"]) | ({box_mac} if box_mac else set()) if tree.graph["root"] else \
-        ({box_mac} if box_mac else set())
+                        "role": "ap" if tree.mode == "ip_client" or tree.own_uplink() else "router", "model": name_str(tree.box_model),
+                        "uplink": _own_uplink_view(tree, hosts)})
+    eq_macs = (set(tree.graph["nodes"][tree.own]["macs"]) if tree.own else set()) | ({box_mac} if box_mac else set())
     for uid in tree.equipment_uids:
         n = tree.graph["nodes"][uid]
         mac = tree.mac_of(uid)
@@ -1223,21 +1449,17 @@ def topology_event(raw: dict, t: float) -> dict:
         mac = h["mac"]
         if mac in eq_macs or not h.get("active"):
             continue
-        wired, parent, port, band = _is_wired(h) and mac not in wl.clients, None, None, None
-        up = tree.uplink_of_mac(mac)
-        if up:
-            parent = up[0] or box_mac
-            wired = up[3] == "wired" if up[3] else wired
-            port, band = (up[1] if wired else None), (None if wired else up[4])
-        elif not tree.graph["root"]:
-            parent = box_mac
-            port = int(h["port"]) if wired and isinstance(h.get("port"), int) and h["port"] > 0 else None
+        wired, parent, port, band, guessed = _attach(tree, wl, h)
+        parent = box_mac if parent is BOX else parent
         if not parent:
             continue
+        up = tree.uplink_of_mac(mac)
         band = band or (wl.band_of(wl.clients.get(mac)) if not wired else None)
         row = {"mac": mac, "ip": _ip(h.get("ip")), "name": name_str(h.get("name")), "medium": "wired" if wired else "radio",
                "parent_mac": parent, "port": str(port) if port else None, "band": band if not wired else None,
                "ssid": wl.ssid_for(band, mac in guests) if not wired else None}
+        if guessed:
+            row["weak"] = True
         facts = tree.facts_of_mac(mac) if up else {}
         if not wired and facts.get("signal") is not None:
             row["signal"] = facts["signal"]     # whole dBm at the access point (W2: memory only, the core keeps no history of it)
