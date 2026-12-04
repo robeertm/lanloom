@@ -403,6 +403,7 @@ input:focus, .select:focus, select.input:focus { outline: none; border-color: va
 .setup-suggest__titles { flex: 1; min-width: 0; }
 .setup-suggest__titles h3 { margin: 0; font-size: var(--ll-fs-md, 15px); }
 .setup-suggest__titles p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.setup-suggest .chip-row .chip { height: auto; min-height: 24px; max-width: 100%; padding-top: 3px; padding-bottom: 3px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; border-radius: var(--ll-radius-md); }      /* a reason is a sentence ("switch on access for applications first"), it wraps inside its chip instead of pushing the page sideways */
 .setup-suggest__body { display: flex; flex-direction: column; gap: 12px; }
 .setup-guide { border: 1px dashed var(--ll-border-strong); border-radius: var(--ll-radius-sm); padding: 12px 16px; background: var(--ll-surface); }
 .setup-guide h4 { margin: 0 0 6px; font-size: var(--ll-fs-sm); text-transform: uppercase; letter-spacing: .05em; color: var(--ll-text-2); }

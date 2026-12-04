@@ -104,7 +104,7 @@ a.fc-row__name:hover { text-decoration: underline; }
   .fc-bar__tools { width: 100%; justify-content: space-between; }
   /* the outage note takes one line (it was a quarter of the screen): icon, title, "Details" and the cross; the sentence and "Show the chain" open below */
   .fc-outage { flex-wrap: wrap; align-items: center; padding: 4px 4px 4px 12px; }
-  .fc-outage__icon { margin-top: 0; }
+  .fc-outage__icon { align-self: flex-start; margin-top: 10px; }      /* the sentence may run over several lines: the icon stays at its first line instead of floating in the middle */
   .fc-outage__text { flex: 1 1 0; }
   .fc-outage__tools { display: contents; }
   .fc-outage__more { display: inline-flex; order: 2; transition: transform var(--ll-dur) var(--ll-ease); }
