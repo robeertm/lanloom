@@ -757,6 +757,59 @@ def home_sample(family: str, changed: bool = False) -> dict:
     return st
 
 
+def _home_client_raw() -> dict:
+    """Collected replies of a second sample box of the same family that runs behind the demo router (its IP client mode): an
+    access point and phone system at 192.168.50.6 without an internet line of its own and without DHCP, handing out the demo
+    router as default router. A tablet and a phone use its radios, a door intercom its LAN 2; the storage behind the router's
+    switch is only visible in its host list."""
+    def mac(n):
+        return "02:4C:4C:00:03:%02X" % n
+
+    box, tab, phn, door = mac(1), mac(0x20), mac(0x21), mac(0x22)
+    router, storage = "02:4C:4C:00:00:01", "02:4C:4C:00:00:0A"
+    lk = {"type": "LAN", "state": "CONNECTED"}
+    nodes = [{"uid": "c-box", "device_name": "phone.box", "device_model": "Sample phone system", "device_firmware_version": "7.57",
+              "device_mac_address": box, "ip_address": "192.168.50.6", "is_meshed": True, "mesh_role": "master", "node_interfaces": [
+                  {"uid": "c-l1", "name": "LAN:1", "type": "LAN", "mac_address": box, "is_upstream": True, "link_detected": True,
+                   "cur_data_rate": 1000000, "node_links": []},
+                  {"uid": "c-l2", "name": "LAN:2", "type": "LAN", "mac_address": box, "link_detected": True, "cur_data_rate": 100000,
+                   "node_links": [dict(lk, uid="c-k1", node_1_uid="c-box", node_2_uid="c-door", node_interface_1_uid="c-l2",
+                                       node_interface_2_uid="door-i")]},
+                  {"uid": "c-2g", "name": "AP:2G:0", "type": "WLAN", "mac_address": box, "opmode": "AP", "ssid": "Home", "current_channel": 11,
+                   "current_channel_info": {"channel_width": "20 MHz"}, "channel_utilization": 18, "node_links": [
+                       dict(lk, type="WLAN", uid="c-k2", node_1_uid="c-box", node_2_uid="c-tab", node_interface_1_uid="c-2g", node_interface_2_uid="tab-i"),
+                       dict(lk, type="WLAN", uid="c-k3", node_1_uid="c-box", node_2_uid="c-phn", node_interface_1_uid="c-2g", node_interface_2_uid="phn-i")]}]},
+             {"uid": "c-door", "device_name": "Door intercom", "device_mac_address": door, "ip_address": "192.168.50.62",
+              "node_interfaces": [{"uid": "door-i", "name": "LAN:1", "type": "LAN", "mac_address": door, "node_links": []}]},
+             {"uid": "c-tab", "device_name": "Hall tablet", "device_mac_address": tab, "ip_address": "192.168.50.60",
+              "node_interfaces": [{"uid": "tab-i", "name": "STA:2G:0", "type": "WLAN", "mac_address": tab, "node_links": []}]},
+             {"uid": "c-phn", "device_name": "Cordless phone app", "device_mac_address": phn, "ip_address": "192.168.50.61",
+              "node_interfaces": [{"uid": "phn-i", "name": "STA:2G:0", "type": "WLAN", "mac_address": phn, "node_links": []}]}]
+    hosts = [{"ip": "192.168.50.1", "mac": router, "active": True, "name": "Router", "interface": "Ethernet", "port": 1},
+             {"ip": "192.168.50.10", "mac": storage, "active": True, "name": "Storage", "interface": "Ethernet", "port": 1},
+             {"ip": "192.168.50.62", "mac": door, "active": True, "name": "Door intercom", "interface": "Ethernet", "port": 2},
+             {"ip": "192.168.50.60", "mac": tab, "active": True, "name": "Hall tablet", "interface": "802.11", "port": 0},
+             {"ip": "192.168.50.61", "mac": phn, "active": True, "name": "Cordless phone app", "interface": "802.11", "port": 0}]
+    wl = {"aps": [{"index": 1, "ssid": "Home", "enabled": True, "band": "2.4ghz", "channel": 11, "standard": "ax", "bssid": mac(0x50),
+                   "security": "wpa2_wpa3_personal", "guest": False, "isolation": False, "timed": False}],
+          "clients": [{"mac": tab, "ip": "192.168.50.60", "signal": 68, "rate": 144, "channel": 11, "width": 20, "guest": False, "band": None},
+                      {"mac": phn, "ip": "192.168.50.61", "signal": 57, "rate": 72, "channel": 11, "width": 20, "guest": False, "band": None}]}
+    return {"info": {"model": "Sample phone system", "firmware": "7.57", "uptime_s": 432000}, "wlan": wl,
+            "lan": {"ip": "192.168.50.1", "routers": ["192.168.50.1"], "mask": "255.255.255.0", "dhcp": False},
+            "lan_mac": box, "addr": "192.168.50.6", "wans": [{"kind": "ip", "status": "Unconfigured"}],
+            "hosts": hosts, "mesh": {"schema_version": "8.7", "nodes": nodes}}
+
+
+def home_client_sample(family: str) -> dict:
+    """Neutral state of the sample box behind the demo router (access point and phone system), made by the family's own
+    translation module."""
+    from . import integrations
+    st = integrations.load_model(family).to_neutral(_home_client_raw())
+    st["controller"]["label"] = "Sample phone system"
+    neutral.validate(st)
+    return st
+
+
 def home_capabilities(family: str) -> dict:
     return {"family": family, "api": {"kind": "official-local", "version": "demo"},
             "read": ["inventory", "clients", "topology", "networks", "ssids", "wans", "stats"],

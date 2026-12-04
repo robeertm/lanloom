@@ -804,10 +804,14 @@
     if (s.hosts && s.hosts.length) return LL.hvFirewallCards(s);
     const out = [];
     const eq = s.equipment || [];
+    const ctl = s.controller || {};
     if (eq.length) {
       const order = { router: 0, switch: 1, ap: 2 };
       out.push(h('section', { class: 'card fw-eq', id: 'fw-eq-card' }, h('h2', {}, t('fw.eq.title')),
-        h('div', { class: 'fw-eq__list' }, eq.slice().sort((a, b) => (order[a.kind] ?? 3) - (order[b.kind] ?? 3) || (a.name < b.name ? -1 : 1)).map(e => {
+        // several connections of one mesh: this one shows only what the leading connection does not
+        ctl.led_by ? h('p', { class: 'muted fw-hint' }, t('fw.eq.led_by', { name: ctl.led_by })) : null,
+        h('div', { class: 'fw-eq__list' }, eq.slice().sort((a, b) => (a.function === 'ap_phone' ? -1 : 0) - (b.function === 'ap_phone' ? -1 : 0) ||
+          (order[a.kind] ?? 3) - (order[b.kind] ?? 3) || (a.name < b.name ? -1 : 1)).map(e => {
           const ports = (s.ports || []).filter(p => p.device === e.id).sort((a, b) => a.idx - b.idx);
           const up = e.uplink && e.uplink.device ? eq.find(x => x.id === e.uplink.device) : null;
           return h('article', { class: 'fw-eq__item' },
@@ -815,6 +819,10 @@
               h('div', { class: 'fw-eq__titles' }, h('strong', {}, e.name), h('span', { class: 'muted mono' }, [e.model !== e.name ? e.model : null, e.mgmt_ip, e.firmware].filter(Boolean).join(' · '))),
               h('span', { class: 'chip ' + (e.online ? 'chip--ok' : 'chip--danger') }, t(e.online ? 'fw.eq.online' : 'fw.eq.offline'))),
             up ? h('p', { class: 'muted fw-eq__up' }, (e.uplink.port != null ? t('fw.eq.uplink', { name: up.name, port: e.uplink.port }) : t('fw.eq.uplink_noport', { name: up.name }))) : null,
+            // a home router behind another router: access point and phone system, the network belongs to the router in front
+            e.function === 'ap_phone' && ctl.mode === 'ip_client' ? h('p', { class: 'muted fw-eq__up fw-eq__mode' },
+              ctl.upstream_ip ? t('fw.eq.mode_ip_client', { ip: ctl.upstream_ip }) : t('fw.eq.mode_ip_client_noip')) : null,
+            e.function === 'ap_phone' && ctl.seen_only ? h('p', { class: 'muted fw-eq__up' }, t('fw.eq.seen_only', { n: ctl.seen_only })) : null,
             eqPorts(e, ports.length ? h('ul', { class: 'fw-ports', 'aria-label': t('fw.eq.ports') }, ports.map(p => h('li', {
               class: 'fw-port' + (p.link ? ' is-up' : '') + (p.is_uplink ? ' is-uplink' : '') + (p.poe && p.poe.on ? ' is-poe' : ''),
               title: [p.name, p.link ? (p.speed ? p.speed + ' Mbit/s' : t('fw.eq.link')) : p.link == null ? t('pf.link.unknown') : t('fw.eq.nolink'), p.native_vlan != null ? 'VLAN ' + p.native_vlan : null,

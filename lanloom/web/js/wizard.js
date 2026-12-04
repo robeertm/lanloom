@@ -81,6 +81,8 @@
   function detailsShown(det) {
     const out = Object.assign({}, det || {});
     if (Array.isArray(out.denied)) out.denied = out.denied.map(a => t('source.family.area.' + a)).join(', ');
+    // how a home router runs (router of its network, or behind another router): in words, never the raw id
+    if (typeof out.operating_mode === 'string') out.operating_mode = t('source.family.mode.' + out.operating_mode.replace(/[^a-z_]/g, ''));
     return out;
   }
   function fmtDuration(sec) { sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }

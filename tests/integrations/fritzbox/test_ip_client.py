@@ -361,3 +361,36 @@ def test_the_allow_list_stays_get_actions_only():
         assert all(a.startswith(("Get", "X_AVM-DE_Get")) for a in actions)
     for svc, table in read.ARG_CALLS.items():
         assert all(a.startswith("Get") for a in table)
+
+
+# ---------------------------------------------------------------------------- night report, demo
+def test_the_night_report_says_once_when_the_box_changed_how_it_runs():
+    from lanloom.integrations.fritzbox import report
+    before, now = model.to_neutral(raw_of()), model.to_neutral(client_raw())
+    sec = report.night_section(before, now, 1_800_000_000.0, "Box")
+    assert "night.home.now_ip_client" in [i["key"] for i in sec["items"]]
+    back = report.night_section(now, before, 1_800_000_000.0, "Box")
+    assert "night.home.now_router" in [i["key"] for i in back["items"]]
+    calm = report.night_section(now, now, 1_800_000_000.0, "Box")
+    assert not [i for i in calm["items"] if i["key"].startswith("night.home.now_")]
+
+
+def test_the_demo_has_a_box_behind_its_router_without_product_names():
+    from lanloom import demo, demo_live
+    st = demo_live.home_client_sample(demo._demo_home())
+    neutral.validate(st)
+    assert st["controller"]["mode"] == "ip_client" and st["controller"]["upstream_ip"] == "192.168.50.1"
+    assert st["networks"] == [] and st["wans"] == [] and st["equipment"][0]["function"] == "ap_phone"
+    assert "fritz" not in json.dumps(st).lower()
+    assert {d["name"] for d in st["devices"] if d.get("seen_only")} == {"Router", "Storage"}
+
+
+def test_every_new_text_is_there_in_every_language():
+    from pathlib import Path
+    keys = ["source.family.link_local", "source.family.mode.router", "source.family.mode.ip_client", "source.family.mode.unknown",
+            "integ.detail.operating_mode", "integ.detail.upstream", "fw.eq.mode_ip_client", "fw.eq.mode_ip_client_noip",
+            "fw.eq.led_by", "fw.eq.seen_only", "night.home.now_ip_client", "night.home.now_router"]
+    root = Path(__file__).resolve().parents[3] / "lanloom" / "i18n"
+    for lang in ("en", "de", "fr", "es", "it", "nl"):
+        texts = json.loads((root / ("%s.json" % lang)).read_text(encoding="utf-8"))
+        assert all(texts.get(k) for k in keys), lang

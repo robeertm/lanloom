@@ -594,6 +594,9 @@ class Demo:
                                (rt, "Sample router", _json.dumps({"url": "https://192.168.90.1", "username": "map-reader"}),
                                 time.time()))
         home = _demo_home()
+        if home:                          # a second box of that family behind the demo router: access point and phone system only
+            core.store.execute("INSERT INTO integrations(kind, name, config, enabled, created) VALUES(?,?,?,1,?)",
+                               (home, PHONE_SYSTEM, _json.dumps({"url": "http://192.168.50.6", "username": "lanloom"}), time.time()))
         if home:                          # a home router family reading hosts and mesh topology over TR-064-style calls (read only)
             core.store.execute("INSERT INTO integrations(kind, name, config, enabled, created) VALUES(?,?,?,1,?)",
                                (home, "Sample home router", _json.dumps({"url": "http://192.168.178.1", "username": "lanloom"}),
@@ -990,10 +993,14 @@ class Demo:
                                                                  "capabilities": ros_capabilities(ros)})
                 home = _demo_home()
                 if home and home in ids:
-                    from .demo_live import home_capabilities, home_sample
+                    from .demo_live import home_capabilities, home_client_sample, home_sample
                     core.on_event("int:%d" % ids[home], ids[home], {"type": "config", "source": "family", "family": home, "t": now,
                                                                    "state": home_sample(home, changed=True),
                                                                    "capabilities": home_capabilities(home)})
+                    for row in core.store.query("SELECT id FROM integrations WHERE kind=? AND name=?", (home, PHONE_SYSTEM)):
+                        core.on_event("int:%d" % row["id"], row["id"], {"type": "config", "source": "family", "family": home, "t": now,
+                                                                       "state": home_client_sample(home),
+                                                                       "capabilities": home_capabilities(home)})
                 apc = _demo_apc()
                 if apc and apc in ids:
                     from .demo_live import controller_capabilities, controller_sample
@@ -1159,6 +1166,10 @@ def _demo_ros():
             and {"ports", "policies", "port_forwards"} <= set(m.capabilities.get("read") or [])
             and not {"zones", "ssids"} & set(m.capabilities.get("read") or [])]
     return fams[0] if fams else None
+
+
+PHONE_SYSTEM = "Sample phone system"     # the second box of the home router family, behind the demo router (seeded before the
+                                         # sample home router, so the per-kind id of the demo keeps naming the sample home router)
 
 
 def _demo_home():

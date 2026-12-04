@@ -10,7 +10,9 @@ Items, most important first:
 * ``night.home.device_down`` / ``night.home.device_up``  a mesh device went offline or came back since the last report;
 * ``night.home.device_new`` / ``night.home.device_gone``  mesh devices that joined or left;
 * ``night.home.firmware``  the box or a mesh device runs another firmware than at the last report;
-* ``night.home.hosts_new``  devices the box had not known at the last report (a note, with the first names).
+* ``night.home.hosts_new``  devices the box had not known at the last report (a note, with the first names);
+* ``night.home.now_ip_client`` / ``night.home.now_router``  the box changed how it runs since the last report (behind another
+  router as access point and phone system, or the router of its network again).
 
 Product names are used only to identify compatible products; no affiliation or endorsement.
 """
@@ -50,6 +52,10 @@ def night_section(previous, state, now: float, name: str = None):
                            **(f.get("params") or {})))
     changes = 0
     if prev is not None:
+        mode0, mode = (prev.get("controller") or {}).get("mode"), (state.get("controller") or {}).get("mode")
+        if mode0 in ("router", "ip_client") and mode in ("router", "ip_client") and mode0 != mode:
+            changes += 1
+            items.append(_item("info", "night.home.now_%s" % mode))
         eq0 = _by_id(prev.get("equipment"))
         for eid in sorted(eq, key=lambda k: str(eq[k].get("name"))):
             e, old = eq[eid], eq0.get(eid)

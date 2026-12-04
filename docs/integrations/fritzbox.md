@@ -18,6 +18,8 @@ What you get:
 - **Guest access as a network of its own:** see *Guest network and VLANs* below.
 - **The internet line:** how the box is connected (DSL, fibre, cable, Ethernet, mobile network, or *behind another router*), the rates it knows (line rate, rate booked with the provider), for a DSL line the noise margin and attenuation in both directions, the error and retrain counters, the modulation and profile, for a fibre line the optical level with its two thresholds and the resyncs, the throughput and the IPv6 state. They show in the control room under *Internet*, see *The internet line* below.
 - **Checks** in plain words: the internet connection is down, the noise margin of a DSL line is low, an optical level is near one of its thresholds, a mesh device is not connected, a port is blocked against a loop, a new firmware is offered, the guest access is timed, and a note on what the box cannot separate.
+- **Behind another router:** a box that only shares an existing connection (its *IP client* mode: access point, phone system and DECT base behind another router) is recognised and shown as such - see *Behind another router* below.
+- **Several connections:** a box and a repeater with a TR-064 interface of its own, or two boxes, can each be connected; every device still shows once - see *Several boxes* below.
 - **Night report:** the family contributes its own section (mesh devices that went offline, came back, joined or left, firmware changes of the box or a mesh device, a new firmware on offer, devices the box had not known at the last report, and the checks above); it appears only when this connection exists.
 
 Never kept: the serial number, the device log (the reply that carries it is read and dropped), passwords and keys (the network key of a wireless network is never asked), the external address (the reply of the connection carries it and it is dropped on reading), the serial number of a fibre module or optical unit and its PON and ONU numbers, VPN details. Hardware addresses are only used to match devices in the topology; in the configuration view every object has an opaque id.
@@ -92,6 +94,34 @@ Field names come from the interface descriptions the box maker publishes (WAN co
 
 A guest range that lies inside the home range (as can happen when the box only shares an existing network) is not a segment of its own: the devices stay in the home network.
 
+## Behind another router (IP client mode)
+
+A box can run behind another router: it shares that router's internet connection, hands out no addresses and does the access point, the phone system and the DECT base. Lanloom tells the two modes apart from the replies it reads anyway (no extra call):
+
+| signal | read from | means |
+|---|---|---|
+| the default router the box hands out is not the box | `LANHostConfigManagement:GetInfo` `NewIPRouters`, compared with the address Lanloom reads the box at, the box's own mesh node and the host list | another router owns the network |
+| no internet connection is configured | `WANIPConnection` / `WANPPPConnection` `GetStatusInfo`: none answers, or each says `Unconfigured` | no line of its own |
+| DHCP is off | `NewDHCPServerEnable` | the addresses come from elsewhere |
+| the box is a repeater of a mesh | the box's own node in the mesh list has the role `slave` | never the gateway |
+
+The box counts as *behind another router* when the default router is another device, when it is a repeater, or when it has no internet line **and** no DHCP. (The mesh list carries no counters of an internet line, so the mesh master alone says nothing about the mode.) With an account that may read neither the home network settings nor the internet connection the mode stays *unknown* and the box is shown as the router, as before.
+
+Behind another router:
+
+- **The box is network equipment *access point and phone system*** in the other router's network, with its own address (never the other router's, which is the first default router the box hands out).
+- **No network of its own:** the network belongs to the other router's source (a controller connection, a firewall connection or the scan). Lanloom adds no second *Home network*. A guest access the box sends is still shown as its guest network.
+- **No internet line of its own:** no internet state, so never a *connection down* check for a line the box does not have.
+- **Only the box's own clients hang below it:** its wireless clients, its mesh, and devices on its other LAN ports. The host list of such a box also names devices of the other router's side (it learns them through its uplink, LAN 1 as a rule); they are only an observation (*visible at this box*) and the box card counts them.
+- **Together with a controller:** when a controller connection of the other router's side lists the box on a switch port, that port wins (the box's own guess of its uplink is weak), and the box's wireless clients - which the switch only sees on the box's port - hang below the box with their radio band.
+- **Connection test and status:** the test names the mode in plain words (*behind another router (access point and phone system)*) and the router in front; the firewall view says it on the box's card; the night report says once when the mode changed.
+
+This mode is checked against a stand-in box built from the published interface descriptions; a recording of a real box in this mode is still to come.
+
+## Several boxes
+
+Each box or repeater with TR-064 can be a connection of its own (a repeater does not take the user of the main box: it needs its own). When two connections see the same devices - a box and its repeater, two boxes of one mesh, or one box behind the other - **one connection leads** and the others show only what it does not: the mesh master first, then the box that is the router of its network, then the one that sees the most mesh devices. A device both see stays with the connection it really hangs on (a box without mesh data that only guesses gives way). The following connection says on its equipment card which connection shows the rest. The address `169.254.1.1` is shared by every device of this family; Lanloom refuses it as a connection address and never takes an address of `169.254.0.0/16` as anyone's address.
+
 ## What the mesh list adds
 
 The mesh list (a JSON document the box hands out, one of nine schema versions from 1.0 to 8.7; Lanloom keeps the version it saw) carries the readings behind the features above. Lanloom reads only these fields, and what a version does not have stays *unknown*: no rate, no signal, no radio detail, never `0`.
@@ -158,6 +188,8 @@ An area a release does not have, or an action the account may not call (see *Sma
 | Connected (read only) – this account may not read: … | the connection works; the named areas need the right *FRITZ!Box settings* (see *Smallest right*); *wireless networks and clients* and *guest access details* need the right for apps |
 | The box asked to slow down | the box answered 503; Lanloom pauses 1, 5, then 15 minutes and goes on by itself, nothing to do |
 | Settings incomplete or invalid | address or user name missing or not valid |
+| A link-local address names no box | the address is `169.254.x.x`, which every device of this family answers on: enter the box's address in the home network |
+| The box shows no home network | it runs behind another router (see *Behind another router*): the network belongs to that router; connect the router or its controller to see the network |
 | Not reachable | check the address; the TR-064 port is `49000` (`49443` for `https`) and the box answers it only inside the home network |
 | TLS / certificate problem | `https` uses the box's own certificate: tick *Accept a self-signed certificate*, or use `http` inside the home network |
 | Sign-in paused for a while | a refused sign-in: fix the password, Lanloom tries again after the pause |
