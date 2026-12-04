@@ -104,8 +104,9 @@ A box can run behind another router: it shares that router's internet connection
 | no internet connection is configured | `WANIPConnection` / `WANPPPConnection` `GetStatusInfo`: none answers, or each says `Unconfigured` | no line of its own |
 | DHCP is off | `NewDHCPServerEnable` | the addresses come from elsewhere |
 | the box is a repeater of a mesh | the box's own node in the mesh list has the role `slave` | never the gateway |
+| the internet line names another router | `WANCommonInterfaceConfig:GetCommonLinkProperties` access type `IP-Client` (read for the internet line anyway) | the line belongs to another router |
 
-The box counts as *behind another router* when the default router is another device, when it is a repeater, or when it has no internet line **and** no DHCP. (The mesh list carries no counters of an internet line, so the mesh master alone says nothing about the mode.) With an account that may read neither the home network settings nor the internet connection the mode stays *unknown* and the box is shown as the router, as before.
+The box counts as *behind another router* when the default router is another device, when it is a repeater, when the internet line names another router, or when it has no internet line **and** no DHCP. (The mesh list carries no counters of an internet line, so the mesh master alone says nothing about the mode.) With an account that may read neither the home network settings nor the internet connection the mode stays *unknown* and the box is shown as the router, as before.
 
 Behind another router:
 

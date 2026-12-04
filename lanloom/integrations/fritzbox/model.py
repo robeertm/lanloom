@@ -714,9 +714,12 @@ def operating_mode(raw: dict, tree) -> tuple:
       not one of the box's;
     * ``no_wan`` - no internet connection service of the box is configured (none answers, or each says ``Unconfigured``);
     * ``dhcp_off`` - the box hands out no addresses;
-    * ``mesh_repeater`` - the box's own node is a repeater (role ``slave``) of a mesh: never the gateway.
+    * ``mesh_repeater`` - the box's own node is a repeater (role ``slave``) of a mesh: never the gateway;
+    * ``access_ip_client`` - the internet line itself says the box reaches the internet through another router (the access
+      kind ``IP-Client`` of the line properties, XF4).
 
-    ``ip_client`` needs ``mesh_repeater`` or ``router_elsewhere``, or ``no_wan`` together with ``dhcp_off``. The mesh list of
+    ``ip_client`` needs ``mesh_repeater``, ``router_elsewhere`` or ``access_ip_client``, or ``no_wan`` together with
+    ``dhcp_off``. The mesh list of
     the family carries no counters of an internet line, so the mesh master alone tells nothing about the mode."""
     lan = _d(raw.get("lan"))
     denied = set(raw.get("denied") or ())
@@ -742,9 +745,11 @@ def operating_mode(raw: dict, tree) -> tuple:
         signals.append("dhcp_off")
     if tree.role == "slave":
         signals.append("mesh_repeater")
-    if "mesh_repeater" in signals or "router_elsewhere" in signals or {"no_wan", "dhcp_off"} <= set(signals):
+    if _d(_d(raw.get("internet")).get("link")).get("access") == "ip_client":
+        signals.append("access_ip_client")
+    if {"mesh_repeater", "router_elsewhere", "access_ip_client"} & set(signals) or {"no_wan", "dhcp_off"} <= set(signals):
         return "ip_client", signals, upstream
-    if not lan and not wan_read:
+    if not lan and not wan_read and not _d(raw.get("internet")).get("link"):
         return "unknown", signals, None
     return "router", signals, None
 
@@ -1353,7 +1358,7 @@ def to_neutral(raw: dict) -> dict:
 
     Behind another router (``controller.mode`` ``ip_client``) the box is an access point and phone system in that router's
     network: no home network of its own (the network belongs to the other router's source or the scan), no internet
-    connection of its own (so no ``wan_down`` and no line state), and only its own wireless and LAN clients hang below it."""
+    connection of its own (so no ``wan_down``), and only its own wireless and LAN clients hang below it."""
     raw = raw if isinstance(raw, dict) else {}
     tree = _Tree(raw)
     hosts = _hosts(raw)
@@ -1364,7 +1369,7 @@ def to_neutral(raw: dict) -> dict:
     wl = _Wlan(raw)
     gnet = _guest_network(hosts, wl, net if net else _network(raw, tree.box_ip) if behind else None)
     devices = _devices(raw, tree, hosts, by_mac, net, wl, gnet)
-    internet = None if behind else _internet(raw)       # behind another router the line belongs to that router
+    internet = _internet(raw)
     clients_of = {}
     for d in devices:
         if d["parent"] and d["online"]:

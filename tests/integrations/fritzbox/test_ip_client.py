@@ -153,6 +153,27 @@ def test_the_mode_needs_the_router_elsewhere_or_two_signals(signals, mode):
     assert model.to_neutral(raw)["controller"]["mode"] == mode
 
 
+def test_the_internet_line_naming_another_router_is_a_signal_of_its_own():
+    """The line properties (XF4) say ``IP-Client`` as the kind of access: the box reaches the internet through another router."""
+    raw = raw_of(mesh=None)
+    raw["addr"] = fx.BOX_IP
+    raw["internet"] = {"link": {"access": "ip_client"}}
+    st = model.to_neutral(raw)
+    assert st["controller"]["mode"] == "ip_client" and "access_ip_client" in st["controller"]["mode_signals"]
+    assert not [n for n in st["networks"] if n["purpose"] == "lan"] and st["wans"] == []
+    raw["internet"] = {"link": {"access": "dsl"}}
+    assert model.to_neutral(raw)["controller"]["mode"] == "router"
+
+
+def test_only_the_line_read_still_tells_the_mode():
+    raw = raw_of()
+    for k in ("lan", "wans", "lan_mac"):
+        raw.pop(k)
+    raw["denied"] = ["lan", "wan"]
+    raw["internet"] = {"link": {"access": "dsl"}}
+    assert model.to_neutral(raw)["controller"]["mode"] == "router"
+
+
 def test_the_box_as_router_stays_what_it_was():
     st = model.to_neutral(raw_of())
     assert st["controller"]["mode"] == "router" and st["controller"]["mode_signals"] == []
@@ -360,7 +381,7 @@ def test_the_allow_list_stays_get_actions_only():
     for (_, _), actions in read.CALLS.items():
         assert all(a.startswith(("Get", "X_AVM-DE_Get")) for a in actions)
     for svc, table in read.ARG_CALLS.items():
-        assert all(a.startswith("Get") for a in table)
+        assert all(a.startswith(("Get", "X_AVM-DE_Get")) for a in table)
 
 
 # ---------------------------------------------------------------------------- night report, demo
