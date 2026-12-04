@@ -16,6 +16,7 @@ import glob
 import ipaddress
 import os
 import re
+import threading
 import time
 
 from . import classify
@@ -37,7 +38,7 @@ BUILTIN_SIGNS = {
     "mqtt": ({"port": 1883}, {"port": 8883}, {"mdns": "_mqtt._tcp"}),
 }
 # guide per kind of source: the text keys live under setup.guide.<guide>.* (steps 1..n)
-GUIDE_STEPS = {"hub": 4, "mqtt": 4, "snmp": 4, "nut": 4, "controller": 4, "hv": 4, "family": 4, "dns": 4, "apikey": 4, "ubus": 4, "tr064": 5, "rest": 4}
+GUIDE_STEPS = {"hub": 4, "mqtt": 4, "snmp": 4, "nut": 4, "controller": 4, "hv": 4, "family": 4, "dns": 4, "apikey": 4, "ubus": 4, "tr064": 6, "rest": 4}
 
 # result key of a connection test -> what the person should look at
 _REJECTED = ("auth_failed", "forbidden", "key_refused", "token_refused", "subscribe_denied")
@@ -269,6 +270,70 @@ def _prefill(kind: str, fam, dev: dict, port) -> dict:
     return {}
 
 
+# ---------------------------------------------------------------------- anonymous probe of recognised devices
+_PROBES: dict = {}                       # (family, ip) -> (scan stamp, result); each device is asked at most once per scan
+_PROBE_LOCK = threading.Lock()
+MAX_PROBES = 12                          # devices asked per call (a network has one or two such routers)
+
+
+def _scan_stamp(core):
+    st = core.scan_state or {}
+    return (st.get("id"), st.get("finished"))
+
+
+def _recognised(fam, dev: dict) -> bool:
+    return any(_sign_matches(s, dev) for s in fam.detect)
+
+
+def probe_boxes(core, families=None) -> int:
+    """Ask the devices the scan recognised as a family's device for what they tell without an account (the family's own
+    ``probe`` hook; never a sign-in). Each device is asked at most once per scan; nothing is asked in a network that was
+    not scanned. Returns the number of devices asked now. Blocking: call from a thread."""
+    from . import integrations as registry
+    fams = [f for f in (families if families is not None else registry.families(selectable_only=True)) if f.probe and f.detect]
+    stamp = _scan_stamp(core)
+    if not fams or stamp == (None, None) and not core.demo:
+        return 0
+    asked = 0
+    for dev in core.devices():
+        if dev.get("hidden") or asked >= MAX_PROBES:
+            continue
+        for fam in fams:
+            key = (fam.family, dev["ip"])
+            with _PROBE_LOCK:
+                row = _PROBES.get(key)
+            if row and row[0] == stamp:
+                continue
+            if core.demo:
+                if not dev.get("is_gateway"):
+                    continue
+            elif not _recognised(fam, dev):
+                continue
+            result = _load_probe(fam)(dev["ip"], demo=bool(core.demo))
+            asked += 1
+            with _PROBE_LOCK:
+                _PROBES[key] = (stamp, result)
+                while len(_PROBES) > 256:
+                    _PROBES.pop(next(iter(_PROBES)))
+    return asked
+
+
+def _load_probe(fam):
+    from . import integrations as registry
+    return registry._load(fam.probe)
+
+
+def _probe_result(fam, dev) -> dict:
+    with _PROBE_LOCK:
+        row = _PROBES.get((fam.family, dev["ip"]))
+    return row[1] if row else {}
+
+
+def reset_probes() -> None:
+    with _PROBE_LOCK:
+        _PROBES.clear()
+
+
 def suggestions(core, families=None) -> list:
     """Adapters that fit devices of the inventory, best first. Built from stored scan data only."""
     from . import integrations as registry
@@ -282,10 +347,16 @@ def suggestions(core, families=None) -> list:
         candidates += [(f.family, f, f.detect) for f in fams if f.detect]
         for kind, fam, signs in candidates:
             hits = [s for s in signs if _sign_matches(s, dev)]
-            if not hits:
+            probed = _probe_result(fam, dev) if fam is not None and fam.probe else {}
+            if not hits and not probed.get("seen"):
                 continue
             port = next((s["port"] for s in hits if "port" in s), None)
-            out.append(_suggestion(core, dev, kind, fam, hits, port, done))
+            sug = _suggestion(core, dev, kind, fam, hits, port, done)
+            if probed.get("seen"):          # what the box itself said without an account: the answer is the surest sign
+                sug["reasons"] = sug["reasons"] + list(probed.get("reasons") or [])
+                sug["facts"] = dict(probed.get("facts") or {})
+                sug["certainty"] = "sure"
+            out.append(sug)
         # SNMP at the gateway and at switches: by role, plus the answer to the optional "public" question
         role = dev.get("is_gateway") or dev.get("kind") in ("router", "switch")
         snmp_seen = "snmp" in (dev.get("sources") or [])

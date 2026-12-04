@@ -7980,5 +7980,15 @@
  "cmap.ui.zoom_out": "Zoom out",
  "cmap.ui.gesture_win": "Use Ctrl + scroll to move the map",
  "cmap.ui.gesture_mac": "Use ⌘ + scroll to move the map",
- "cmap.ui.gesture_touch": "Use two fingers to move the map"
+ "cmap.ui.gesture_touch": "Use two fingers to move the map",
+ "integ.detail.counters": "byte counters",
+ "integ.detail.link": "link",
+ "setup.guide.tr064.6": "Without a user Lanloom can still read the link and the two internet byte counters, if you switched on status information over UPnP: leave user and password empty. That is a separate, smaller kind of reading; the devices, the mesh and the model need the user above.",
+ "setup.reason.probe_box": "Home router {model}, system version {os}",
+ "setup.reason.probe_box_model": "Home router {model}",
+ "setup.reason.probe_remote_off": "Remote-control interface (TR-064) is off – switch on access for applications first",
+ "setup.reason.probe_remote_on": "Remote-control interface (TR-064) is on – create a user for Lanloom",
+ "setup.reason.probe_upnp": "Status information over UPnP is on – the internet counters work without an account (leave user and password empty)",
+ "source.family.upnp_off": "The box does not hand out status information over UPnP – switch it on in the box settings, or create a user",
+ "source.family.upnp_only": "Connected without an account (UPnP gateway: link and byte counters only)"
 }

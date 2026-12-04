@@ -64,6 +64,10 @@ class IntegrationManifest:
     prefill_scheme: str = "https"
     # the setup assistant's step-by-step guide (``setup.guide.<guide>.*``); empty = chosen from the capabilities
     guide: str = ""
+    # the setup assistant's anonymous look at a recognised device: ``lanloom.integrations.<family>.anon:<function>``,
+    # ``function(ip, demo=False)`` -> {"seen": bool, "reasons": [{"key", "params"}]}. Never a sign-in; the assistant
+    # asks only addresses it recognised by ``detect``, each at most once per scan.
+    probe: str = ""
 
     def validate(self) -> "IntegrationManifest":
         if not FAMILY_RE.match(self.family or ""):
@@ -79,6 +83,10 @@ class IntegrationManifest:
             mod, _, cls = spec.partition(":")
             if not mod.startswith(prefix) or not cls.isidentifier() or mod.rsplit(".", 1)[-1] != half:
                 raise ManifestError("%s half must be %s%s:<Class>" % (half, prefix, half))
+        if self.probe:
+            mod, _, fn = self.probe.partition(":")
+            if mod != prefix + "anon" or not fn.isidentifier():
+                raise ManifestError("probe must be %sanon:<function>" % prefix)
         if self.docs and self.docs != "docs/integrations/%s.md" % self.family:
             raise ManifestError("docs")
         if self.prefill_scheme not in ("http", "https") or (self.catalog and not re.fullmatch(r"[a-z][a-z0-9_]{1,31}", self.catalog)):

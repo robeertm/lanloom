@@ -76,15 +76,18 @@ def test_the_product_name_stays_in_the_adapter_not_in_the_core():
 def test_the_setup_assistant_recognises_the_family_by_its_gentle_signs():
     m = integrations.get("fritzbox")
     assert {"title": "fritz!box"} in [dict(d) for d in m.detect] and {"ssdp": "fritz!box"} in [dict(d) for d in m.detect]
-    assert m.guide == "tr064" and setup_assist.GUIDE_STEPS["tr064"] == 5 and m.prefill_scheme == "http"
+    assert m.guide == "tr064" and setup_assist.GUIDE_STEPS["tr064"] == 6 and m.prefill_scheme == "http"
 
 
 def test_the_guide_has_all_its_texts_in_every_language():
     base = Path(__file__).resolve().parents[3] / "lanloom" / "i18n"
     for lang in ("en", "de", "fr", "es", "nl", "it"):
         d = json.loads((base / ("%s.json" % lang)).read_text(encoding="utf-8"))
-        for n in range(1, 6):
+        for n in range(1, 7):
             assert d["setup.guide.tr064.%d" % n].strip()
+        for key in ("setup.reason.probe_box", "setup.reason.probe_box_model", "setup.reason.probe_remote_on", "setup.reason.probe_remote_off",
+                    "setup.reason.probe_upnp", "source.family.upnp_only", "source.family.upnp_off"):
+            assert d[key].strip(), (lang, key)
         for key in ("source.family.limited", "source.family.busy", "source.family.area.device", "source.family.area.lan",
                     "source.family.area.wan", "source.family.area.mesh", "integ.detail.denied"):
             assert d[key].strip(), (lang, key)
@@ -203,3 +206,20 @@ def test_demo_seeds_the_sample_router_into_the_reports(env, monkeypatch):
         lst = c.get("/api/reports").json()
         texts = [json.dumps(c.get("/api/reports/" + r["day"]).json()) for r in lst["reports"]]
         assert texts and any("night.home.title" in t and "night.home.hosts_new" in t for t in texts)
+
+
+def test_demo_assistant_shows_the_sample_home_router_without_traffic(env, monkeypatch):
+    """Demo: the assistant names the sample box with model, system version and the TR-064 state (no network traffic)."""
+    from lanloom.integrations.fritzbox import anon
+    monkeypatch.setattr(anon, "probe", lambda *a, **k: pytest.fail("the demo must not probe"))
+    monkeypatch.setenv("LANLOOM_DEMO_SEED", "1")
+    setup_assist.reset_probes()
+    with TestClient(create_app(config_mod.load()), base_url="http://lanloom.test") as c:
+        sign_in(c, env)
+        items = c.get("/api/setup/suggestions").json()["suggestions"]
+        home = [s for s in items if s["kind"] == "fritzbox"]
+        assert home and home[0]["certainty"] == "sure"
+        keys = [r["key"] for r in home[0]["reasons"]]
+        assert "setup.reason.probe_box" in keys and "setup.reason.probe_remote_on" in keys
+        assert home[0]["facts"]["model"] == "Sample Home Router HR-1"
+    setup_assist.reset_probes()

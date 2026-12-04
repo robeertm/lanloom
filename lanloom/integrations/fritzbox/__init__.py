@@ -15,6 +15,11 @@ repeater, which LAN port, which radio band), the box and its mesh devices with m
 network with its DHCP range, the wireless networks (band, channel, standard, guest access with client isolation and timer), the
 wireless clients (signal, rate, channel) and the state of the internet connection, and turns them into the neutral model
 (equipment, end devices, a network, plain checks) plus the topology observation the core merges with its other sources.
+
+Without an account (stage 0, user name and password left empty) it reads only what the UPnP gateway hands out to anyone
+in the home network when the box was told to transmit status information over UPnP: link properties and the two byte
+counters. That is a separate, plainly named kind of reading (``anon.READING``); the external address is not asked.
+``anon.probe`` is the setup assistant's look at a recognised box (model, FRITZ!OS, TR-064 on or off) - never a sign-in.
 """
 from .. import IntegrationManifest
 
@@ -33,8 +38,8 @@ CAPABILITIES = {
 # Plain settings and credentials of the read half (the integration dialog builds its form from these).
 FORM = (
     {"k": "url", "type": "url", "ph": "http://192.168.178.1", "req": True},
-    {"k": "username", "ph": "lanloom", "req": True},
-    {"k": "password", "secret": True, "type": "password", "req": True},
+    {"k": "username", "ph": "lanloom"},                  # both empty = the reading without an account (UPnP gateway counters only)
+    {"k": "password", "secret": True, "type": "password"},
     {"k": "allow_self_signed", "type": "checkbox"},
 )
 
@@ -52,4 +57,5 @@ MANIFEST = IntegrationManifest(
     detect=({"title": "fritz!box"}, {"ssdp": "fritz!box"}),
     prefill_scheme="http",
     guide="tr064",
+    probe="lanloom.integrations.fritzbox.anon:assistant_probe",
 )

@@ -582,6 +582,30 @@ def _devices(raw, tree: _Tree, hosts: list, by_mac: dict, net, wl: "_Wlan" = Non
     return out
 
 
+def _igd_wan(igd) -> list:
+    """The one internet entry of the reading without an account: only the link of the gateway is known, not the connection."""
+    link = igd.get("link")
+    if link is None:
+        return []
+    up = link == "up"
+    return [{"id": oid("w", "igd"), "name": "Internet", "type": "ip", "failover": None, "enabled": True,
+             "up": up, "link": up, "latency_ms": None, "loss": None, "device": None}]
+
+
+def igd_summary(igd) -> dict:
+    """What the UPnP gateway told without an account (link rate in bit/s, the two 32 bit byte counters); never the external address."""
+    igd = _d(igd)
+    out = {"reading": "upnp-no-account"}
+    for k in ("link", "access"):
+        if text(igd.get(k), 24):
+            out[k] = text(igd.get(k), 24)
+    for k in ("up_bps", "down_bps", "sent", "received"):
+        n = num(igd.get(k))
+        if isinstance(n, (int, float)) and n >= 0:
+            out[{"sent": "sent_bytes", "received": "received_bytes"}.get(k, k)] = int(n)
+    return out
+
+
 def _wans(raw) -> list:
     out, seen = [], set()
     for w in _list(raw.get("wans")):
@@ -636,6 +660,7 @@ def to_neutral(raw: dict) -> dict:
     tree = _Tree(raw)
     hosts = _hosts(raw)
     eq, by_mac = _equipment(raw, tree, hosts)
+    igd = _d(raw.get("igd"))
     net = _network(raw, tree.box_ip)
     wl = _Wlan(raw)
     gnet = _guest_network(hosts, wl, net)
@@ -647,7 +672,7 @@ def to_neutral(raw: dict) -> dict:
     for e in eq:
         e["stats"]["clients"] = clients_of.get(e["id"])
     state = {"v": 2, "zones": [], "networks": [n for n in (net, gnet) if n], "devices": devices, "equipment": eq, "ports": [],
-             "policies": [], "ssids": _ssids(wl, net, gnet), "dhcp_reservations": [], "port_forwards": [], "wans": _wans(raw), "vpn": [],
+             "policies": [], "ssids": _ssids(wl, net, gnet), "dhcp_reservations": [], "port_forwards": [], "wans": _wans(raw) or _igd_wan(igd), "vpn": [],
              "raw": [], "acl_digest": [], "allow": []}
     # the night report keeps no device list between nights (core drops ``devices``): the opaque ids are what it compares
     state["known_hosts"] = sorted(d["id"] for d in devices)[:MAX_ITEMS]
@@ -655,6 +680,8 @@ def to_neutral(raw: dict) -> dict:
     state["controller"] = {"version": tree.box_firmware or "", "class": CONTROLLER_CLASS, "apis": ["official"],
                            "site": None, "mesh_schema": tree.graph["schema"], "mesh": bool(tree.graph["root"]),
                            "segments": "home_guest"}      # the box separates a home and a guest network only: no VLAN
+    if igd:
+        state["controller"]["upnp"] = igd_summary(igd)
     return state
 
 

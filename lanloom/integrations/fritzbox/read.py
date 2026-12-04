@@ -53,7 +53,7 @@ import re
 import threading
 import time
 
-from . import CAPABILITIES, model
+from . import CAPABILITIES, anon, model
 from .. import capabilities
 from ..credentials import Secret
 from ..transport import Forbidden, Transport, TransportError, read_allowlist
@@ -160,12 +160,18 @@ class FritzboxReader:
         self._base = "%s://%s:%d" % (scheme, self._host, port)
         self._user = str(username or "").strip()
         self._secret = _secret(password)
-        if not self._user or not self._secret:
+        # stage 0: neither a user nor a password = the reading without an account (UPnP gateway counters only)
+        self._upnp_only = not self._user and not self._secret
+        if not self._upnp_only and (not self._user or not self._secret):
             raise SourceError("source.family.config", "user name and password are needed")
-        if not USER_RE.match(self._user):
+        if not self._upnp_only and not USER_RE.match(self._user):
             raise SourceError("source.family.config", "user name invalid")
-        self._t = Transport(self._base, ALLOW, allow_self_signed=bool(allow_self_signed), timeout=timeout,
-                            digest=lambda: (self._user, self._secret.reveal()))
+        if self._upnp_only:
+            self._base = "%s://%s:%d" % ("http", self._host, anon.PORT if port in (49000, 49443) else port)   # the gateway services are plain http
+            self._t = Transport(self._base, anon.ALLOW, timeout=timeout)
+        else:
+            self._t = Transport(self._base, ALLOW, allow_self_signed=bool(allow_self_signed), timeout=timeout,
+                                digest=lambda: (self._user, self._secret.reveal()))
         self._lkey = _key(self._host, self._user, self._secret.reveal())
         self.interval = max(5.0, float(interval))
         self.full_interval = max(self.interval, float(full_interval))
@@ -387,6 +393,11 @@ class FritzboxReader:
     def collect(self, light: bool = False) -> dict:
         """Blocking: every reply this poll could get (keys see ``model``). Call from a thread."""
         self._unusable = set()
+        if self._upnp_only:
+            raw = {"igd": self._igd(), "denied": []}
+            self.last_areas = ("igd",)
+            self._seen = True
+            return raw
         raw = {"hosts": self._hosts()}
         if light and self._mesh_denied:
             mesh = None                                 # the rights do not change between two polls: asked again on the next full one
@@ -404,6 +415,26 @@ class FritzboxReader:
         self.unusable_areas = tuple(sorted(self._unusable))
         self._seen = True
         return raw
+
+    def _igd(self) -> dict:
+        """Stage 0: link properties and byte counters of the UPnP gateway (no account). The 503 brake and the pauses apply."""
+        self._before()
+        try:
+            out = anon.read_igd(self._t)
+        except Forbidden:
+            raise SourceError("source.family.refused", "request outside the allow-list") from None
+        except TransportError as exc:
+            if exc.detail == "busy":
+                self._brake()
+            raise SourceError("source.family.unreachable" if exc.key.endswith("unreachable") else "source.family.protocol") from None
+        self._relieve()
+        if not out:
+            raise SourceError("source.family.upnp_off", "the box offers no status information over UPnP")
+        return out
+
+    @property
+    def upnp_only(self) -> bool:
+        return self._upnp_only
 
     @property
     def denied_areas(self) -> tuple:
@@ -434,6 +465,8 @@ class FritzboxReader:
 
     async def poll(self, light: bool = False) -> list:
         raw = await asyncio.to_thread(self.collect, light)
+        if self._upnp_only:
+            return [self.config_event(raw)]             # nothing to say about the topology without an account
         events = [model.topology_event(raw, now())]
         if not light:
             events.append(self.config_event(raw))
@@ -450,7 +483,9 @@ class FritzboxReader:
                 if full:
                     last_full = time.monotonic()
                 denied = self.denied_areas
-                if denied:                    # running, but the account may not read everything: say what is missing
+                if self._upnp_only:
+                    await status.set(emit_, True, "source.family.upnp_only")
+                elif denied:                    # running, but the account may not read everything: say what is missing
                     await status.set(emit_, True, "source.family.limited", {"areas": ",".join(denied)})
                 else:
                     await status.set(emit_, True, "source.family.ok")
@@ -462,6 +497,8 @@ class FritzboxReader:
         async def probe():
             raw = await asyncio.to_thread(self.collect, False)
             st = model.to_neutral(raw)
+            if self._upnp_only:
+                return {"link": raw["igd"].get("link"), "counters": "sent" in raw["igd"] or "received" in raw["igd"]}
             box = next((e for e in st["equipment"] if e.get("kind") == "router"), None) or {}
             out = {"version": st["controller"]["version"] or None, "model": (raw.get("info") or {}).get("model") or box.get("model"),
                    "devices": len(st["devices"]), "equipment": len(st["equipment"]), "mesh": st["controller"]["mesh"]}
@@ -477,4 +514,6 @@ class FritzboxReader:
         side cannot send a change in any case."""
         if not self._seen:
             return "unknown"
+        if self._upnp_only:
+            return "none"
         return "partial" if self.denied_areas else "full"

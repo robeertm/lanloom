@@ -7980,5 +7980,15 @@
  "cmap.ui.zoom_out": "Zoom arrière",
  "cmap.ui.gesture_win": "Utilisez Ctrl + défilement pour déplacer la carte",
  "cmap.ui.gesture_mac": "Utilisez ⌘ + défilement pour déplacer la carte",
- "cmap.ui.gesture_touch": "Utilisez deux doigts pour déplacer la carte"
+ "cmap.ui.gesture_touch": "Utilisez deux doigts pour déplacer la carte",
+ "integ.detail.counters": "compteurs d'octets",
+ "integ.detail.link": "liaison",
+ "setup.guide.tr064.6": "Sans compte, Lanloom peut quand même lire la liaison et les deux compteurs d'octets d'Internet si tu as activé les informations d'état via UPnP : laisse l'utilisateur et le mot de passe vides. C'est une lecture à part, plus limitée ; les appareils, le maillage et le modèle demandent le compte ci-dessus.",
+ "setup.reason.probe_box": "Routeur domestique {model}, version système {os}",
+ "setup.reason.probe_box_model": "Routeur domestique {model}",
+ "setup.reason.probe_remote_off": "L'interface de commande à distance (TR-064) est désactivée – active d'abord l'accès pour les applications",
+ "setup.reason.probe_remote_on": "L'interface de commande à distance (TR-064) est active – crée un compte pour Lanloom",
+ "setup.reason.probe_upnp": "Les informations d'état via UPnP sont actives – les compteurs Internet fonctionnent sans compte (laisse l'utilisateur et le mot de passe vides)",
+ "source.family.upnp_off": "La box ne fournit pas d'informations d'état via UPnP – active-les dans les réglages de la box ou crée un compte",
+ "source.family.upnp_only": "Connecté sans compte (passerelle UPnP : liaison et compteurs d'octets seulement)"
 }

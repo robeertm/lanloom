@@ -828,6 +828,7 @@ def create_app(cfg=None, store: Optional[Store] = None) -> FastAPI:
     @app.get("/api/setup/suggestions")
     async def setup_suggestions():
         from . import integrations as registry
+        await asyncio.to_thread(setup_assist.probe_boxes, state.core)       # recognised boxes tell their model without an account, once per scan
         items = await asyncio.to_thread(setup_assist.suggestions, state.core)
         fams = {f.family: f for f in registry.families(selectable_only=True)}
         for s in items:                      # the dialog form of a family comes from the registry (same as /api/integrations)

@@ -41,7 +41,7 @@ Administrators additionally:
   turns into *Cancel*. *Last scan* names the last finished scan; a stopped scan does not replace it. The switch *Look at known
   services and web interfaces every 3 minutes* (on by default) turns the [service probe](../SERVICES.md) off.
 - **Connections** - the hub, MQTT broker, SNMP, switch controller, DNS filters and device-family adapters. Credentials are stored
-  encrypted and never shown again. *Test connection* checks before you save.
+  encrypted and never shown again. *Test connection* checks before you save. For a home router the setup assistant first reads what the router tells without any account (model, system version, whether its remote-control interface is on) and says how to create a user; a router that hands out status information over UPnP can also be added with user and password left empty, which reads only the link and the two internet byte counters.
 - **Set up again** - starts the setup assistant over, or the demo.
 - **Appearance** - speed unit (bytes or bits) next to language and theme, the switch *Show received and sent apart* (off
   by default; see [Map](map.md)), and the switch *Take the background noise out of

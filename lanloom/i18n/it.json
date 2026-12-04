@@ -7980,5 +7980,15 @@
  "cmap.ui.zoom_out": "Riduci",
  "cmap.ui.gesture_win": "Usate Ctrl + scorrimento per spostare la mappa",
  "cmap.ui.gesture_mac": "Usate ⌘ + scorrimento per spostare la mappa",
- "cmap.ui.gesture_touch": "Usate due dita per spostare la mappa"
+ "cmap.ui.gesture_touch": "Usate due dita per spostare la mappa",
+ "integ.detail.counters": "contatori di byte",
+ "integ.detail.link": "collegamento",
+ "setup.guide.tr064.6": "Senza utente Lanloom può comunque leggere il collegamento e i due contatori di byte di internet, se hai attivato le informazioni di stato via UPnP: lascia vuoti utente e password. È una lettura separata e più limitata; dispositivi, mesh e modello richiedono l'utente indicato sopra.",
+ "setup.reason.probe_box": "Router domestico {model}, versione di sistema {os}",
+ "setup.reason.probe_box_model": "Router domestico {model}",
+ "setup.reason.probe_remote_off": "L'interfaccia di controllo remoto (TR-064) è disattivata: attiva prima l'accesso per le applicazioni",
+ "setup.reason.probe_remote_on": "L'interfaccia di controllo remoto (TR-064) è attiva: crea un utente per Lanloom",
+ "setup.reason.probe_upnp": "Le informazioni di stato via UPnP sono attive: i contatori internet funzionano senza account (lascia vuoti utente e password)",
+ "source.family.upnp_off": "La box non fornisce informazioni di stato via UPnP: attivale nelle impostazioni della box o crea un utente",
+ "source.family.upnp_only": "Connesso senza account (gateway UPnP: solo collegamento e contatori di byte)"
 }

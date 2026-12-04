@@ -15,6 +15,14 @@ What you get:
 
 Never kept: the serial number, the device log (the reply that carries it is read and dropped), passwords and keys (the network key of a wireless network is never asked), the external address, VPN details. Hardware addresses are only used to match devices in the topology; in the configuration view every object has an opaque id.
 
+## Before any account: what the scan finds out
+
+When the scan recognises a FRITZ!Box, the setup assistant asks it - **without any user or password** - for the two device descriptions every box hands out (`/tr64desc.xml` and `/igddesc.xml` on port 49000) and for one call that answers without a sign-in (`GetSecurityPort`). The suggestion then reads, for example, *Home router <model>, system version 7.57 · Remote-control interface (TR-064) is on – create a user for Lanloom*. When TR-064 is off it says to switch on **Allow access for applications** first. Rules: only addresses the scan recognised as such a box, only private addresses, each box at most once per scan, from a fixed positive list (`lanloom/integrations/fritzbox/anon.py`, `ALLOW`), and never a sign-in attempt - there is no credential in that code path at all. The field names are those of the AVM descriptions (`modelName`, the `systemVersion`/`Display` extension, the service list; `IGD_v1.pdf` for the gateway services).
+
+## Reading without an account (UPnP gateway)
+
+If you switched on **Transmit status information over UPnP** you can add the connection with **user name and password left empty**. Lanloom then reads only what the box's UPnP gateway hands out to anyone in the home network: the link (up or down, the maximum rates) and the two byte counters of the internet connection (`WANCommonIFC1`: `GetCommonLinkProperties`, `GetTotalBytesSent`, `GetTotalBytesReceived`). This is a separate, smaller kind of reading, shown as *Connected without an account*: no devices, no mesh, no model. The counters are 32 bit and wrap (and restart with a new dial-in); Lanloom counts a wrap once and a restart as nothing. The external address is never asked. If the box does not offer status information over UPnP the connection says so and asks you to switch it on or to create a user.
+
 ## Create a user for Lanloom
 
 1. Open the box's web page and sign in. Under **Home Network → Network → Network Settings** switch on both **Allow access for applications** (TR-064) and **Transmit status information over UPnP**. Without the first the box answers nothing on the TR-064 port.
@@ -69,6 +77,8 @@ Exactly one code path sends requests, through an allow-list that is checked befo
 The box asks for HTTP digest authentication on the calls; Lanloom answers the challenge and reuses it. The box delays sign-ins after wrong passwords, so a refused sign-in pauses every further attempt for **15 minutes**, and sign-ins answered from a fresh challenge are capped at 60 an hour.
 
 **When the box says "service unavailable" (HTTP 503)** it asks the client to slow down (AVM's description: it may answer 503 instead of 401 when one client sends too many unauthenticated requests). Lanloom then pauses **1 minute, then 5, then 15** (every further 503 in a row stays at 15; one answer starts the steps over). A 503 is never counted as a refused sign-in, so it never starts the 15-minute password pause. While paused Lanloom sends nothing. **A box that answers but not with anything usable** (UPnP error `714` entry not found, `820` internal error, or a request for a second factor, `866` to `868`) leaves the area out and the poll goes on; nothing is aborted for it.
+
+The anonymous half has its own, shorter list (`anon.py`, `ALLOW`): `GET /tr64desc.xml`, `GET /igddesc.xml`, `GetSecurityPort` (DeviceInfo) and the three gateway actions above. `GetExternalIPAddress` is not in it.
 
 What Lanloom never asks, whatever the account may do: the keys and passwords of the wireless networks (`GetSecurityKeys` is not in the table, and a test fails if a call that could return a key is added), the call list and phone book, the device log and system log, smart home devices, configuration files, and the box's undocumented web pages. The table above is the complete list; a test fails if anything else is added to it.
 

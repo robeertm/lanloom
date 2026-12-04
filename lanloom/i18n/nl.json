@@ -7980,5 +7980,15 @@
  "cmap.ui.zoom_out": "Uitzoomen",
  "cmap.ui.gesture_win": "Gebruik Ctrl + scrollen om de kaart te verplaatsen",
  "cmap.ui.gesture_mac": "Gebruik ⌘ + scrollen om de kaart te verplaatsen",
- "cmap.ui.gesture_touch": "Gebruik twee vingers om de kaart te verplaatsen"
+ "cmap.ui.gesture_touch": "Gebruik twee vingers om de kaart te verplaatsen",
+ "integ.detail.counters": "bytetellers",
+ "integ.detail.link": "verbinding",
+ "setup.guide.tr064.6": "Zonder gebruiker kan Lanloom nog steeds de verbinding en de twee internet-bytetellers lezen, als je statusinformatie via UPnP hebt aangezet: laat gebruiker en wachtwoord leeg. Dat is een aparte, kleinere manier van lezen; apparaten, mesh en model hebben de gebruiker van hierboven nodig.",
+ "setup.reason.probe_box": "Thuisrouter {model}, systeemversie {os}",
+ "setup.reason.probe_box_model": "Thuisrouter {model}",
+ "setup.reason.probe_remote_off": "De afstandsbedieningsinterface (TR-064) staat uit – zet eerst de toegang voor toepassingen aan",
+ "setup.reason.probe_remote_on": "De afstandsbedieningsinterface (TR-064) staat aan – maak een gebruiker voor Lanloom aan",
+ "setup.reason.probe_upnp": "Statusinformatie via UPnP staat aan – de internettellers werken zonder account (laat gebruiker en wachtwoord leeg)",
+ "source.family.upnp_off": "De box geeft geen statusinformatie via UPnP – zet dit aan in de box-instellingen of maak een gebruiker aan",
+ "source.family.upnp_only": "Verbonden zonder account (UPnP-gateway: alleen verbinding en bytetellers)"
 }

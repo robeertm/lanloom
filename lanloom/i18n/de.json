@@ -7980,5 +7980,15 @@
  "cmap.ui.zoom_out": "Verkleinern",
  "cmap.ui.gesture_win": "Mit Strg + Scrollen bewegen Sie die Karte",
  "cmap.ui.gesture_mac": "Mit ⌘ + Scrollen bewegen Sie die Karte",
- "cmap.ui.gesture_touch": "Mit zwei Fingern bewegen Sie die Karte"
+ "cmap.ui.gesture_touch": "Mit zwei Fingern bewegen Sie die Karte",
+ "integ.detail.counters": "Byte-Zähler",
+ "integ.detail.link": "Verbindung",
+ "setup.guide.tr064.6": "Ohne Konto liest Lanloom trotzdem die Verbindung und die beiden Internet-Byte-Zähler, wenn du die Statusinformationen über UPnP eingeschaltet hast: Benutzer und Passwort leer lassen. Das ist eine eigene, kleinere Lesart; Geräte, Mesh und Modell brauchen das Konto von oben.",
+ "setup.reason.probe_box": "Heimrouter {model}, Systemversion {os}",
+ "setup.reason.probe_box_model": "Heimrouter {model}",
+ "setup.reason.probe_remote_off": "Fernsteuer-Schnittstelle (TR-064) ist aus – schalte zuerst den Zugriff für Anwendungen ein",
+ "setup.reason.probe_remote_on": "Fernsteuer-Schnittstelle (TR-064) ist an – lege ein Konto für Lanloom an",
+ "setup.reason.probe_upnp": "Statusinformationen über UPnP sind an – die Internet-Zähler gehen ganz ohne Konto (Benutzer und Passwort leer lassen)",
+ "source.family.upnp_off": "Die Box gibt keine Statusinformationen über UPnP heraus – schalte sie in den Box-Einstellungen ein oder lege ein Konto an",
+ "source.family.upnp_only": "Verbunden ohne Konto (UPnP-Gateway: nur Verbindung und Byte-Zähler)"
 }

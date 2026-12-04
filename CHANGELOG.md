@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- FRITZ!Box connection: **the setup assistant recognises the box before any account exists.** For a device the scan recognised as such a box, Lanloom now reads the box's two public device descriptions (`/tr64desc.xml`, `/igddesc.xml`, port 49000) and one call that answers without a sign-in, and the suggestion names the model, the FRITZ!OS version and whether TR-064 is on or off ("create a user for Lanloom" or "switch on access for applications first"). Only recognised boxes at private addresses are asked, each at most once per scan, from a fixed positive list, and never with a sign-in attempt. New texts in all six languages; the sample network shows a sample home router in the assistant. No affiliation or endorsement.
+- FRITZ!Box connection: **reading without an account (UPnP gateway).** With user name and password left empty, and status information over UPnP switched on in the box, the connection reads the link and the two internet byte counters from the gateway - a separate, plainly named kind of reading, shown as "Connected without an account". The external address is not asked. The read allow-lists stay *get* only; a test pins what is never asked (keys, passwords, call list, logs, smart home, configuration files, `data.lua`). Guide step 6 and the handbook page explain both.
+
 ## [1.73.0] – 2026-12-04
 
 ### Added
