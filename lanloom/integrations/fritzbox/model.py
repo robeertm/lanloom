@@ -937,7 +937,8 @@ def _equipment(raw, tree: _Tree, hosts: list) -> tuple:
     box_name = text(info.get("model"), 48) or (g["nodes"][tree.own]["name"] if tree.own else None) or "?"
     offered = flags.get(tree.own) if tree.own else None
     router = tree.mode != "ip_client"
-    out = [{"id": box_id, "name": box_name, "kind": "router" if router else "ap", "function": "router" if router else "ap_phone",
+    out = [{"id": box_id, "host_id": oid("c", tree.box_mac) if tree.box_mac else None, "name": box_name,
+            "kind": "router" if router else "ap", "function": "router" if router else "ap_phone",
             "model": tree.box_model, "firmware": tree.box_firmware,
             "mgmt_ip": tree.box_ip, "online": True, "pending": False, "uplink": None,
             "update_available": offered[0] if offered else None, "update_version": offered[1] if offered else None,
@@ -966,7 +967,7 @@ def _equipment(raw, tree: _Tree, hosts: list) -> tuple:
         if link and facts:
             link.update({k: v for k, v in (("rate_down", facts.get("down")), ("rate_up", facts.get("up")),
                                            ("signal", facts.get("signal"))) if v is not None})
-        out.append({"id": by_mac[mac], "name": n["name"] or n["model"] or "?", "kind": "switch" if n["switch"] else "ap",
+        out.append({"id": by_mac[mac], "host_id": oid("c", mac), "name": n["name"] or n["model"] or "?", "kind": "switch" if n["switch"] else "ap",
                     "function": "switch" if n["switch"] else "mesh_master" if uid == tree.root else "ap",
                     "model": n["model"], "firmware": n["firmware"], "mgmt_ip": n["ip"], "online": online, "pending": False,
                     "uplink": link, "update_available": offered[0] if offered else None,
@@ -1468,3 +1469,97 @@ def topology_event(raw: dict, t: float) -> dict:
             row["link_kbps"] = rates
         clients.append(row)
     return {"type": "topology", "source": "controller", "t": t, "devices": _unique(devices, 1000), "clients": _unique(clients, MAX_ITEMS)}
+
+
+# ---------------------------------------------------------------------------- several connections of one mesh
+def _lead_rank(state: dict, index: int) -> tuple:
+    """Which connection leads a group: the mesh master first, then a box that is the router of its network, then the one that
+    sees the most mesh devices; the first configured one on a tie."""
+    ctl = state.get("controller") or {}
+    return (ctl.get("mesh_role") == "master", ctl.get("mode") == "router", len(state.get("equipment") or []), -index)
+
+
+def lead(entries: list) -> list:
+    """Several connections of the family that see the same devices (a box and a repeater with a TR-064 interface of its own,
+    two boxes coupled in one mesh or one behind the other): one leads, the others show only what the leading one does not.
+
+    ``entries`` are ``{"key", "name", "state"}`` in the order of the connections; the result is the list of states in the same
+    order - the leading one and every connection that overlaps none unchanged (the same object), a following one as a new
+    dict with ``controller.led_by`` (the leading connection's name) and without the equipment, ports, networks, wireless
+    networks, devices and checks the leading one already shows. A device both list stays with the one it really hangs on:
+    the leading connection's row when it is attached and not a guess, else the following one's (and the leading one's row is
+    dropped then). Connections overlap when they share a network device or one's box is a device of the other. Pure."""
+    states = [e.get("state") if isinstance(e, dict) and isinstance(e.get("state"), dict) else None for e in entries or []]
+    out = list(states)
+    # a network device is also known by the id it has as a host (``host_id``): one connection's box is another one's host
+    eqs = [{y for x in s.get("equipment") or [] if isinstance(x, dict) for y in (x.get("id"), x.get("host_id")) if y} if s else set()
+           for s in states]
+    devs = [{x["id"] for x in s.get("devices") or [] if isinstance(x, dict)} if s else set() for s in states]
+    n = len(states)
+    group = list(range(n))                                     # union-find over overlapping connections
+
+    def root(i):
+        while group[i] != i:
+            group[i] = group[group[i]]
+            i = group[i]
+        return i
+
+    for i in range(n):
+        for j in range(i + 1, n):
+            if not states[i] or not states[j]:
+                continue
+            if eqs[i] & eqs[j] or eqs[i] & devs[j] or eqs[j] & devs[i] or devs[i] & devs[j]:
+                group[root(j)] = root(i)
+    members = {}
+    for i in range(n):
+        if states[i]:
+            members.setdefault(root(i), []).append(i)
+    for idx in members.values():
+        if len(idx) < 2:
+            continue
+        lead_i = max(idx, key=lambda i: _lead_rank(states[i], i))
+        lead_state = dict(states[lead_i])
+        lead_devs = {d["id"]: d for d in lead_state.get("devices") or [] if isinstance(d, dict)}
+        taken = set()                                          # device ids a following connection keeps (dropped from the leader)
+        for i in idx:
+            if i == lead_i:
+                continue
+            out[i] = _follow(states[i], lead_state, lead_devs, eqs[lead_i], taken, entries[lead_i].get("name"))
+        follow_eq = set().union(*(eqs[i] for i in idx if i != lead_i))
+        taken |= {d.get("id") for d in lead_state.get("devices") or [] if d.get("id") in follow_eq}   # a following box is equipment
+        if taken:
+            lead_state["devices"] = [d for d in lead_state.get("devices") or [] if d.get("id") not in taken]
+            lead_state["known_hosts"] = sorted(set(lead_state.get("known_hosts") or []) - taken)
+            out[lead_i] = lead_state
+    return out
+
+
+def _attached(d: dict) -> bool:
+    return bool(d.get("parent")) and not d.get("guessed") and not d.get("seen_only")
+
+
+def _follow(st: dict, lead_state: dict, lead_devs: dict, lead_eq: set, taken: set, lead_name) -> dict:
+    """A following connection's state without what the leading one shows (see ``lead``)."""
+    eq = [e for e in st.get("equipment") or [] if e.get("id") not in lead_eq]
+    eq_ids = {e["id"] for e in eq}
+    devices = []
+    for d in st.get("devices") or []:
+        other = lead_devs.get(d.get("id"))
+        if d.get("id") in lead_eq:
+            continue                                           # the leading connection shows it as a network device
+        if other is None:
+            devices.append(d)
+        elif _attached(d) and not _attached(other) and d.get("parent") in eq_ids:
+            devices.append(d)
+            taken.add(d["id"])
+    ports = [p for p in st.get("ports") or [] if p.get("device") in eq_ids]
+    lead_nets = {x.get("id") for x in lead_state.get("networks") or []} | {x.get("cidr") for x in lead_state.get("networks") or []}
+    nets = [x for x in st.get("networks") or [] if x.get("id") not in lead_nets and x.get("cidr") not in lead_nets]
+    lead_ssids = {x.get("id") for x in lead_state.get("ssids") or []}
+    ssids = [x for x in st.get("ssids") or [] if x.get("id") not in lead_ssids]
+    keep = eq_ids | {p["id"] for p in ports} | {x["id"] for x in nets} | {x["id"] for x in ssids} | \
+        {w.get("id") for w in st.get("wans") or []} | set(AREAS_DENIED)
+    findings_ = [f for f in st.get("findings") or [] if f.get("subject") in keep]
+    ctl = dict(st.get("controller") or {}, led_by=text(lead_name, 64) or "?")
+    return dict(st, equipment=eq, devices=devices, ports=ports, networks=nets, ssids=ssids, findings=findings_, controller=ctl,
+                known_hosts=sorted(d["id"] for d in devices)[:MAX_ITEMS])

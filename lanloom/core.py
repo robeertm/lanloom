@@ -2594,6 +2594,42 @@ class Core:
         for integ_id, entry in sorted(self.live_cfg.items()):
             if now - entry["t"] <= max_age_s and integ_id in names:
                 out.append(dict(entry, key="int:%d" % integ_id, name=names[integ_id], age_s=int(now - entry["t"])))
+        return self._lead_families(out)
+
+    def _lead_families(self, out: list) -> list:
+        """Several connections of one family that see the same devices (a box and a repeater with an interface of its own):
+        the family's translation module picks the one that leads (``lead()``), the others show only what it does not - no
+        device twice. Families without ``lead()`` stay as they are. Remembered per set of readings (the views ask often)."""
+        from . import integrations
+        by_family = {}
+        for i, e in enumerate(out):
+            by_family.setdefault(e.get("family"), []).append(i)
+        cache = getattr(self, "_lead_cache", None)
+        if cache is None:
+            cache = self._lead_cache = {}
+        for family, idx in by_family.items():
+            if len(idx) < 2 or not family:
+                continue
+            try:
+                lead = getattr(integrations.load_model(family), "lead", None)
+            except (KeyError, ImportError):
+                lead = None
+            if lead is None:
+                continue
+            sig = (family, tuple((out[i]["key"], out[i]["name"], id(out[i]["state"]), out[i]["t"]) for i in idx))
+            states = cache.get(sig)
+            if states is None:
+                try:
+                    states = lead([{"key": out[i]["key"], "name": out[i]["name"], "state": out[i]["state"]} for i in idx])
+                except Exception:
+                    log.exception("joining the connections of one family failed")
+                    continue
+                if len(cache) > 32:
+                    cache.clear()
+                cache[sig] = states
+            for i, st in zip(idx, states):
+                if st is not out[i]["state"]:
+                    out[i] = dict(out[i], state=st)
         return out
 
     def _add_bytes(self, trace: str, b0: int, b1: int) -> None:
