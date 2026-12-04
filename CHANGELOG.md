@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.75.1] – 2026-12-04
+
+1.74.0 and 1.75.0 below were not released on their own; they are part of this release.
+
 ### Fixed
 - Setup assistant: the reason chips of an adapter suggestion (for example the two sentences about the remote-control interface and the status information of a home router) wrap inside their chip; on a phone they pushed the page 350 px wide. The outage note on a phone keeps its icon at the first line when the sentence runs over several lines.
 
