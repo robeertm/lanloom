@@ -36,8 +36,8 @@ Switching to it is a point in the nightly report; so is a night on it.
 
 ### The line itself (kind of access, line values, throughput)
 
-Read from the `internet` part of a controller family's state (`lanloom/controlroom/inet.py`; today the home-router family fills it, see
-[the connection's guide](integrations/fritzbox.md)): `access` (dsl, fiber, cable, ethernet, mobile, ip_client), `link` (rates), `dsl`, `fiber`,
+Read from the `internet` part of a controller family's state (`lanloom/controlroom/inet.py`; today the home-router family fills it, see its
+integration guide): `access` (dsl, fiber, cable, ethernet, mobile, ip_client), `link` (rates), `dsl`, `fiber`,
 `flow` (throughput in bit/s with its `source`, monitor or counters) and `ipv6`. A gateway that tells nothing of its line shows no card; a cable line shows its kind only. Nothing identifying is in that part: no external address, no serial numbers, no PON or ONU numbers.
 
 * **Ring:** one row per five-minute slot for seven days (`inet_ring`: throughput down and up, noise margin down and up, line rate down and up,
