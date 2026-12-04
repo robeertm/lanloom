@@ -177,7 +177,7 @@ def test_the_report_is_the_same_every_time_it_is_built(tmp_path):
 
 # ---------------------------------------------------------------------------------------------------- texts
 VARS = {"from_at": at(16, 3, 12), "to_at": at(16, 3, 26), "len_dur": 840, "when_at": at(16, 5, 0), "last_at": at(15, 2, 0), "name": "Sample",
-        "n": 2, "chains": 3}
+        "n": 2, "chains": 3, "pct": 20, "drop": 4.5, "low": 3.1}
 
 
 def strings(lang):
@@ -211,8 +211,9 @@ def test_every_report_key_renders_without_leftovers(lang):
 
 @pytest.mark.parametrize("lang", ["en", "de"])
 def test_the_variables_the_code_delivers_fill_every_placeholder(lang):
-    """Placeholders in the texts must be covered by what report.py really passes (from/to/len/when/last/name/n/chains)."""
+    """Placeholders in the texts must be covered by what report.py really passes (from/to/len/when/last/name/n/chains/pct/drop/low)."""
     placeholders = set()
     for key in report_keys():
         placeholders |= set(re.findall(r"\{(\w+)\s*[,}]", strings(lang)[key]))
-    assert placeholders <= {"from", "to", "len", "when", "last", "name", "n", "chains"}, placeholders - {"from", "to", "len", "when", "last", "name", "n", "chains"}
+    delivered = {"from", "to", "len", "when", "last", "name", "n", "chains", "pct", "drop", "low"}      # pct, drop, low: the line of the gateway (XF4)
+    assert placeholders <= delivered, placeholders - delivered

@@ -97,6 +97,7 @@ def seed(core, now: float) -> None:
                              round(11 + 3.0 * math.sin(t / 1100.0) - (6 if t < _T0 - 2 * 3600 else 0), 1))
                             for t in [now - 6 * 3600 + 60 * i for i in range(6 * 60 - 1)]])     # six hours of invented signal, a weaker stretch before the cell change
     core.store.set_setting("cellular_masts", MASTS)
+    _seed_line(core, now)
     if core.store.get_setting("demo_controlroom_seeded", False):
         return
     core.store.set_setting("demo_controlroom_seeded", True)
@@ -135,6 +136,24 @@ def seed(core, now: float) -> None:
     bk.report_run("photo-archive", True, size=380 * 2 ** 30, duration_s=26000, now=now - 12 * day)
     bk.report_progress("nightly-sync", 62.0, now=now - 600)
     bk.set_restore_checked("offsite-copy", now - 40 * day, now)
+
+
+def _seed_line(core, now: float) -> None:
+    """A week of the sample home router's line (XF4, only when the ring is empty): throughput with a day rhythm, a steady margin,
+    one resync two days ago."""
+    from .controlroom import inet as inet_mod
+    if core.store.one("SELECT slot FROM inet_ring LIMIT 1"):
+        return
+    cur = int(now // inet_mod.SLOT_S)
+    for s in range(cur - 7 * 86400 // inet_mod.SLOT_S, cur):
+        t = s * inet_mod.SLOT_S
+        day = 0.5 + 0.5 * math.sin((t % 86400) / 86400 * 2 * math.pi - 2.2)
+        jitter = math.sin(t / 611.0) * 0.5 + math.sin(t / 97.0) * 0.5
+        retrain = 2 if t < now - 2 * 86400 else 3
+        core.store.execute(
+            "INSERT OR REPLACE INTO inet_ring(slot, access, rx, tx, snr_d, snr_u, rate_d, rate_u, level, retrain) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (s, "dsl", round(4e6 + 38e6 * day * (0.8 + 0.2 * jitter)), round(0.8e6 + 4.5e6 * day * (0.8 + 0.2 * jitter)),
+             round(7.1 + 0.25 * jitter, 1), round(6.2 + 0.2 * jitter, 1), 108e6, 38e6, None, retrain))
 
 
 def tick(core, now: float, el: float) -> None:

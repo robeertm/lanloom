@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import backups as backups_mod
-from . import cellbook, cellmap, cellular, nas as nas_mod, ups as ups_mod, wan as wan_mod
+from . import cellbook, cellmap, cellular, inet as inet_mod, nas as nas_mod, ups as ups_mod, wan as wan_mod
 from .levels import ORDER, freshness, item, num, worst
 
 log = logging.getLogger("lanloom")
@@ -32,6 +32,7 @@ class ControlRoom:
         self.core = core
         self.clock = clock
         self.wan = wan_mod.WanWatch(core, clock)
+        self.inet = inet_mod.InternetBook(core, clock)       # the line itself: DSL / optical figures, throughput, a ring of readings
         self.ups = ups_mod.UpsBook(core, clock)
         self.backups = backups_mod.BackupWatch(core, clock)
         self.cells = cellbook.CellBook(core, clock)
@@ -48,6 +49,7 @@ class ControlRoom:
             try:
                 await self.wan.probe_if_due()
                 self.wan.step()
+                self.inet.sample(self.clock())
                 self.backups.chains()           # keeps the run tracker current (progress, learned duration)
                 now = self.clock()
                 self.cells.sample(cellular.cards(self.core, now, False), now)       # the signal line of every mobile modem (memory only)
@@ -134,7 +136,7 @@ class ControlRoom:
             lines.append(item("cr.sw.offline", "warn", n=total - online))
         return self._block("switch", lines, min(ages), "#/network")
 
-    def _wan(self, now: float, wv: dict) -> Optional[dict]:
+    def _wan(self, now: float, wv: dict, inet: Optional[dict] = None) -> Optional[dict]:
         if wv["state"] == "unknown" and not wv["lines"] and wv["axes"]["gateway"]["state"] == "unknown" and not wv["probe"]["configured"]:
             return None
         lines = []
@@ -160,6 +162,8 @@ class ControlRoom:
                 lines.append(item("cr.wan.signal", c["level"], name=c["name"] or "", grade_key="cr.grade." + (c["quality"]["grade"] or "none")))
             if c["data"]["level"] in ("warn", "danger"):
                 lines.append(item("cr.wan.data", c["data"]["level"], name=c["name"] or "", pct=round(c["data"]["pct"] or 0)))
+        for c in (inet or {}).get("checks") or []:                 # what the line itself shows: margin, resyncs, dip, drop, optical level
+            lines.append(item(c["key"], c["level"], **c["vars"]))
         ages = [a for a in (wv["axes"]["gateway"]["age_s"], wv["axes"]["probe"]["age_s"]) if a is not None]
         blk = self._block("wan", lines, min(ages) if ages else None, "#/wan")
         if st == "unknown":
@@ -295,10 +299,11 @@ class ControlRoom:
         now = self.clock() if now is None else now
         wv = self.wan.view(now)
         wv["cellular"] = cellular.cards(self.core, now, admin, wv["lines"], self.cells)
+        inet = self.inet.view(now)
         bv = self.backups.view(now)
         units = self.ups.view(now)
         nas_rows = nas_mod.cards(self.core, now, bv["chains"], self.ups)
-        blocks = [b for b in (self._gateway(now, wv), self._wan(now, wv), self._switches(now), self._nas(now, nas_rows), self._ups(now, units),
+        blocks = [b for b in (self._gateway(now, wv), self._wan(now, wv, inet), self._switches(now), self._nas(now, nas_rows), self._ups(now, units),
                               self._hub(now), self._energy(now), self._dns(now), self._backups(now, bv)) if b]
         points = []
         for b in blocks:
@@ -308,7 +313,7 @@ class ControlRoom:
         points.sort(key=lambda p: -ORDER[p["level"]])
         level = worst(b["level"] for b in blocks) if blocks else "none"
         return {"t": now, "level": level, "blocks": blocks, "points": points, "sources": self._sources(now),
-                "wan": wv, "nas": nas_rows, "ups": units, "backups": bv}
+                "wan": wv, "inet": inet, "nas": nas_rows, "ups": units, "backups": bv}
 
     def _sources(self, now: float) -> list:
         out = []

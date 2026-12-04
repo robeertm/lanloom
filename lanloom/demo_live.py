@@ -647,6 +647,21 @@ def controller_capabilities(family: str) -> dict:
 
 
 # ---------------------------------------------------------------------------- sample home router
+def _home_internet() -> dict:
+    """The sample home router's internet line (XF4): a VDSL line with a healthy margin and a throughput that swells slowly."""
+    import math
+    wave = 0.5 + 0.5 * math.sin(time.time() / 37.0)
+    return {"link": {"access": "dsl", "status": "Up", "max_down_bps": 115_000_000, "max_up_bps": 40_000_000, "sync_down_bps": 108_000_000,
+                     "sync_up_bps": 38_000_000, "brutto_down_bps": 105_000_000, "brutto_up_bps": 37_000_000, "tariff_down_bps": 100_000_000,
+                     "tariff_up_bps": 40_000_000},
+            "dsl": {"state": "Up", "modulation": "VDSL", "profile": "35b", "path": "Fast", "rate_down_kbit": 108000, "rate_up_kbit": 38000,
+                    "max_down_kbit": 120000, "max_up_kbit": 45000, "snr_down_db": 7.1, "snr_up_db": 6.2, "atten_down_db": 13.4, "atten_up_db": 10.5,
+                    "crc": 17, "fec": 5000, "resyncs": 3, "errored_s": 30, "severe_s": 2},
+            "flow": {"down_bps": round(9e6 + 34e6 * wave), "up_bps": round(1.5e6 + 4e6 * wave), "max_down_bps": 108_000_000, "max_up_bps": 38_000_000,
+                     "prio": {"realtime": 200_000, "high": 400_000, "default": round(1e6 + 3e6 * wave), "low": 300_000}, "source": "monitor"},
+            "ipv6": {"status": "Connected", "uptime_s": 86000}}
+
+
 def _home_raw(changed: bool = False) -> dict:
     """Collected replies of a sample home router as its family's read half hands them to the translation module: the box
     with a repeater on its 5 GHz radio, a NAS and a printer on LAN ports, a tablet and a phone on wireless. ``changed`` is
@@ -699,7 +714,7 @@ def _home_raw(changed: bool = False) -> dict:
             "clients": [{"mac": tab, "ip": "192.168.178.52", "signal": 74, "rate": 144, "channel": 6, "width": 20, "guest": False, "band": None},
                         {"mac": phn, "ip": "192.168.178.53", "signal": 52, "rate": 144, "channel": 6, "width": 20, "guest": False, "band": None},
                         {"mac": gst, "ip": "192.168.179.20", "signal": 81, "rate": 144, "channel": 6, "width": 20, "guest": True, "band": None}]}
-    return {"info": {"model": "Sample home router", "firmware": "7.57", "uptime_s": 1036800}, "wlan": wlan,
+    return {"info": {"model": "Sample home router", "firmware": "7.57", "uptime_s": 1036800}, "wlan": wlan, "internet": _home_internet(),
             "lan": {"ip": "192.168.178.1", "mask": "255.255.255.0", "dhcp": True, "first": "192.168.178.20", "last": "192.168.178.200"},
             "lan_mac": box, "wans": [{"kind": "ip", "status": "Connected", "uptime_s": 86400}],
             "hosts": hosts, "mesh": {"schema_version": "1.9", "nodes": nodes}}

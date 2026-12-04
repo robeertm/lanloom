@@ -221,7 +221,76 @@
     };
     return form;
   }
-  function wanSection(w, ctx) {
+  // ------------------------------------------------------------------ the line itself (kind of access, line values, throughput; XF4)
+  function inetValue(v) {
+    if (v.fmt === 'bps') return LL.fmtRate(v.value / 8);
+    if (v.fmt === 'db') return t('cr.ui.unit.db', { v: num(v.value, 1) });
+    if (v.fmt === 'dbm') return t('cr.ui.unit.dbm', { v: num(v.value, 1) });
+    return num(v.value, 0);
+  }
+  function inetRow(v) {
+    const lv = v.level === 'none' ? null : v.level;
+    const extra = v.id === 'level' && v.low != null && v.high != null ? h('span', { class: 'cr-inet__range muted' }, t('cr.ui.inet.range', { low: num(v.low, 0), high: num(v.high, 0) })) : null;
+    return h('li', { class: 'cr-inet__row' + (lv ? ' cr-inet__row--' + cls(lv) : ''), dataset: { value: v.id, level: v.level } },
+      h('span', { class: 'cr-inet__label' }, t('cr.ui.inet.val.' + v.id)),
+      h('strong', { class: 'cr-inet__val mono' }, lv ? mark(lv) : null, inetValue(v)), extra);
+  }
+  // throughput plot: the two directions on one scale, 24 hours at one point per five minutes; a gap is a gap (no line over missing readings)
+  function inetPlot(inet) {
+    const p = inet.plot;
+    const head = h('div', { class: 'cr-inet__plothead' }, h('h4', {}, t('cr.ui.inet.plot.title', { h: p ? p.hours : 24 })),
+      inet.flow && inet.flow.source ? h('span', { class: 'muted cr-inet__src' }, t('cr.ui.inet.flow.src.' + inet.flow.source)) : null);
+    if (!p || (p.rx || []).filter(v => v != null).length < 2) return h('div', { class: 'cr-inet__plot', dataset: { part: 'plot' } }, head, h('p', { class: 'cr-empty muted' }, t('cr.ui.inet.plot.collecting')));
+    const W = 640, H = 160, L = 8, R = 8, T = 10, B = 24, pw = W - L - R, ph = H - T - B;
+    const vals = [].concat(p.rx, p.tx).filter(v => v != null).sort((a, b) => a - b);
+    const top = Math.max(1, vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.98))]) * 1.1;
+    const t1 = inet.t, t0 = t1 - p.hours * 3600;
+    const x = slot => L + pw * Math.max(0, Math.min(1, ((slot * p.step_s) - t0) / (t1 - t0)));
+    const y = v => T + ph - ph * Math.min(1, v / top);
+    const path = key => {
+      let d = '', pen = false, prev = null;
+      p[key].forEach((v, i) => {
+        const slot = p.slots[i];
+        if (v == null || (prev != null && slot - prev > 2)) pen = false;
+        if (v != null) { d += (pen ? 'L' : 'M') + fx(x(slot)) + ' ' + fx(y(v)) + ' '; pen = true; prev = slot; }
+      });
+      return d.trim();
+    };
+    const lastOf = key => { for (let i = p[key].length - 1; i >= 0; i--) if (p[key][i] != null) return p[key][i]; return null; };
+    const rate = v => (v == null ? '—' : LL.fmtRate(v / 8));
+    const sv = svgEl('svg', { class: 'cr-inet__svg', viewBox: '0 0 ' + W + ' ' + H, role: 'img', preserveAspectRatio: 'none',
+      'aria-label': t('cr.ui.inet.plot.aria', { h: p.hours, down: rate(lastOf('rx')), up: rate(lastOf('tx')), max: rate(vals[vals.length - 1]) }) });
+    [0.5, 1].forEach(f => sv.appendChild(svgEl('line', { x1: L, x2: L + pw, y1: fx(T + ph - ph * f), y2: fx(T + ph - ph * f), class: 'cr-inet__grid' })));
+    sv.appendChild(svgEl('path', { d: path('rx'), class: 'cr-inet__line cr-inet__line--down', fill: 'none' }));
+    sv.appendChild(svgEl('path', { d: path('tx'), class: 'cr-inet__line cr-inet__line--up', fill: 'none' }));
+    const legend = h('ul', { class: 'cr-inet__legend' },
+      h('li', {}, h('i', { class: 'cr-inet__key cr-inet__key--down', 'aria-hidden': 'true' }), t('cr.ui.inet.flow.down'), ' ', h('strong', { class: 'mono' }, rate(lastOf('rx')))),
+      h('li', {}, h('i', { class: 'cr-inet__key cr-inet__key--up', 'aria-hidden': 'true' }), t('cr.ui.inet.flow.up'), ' ', h('strong', { class: 'mono' }, rate(lastOf('tx')))));
+    const axis = h('div', { class: 'cr-inet__axis muted' }, h('span', {}, t('cr.ui.inet.plot.ago', { h: p.hours })), h('span', {}, rate(vals[vals.length - 1])), h('span', {}, t('cr.ui.inet.plot.now')));
+    const prio = inet.flow && inet.flow.prio ? h('p', { class: 'cr-inet__prio muted' }, t('cr.ui.inet.prio', {
+      realtime: rate(inet.flow.prio.realtime || 0), high: rate(inet.flow.prio.high || 0), default: rate(inet.flow.prio.default || 0), low: rate(inet.flow.prio.low || 0) })) : null;
+    return h('div', { class: 'cr-inet__plot', dataset: { part: 'plot' } }, head, h('div', { class: 'cr-inet__plotbox' }, sv), axis, legend, prio);
+  }
+  function inetSection(inet) {
+    if (!inet) return null;
+    const d = inet.detail || {};
+    const tech = [d.modulation, d.profile, d.mode].filter(Boolean).join(' · ');
+    const chips = [h('span', { class: 'chip chip--accent' }, word('cr.ui.inet.kind.', inet.access || 'other')),
+      tech ? h('span', { class: 'chip chip--muted' }, tech) : null,
+      d.ipv6 ? h('span', { class: 'chip chip--muted' }, ['IPv6', d.ipv6].join(' · '))   // protocol name and the box's own word for its state : null,
+      chip(inet.level)];
+    const checks = (inet.checks || []).map(c => note(c.level === 'danger' ? 'danger' : 'warn', say(c.key, c.vars)));
+    const vals = inet.values || [];
+    const rows = vals.length ? h('ul', { class: 'cr-inet__rows' }, vals.map(inetRow)) : null;
+    const lone = !vals.length && !(inet.flow) ? h('p', { class: 'cr-sub__note muted' }, t('cr.ui.inet.cable')) : null;
+    return h('div', { class: 'cr-sub cr-inet is-' + (inet.fresh || 'none'), dataset: { part: 'inet', access: inet.access || '' } },
+      h('div', { class: 'cr-inet__head' }, h('div', {}, h('h3', {}, t('cr.ui.inet.title')), h('span', { class: 'muted cr-inet__lead' }, t('cr.ui.inet.lead'))),
+        h('div', { class: 'cr-inet__chips' }, chips)),
+      checks, h('div', { class: 'cr-inet__cols' }, rows, inet.plot || inet.flow ? inetPlot(inet) : null), lone,
+      h('div', { class: 'cr-inet__foot' }, freshness(inet.age_s, inet.fresh || 'none')));
+  }
+
+  function wanSection(w, ctx, inet) {
     const lv = WAN_LEVEL[w.state] || 'unknown';
     const probe = w.probe || {};
     const top = h('div', { class: 'cr-wan__top' },
@@ -237,6 +306,8 @@
       kids.push(h('div', { class: 'cr-sub' }, h('h3', {}, t('cr.ui.wan.lines')), h('ul', { class: 'cr-wlines' }, w.lines.map(lineRow)),
         fo.has_reserve && !fo.on_reserve ? h('p', { class: 'cr-sub__note muted' }, say('cr.wan.reserve_idle'), fo.switches_24h ? ' · ' + say('cr.wan.switches', { n: fo.switches_24h }) : '') : null));
     }
+    const line = inetSection(inet);
+    if (line) kids.push(line);
     const hist = w.history || {};
     if (hist.bar) {
       const stats = h('div', { class: 'cr-hist__stats' },
@@ -487,7 +558,7 @@
       const ae = document.activeElement;
       const typing = ae && body.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
       if (typing && !first) return;                                       // never redraw under a hand that is typing
-      body.replaceChildren(hero(d), blocksGrid(d), pointsList(d), wanSection(d.wan, ctx), nasSection(d.nas, load), upsSection(d.ups), backupsSection(d.backups, load), sourcesBar(d.sources) || []);
+      body.replaceChildren(hero(d), blocksGrid(d), pointsList(d), wanSection(d.wan, ctx, d.inet), nasSection(d.nas, load), upsSection(d.ups), backupsSection(d.backups, load), sourcesBar(d.sources) || []);
       LL.controlroomPeek = { t: Date.now(), points: d.points, level: d.level };
       if (first) {
         first = false;
