@@ -72,11 +72,12 @@ def test_read_allow_list_holds_soap_rows_and_two_documents_only():
     assert posts and all(r.soap is not None for r in posts)
     rows = {(r.path.pattern, k) for r in posts for k in r.soap}
     # hosts 2, device 1, lan 2, wan 3 (ip, ppp), user interface 1 (XF2), wireless 5 each, internet line (XF4): common 5, dsl 3, fibre 3
-    assert len(rows) == 8 + 1 + 5 * len(read.WLANS) + 5 + 3 + 3
+    assert len(rows) == 8 + 1 + 5 * len(read.WLANS) + 5 + 3 + 3 + 4
     assert all(re.fullmatch(r"(?:X_AVM-DE_)?Get\w*", action) for _, (_, action) in rows)
     with_args = {action: sorted(args) for r in posts for (_, action), args in r.soap.items() if args}
-    assert with_args == {"GetGenericAssociatedDeviceInfo": ["NewAssociatedDeviceIndex"], "X_AVM-DE_GetOnlineMonitor": ["NewSyncGroupIndex"]}, \
-        "two calls carry an argument: the index of a client and the sync group of the monitor"
+    assert with_args == {"GetGenericAssociatedDeviceInfo": ["NewAssociatedDeviceIndex"], "X_AVM-DE_GetOnlineMonitor": ["NewSyncGroupIndex"],
+                         "GetGenericPortMappingEntry": ["NewPortMappingIndex"]}, \
+        "three calls carry an argument: the index of a client, the sync group of the monitor and the index of a port forwarding"
     assert [r.method for r in read.ALLOW.rules if r.method != "POST"] == ["GET", "GET"]     # the two list documents, the box's public description
 
 
@@ -122,6 +123,14 @@ WANIP = read.WANIP
     ("GET", "/wlandevicelist.lua", None), ("GET", "/wlandevicelist.lua?sid=0123", None), ("GET", "/wlandevicelist.lua?sid=0123456789abcdef&x=1", None),
     ("GET", "/wlankeys.lua?sid=0123456789abcdef", None), ("GET", "/a/b/wlandevicelist.lua?sid=0123456789abcdef", None),
     # the internet line (XF4): reads only, by name; no setter, no reconnect, no packet counters, nothing with another argument
+    # port forwardings (XF7): read by index only; never add, delete or look up one by its external port; the index stays below 64
+    ("POST", WANIP[0], body(WANIP[1], "AddPortMapping", NewExternalPort="22")),
+    ("POST", WANIP[0], body(WANIP[1], "DeletePortMapping", NewExternalPort="22", NewProtocol="TCP")),
+    ("POST", WANIP[0], body(WANIP[1], "GetSpecificPortMappingEntry", NewExternalPort="22", NewProtocol="TCP")),
+    ("POST", WANIP[0], body(WANIP[1], "GetGenericPortMappingEntry")),
+    ("POST", WANIP[0], body(WANIP[1], "GetGenericPortMappingEntry", NewPortMappingIndex="64")),
+    ("POST", read.WANPPP[0], body(read.WANPPP[1], "AddPortMapping", NewExternalPort="22")),
+    ("POST", read.WANPPP[0], body(read.WANPPP[1], "GetGenericPortMappingEntry", NewPortMappingIndex="-1")),
     ("POST", read.WANCOMMON[0], body(read.WANCOMMON[1], "X_AVM-DE_SetWANAccessType", NewAccessType="DSL")),
     ("POST", read.WANCOMMON[0], body(read.WANCOMMON[1], "X_AVM-DE_GetActiveProvider")),
     ("POST", read.WANCOMMON[0], body(read.WANCOMMON[1], "GetCommonLinkProperties", NewX="1")),
@@ -130,7 +139,6 @@ WANIP = read.WANIP
     ("POST", read.WANCOMMON[0], body(read.WANCOMMON[1], "X_AVM-DE_GetOnlineMonitor", NewSyncGroupIndex="0; reboot")),
     ("POST", read.WANDSL[0], body(read.WANDSL[1], "X_AVM-DE_GetDSLDiagnoseInfo")),
     ("POST", read.WANDSL[0], body(read.WANDSL[1], "SetEnable", NewEnable="0")),
-    ("POST", read.WANIP[0], body(read.WANIP[1], "GetGenericPortMappingEntry", NewPortMappingIndex="0")),
     ("POST", read.WANIP[0], body(read.WANIP[1], "X_AVM-DE_SetIPv6Config")),
     ("POST", read.WANDSL[0], body(read.WANCOMMON[1], "GetCommonLinkProperties")),
     ("POST", "/upnp/control/wanfiber", body(read.FIBER_STYPE, "SetInfo")),
@@ -221,7 +229,7 @@ def test_the_digest_challenge_is_answered_once_and_reused(box):
     r.collect()
     first = [x for x in box.requests if x["method"] == "POST"]
     assert first[0]["auth"] == "" and all(x["auth"] == "Digest" for x in first[1:]), "one challenge, then every call carries the answer"
-    assert r._t.challenges == 1 and box.bad_attempts == 0 and box.good_calls == 8 + 1 + 5 + len(read.WLANS), "8 calls, 1 for the user interface (XF2), 5 for the internet line (a box without the service answers none) and one try per wireless service"
+    assert r._t.challenges == 1 and box.bad_attempts == 0 and box.good_calls == 8 + 1 + 5 + 2 + len(read.WLANS), "8 calls, 2 for the port forwardings (XF7: count and first entry, both unknown to this box), 1 for the user interface (XF2), 5 for the internet line (a box without the service answers none) and one try per wireless service"
 
 
 def test_a_stale_nonce_is_answered_again_without_a_refusal(box):
@@ -564,7 +572,7 @@ def test_the_table_of_calls_is_only_get_actions_of_known_services():
     forbidden = ("Security", "SSID", "Key", "Password", "Call", "Phonebook", "Log", "Homeauto", "Config", "Set", "Delete")   # "Add" as a verb is checked below: GetAddonInfos only reads
     for service, actions in read.CALLS.items():
         for action in actions:
-            assert re.fullmatch(r"(?:X_AVM-DE_)?Get(?:Info|StatusInfo|HostListPath|MeshListPath|WLANExtInfo|WLANDeviceListPath|TotalAssociations|CommonLinkProperties|AddonInfos|OnlineMonitor|TotalBytesSent|TotalBytesReceived|StatisticsTotal|DSLInfo|Statistics|InfoGPON)", action), action
+            assert re.fullmatch(r"(?:X_AVM-DE_)?Get(?:Info|StatusInfo|HostListPath|MeshListPath|WLANExtInfo|WLANDeviceListPath|TotalAssociations|CommonLinkProperties|AddonInfos|OnlineMonitor|TotalBytesSent|TotalBytesReceived|StatisticsTotal|DSLInfo|Statistics|InfoGPON|PortMappingNumberOfEntries|GenericPortMappingEntry)", action), action
             assert not any(w in action for w in forbidden), action
             assert not re.search(r"(?:Get|Set)?Add[A-Z]", action.replace("GetAddonInfos", "")), action
     assert "(?:hostlist|meshlist)" in read.LIST_PATH_RE and "data" not in read.LIST_PATH_RE

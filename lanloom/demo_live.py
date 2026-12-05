@@ -742,7 +742,13 @@ def _home_raw(changed: bool = False) -> dict:
             "clients": [{"mac": tab, "ip": "192.168.178.52", "signal": 74, "rate": 144, "channel": 6, "width": 20, "guest": False, "band": None},
                         {"mac": phn, "ip": "192.168.178.53", "signal": 52, "rate": 144, "channel": 6, "width": 20, "guest": False, "band": None},
                         {"mac": gst, "ip": "192.168.179.20", "signal": 81, "rate": 144, "channel": 6, "width": 20, "guest": True, "band": None}]}
-    return {"info": {"model": "Sample home router", "firmware": "7.57", "uptime_s": 1036800}, "wlan": wl, "internet": _home_internet(),
+    # port forwardings (XF7): the NAS web page is reachable from the internet; ``changed`` adds a game server on the media player
+    fwd = [{"proto": "tcp", "wan_port": 443, "dst_ip": "192.168.178.20", "dst_port": 5001, "enabled": True, "name": "NAS web",
+            "source_limited": False, "timed": False}]
+    if changed:
+        fwd.append({"proto": "udp", "wan_port": 25565, "dst_ip": "192.168.178.40", "dst_port": 25565, "enabled": True,
+                    "name": "Game server", "source_limited": False, "timed": False})
+    return {"info": {"model": "Sample home router", "firmware": "7.57", "uptime_s": 1036800}, "wlan": wl, "forwards": fwd, "internet": _home_internet(),
             "lan": {"ip": "192.168.178.1", "mask": "255.255.255.0", "dhcp": True, "first": "192.168.178.20", "last": "192.168.178.200"},
             "lan_mac": box, "wans": [{"kind": "ip", "status": "Connected", "uptime_s": 86400}],
             "hosts": hosts, "mesh": {"schema_version": "8.7", "nodes": nodes}}

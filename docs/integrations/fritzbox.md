@@ -83,6 +83,19 @@ The *night report* names resyncs (a single one as a note, several as a point), a
 
 Field names come from the interface descriptions the box maker publishes (WAN common interface config, WAN DSL interface config, the optical service, WAN IP connection); the units are the ones they give (link rates in bit/s, DSL rates in kbit/s, margin and attenuation in tenths of a dB, optical levels in thousandths of a dBm). Lanloom has not yet read them from a running box; until it has, the list of tested versions says so.
 
+## Port forwardings (what is reachable from the internet)
+
+Lanloom reads the port forwardings of the box (`GetPortMappingNumberOfEntries` and `GetGenericPortMappingEntry` of the
+WANIPConnection or WANPPPConnection service, entry by entry from index 0, at most 64) and shows them as *external port to
+device and port* with protocol and on/off. Every enabled forwarding is a check, *"port 443 from the internet leads to the NAS"*
+(a note instead of a warning when the forwarding is limited to one source address; that address is never kept). The night report
+says when a forwarding appeared (a warning) or was removed.
+
+* Reading needs the right *FRITZ!Box settings*; without it the area `forwards` is left out and the box says so in one note, the rest still shows.
+* Only `Get` actions are sent. Adding or removing a forwarding, looking one up by its port and the IPv6 pinholes are not in the table of calls (a test pins it).
+* Behind another router (IP client mode) the forwardings of the box are not internet-facing: no check is raised.
+* The external address of the box is never asked for or kept.
+
 ## Guest network and VLANs
 
 **This box separates only a home network and a guest network. It does not know VLANs.** (The only VLAN number it has is the one it uses towards the internet provider.) Lanloom therefore shows the guest access as **one more network without a VLAN tag** - no VLAN number, no zone, nothing invented - and says so in the network view and in the night report. Its properties:
@@ -153,7 +166,7 @@ The field names follow the vendor's published mesh topology schema (v8.7) and in
 Exactly one code path sends requests, through an allow-list that is checked before anything leaves the app (`lanloom/integrations/fritzbox/read.py`, `ALLOW`):
 
 - `POST` to the control path of one service with a SOAP call from this table, each without arguments: `X_AVM-DE_GetHostListPath` and `X_AVM-DE_GetMeshListPath` (service Hosts), `GetInfo` (DeviceInfo, LANHostConfigManagement, LANEthernetInterfaceConfig, UserInterface - the UserInterface reply is read for two fields only: a firmware is offered, which version), `GetStatusInfo` (WANIPConnection, WANPPPConnection), `GetInfo` (WANIPConnection again, for the IPv6 state), for the internet line `GetCommonLinkProperties`, `X_AVM-DE_GetAddonInfos`, `GetTotalBytesSent` and `GetTotalBytesReceived` (WANCommonInterfaceConfig), `GetInfo`, `GetStatisticsTotal` and `X_AVM-DE_GetDSLInfo` (WANDSLInterfaceConfig, DSL only), `GetInfo`, `GetStatistics` and `GetInfoGPON` (the optical service, fibre only, the last one only for GPON), and on each of the four wireless services (WLANConfiguration 1 to 4) `GetInfo`, `X_AVM-DE_GetWLANExtInfo`, `X_AVM-DE_GetWLANDeviceListPath` and `GetTotalAssociations`. Lanloom builds the envelope itself from the checked row.
-- Two calls with an argument: `GetGenericAssociatedDeviceInfo` with the number of the client (0 to 63, at most 64 per reading; only for releases that have no wireless device list) and `X_AVM-DE_GetOnlineMonitor` with the sync group `0` (the throughput).
+- Three calls with an argument (the third: `GetGenericPortMappingEntry` of the WAN connection services with the index of a port forwarding, 0 to 63; `GetPortMappingNumberOfEntries` takes none): `GetGenericAssociatedDeviceInfo` with the number of the client (0 to 63, at most 64 per reading; only for releases that have no wireless device list) and `X_AVM-DE_GetOnlineMonitor` with the sync group `0` (the throughput).
 - `GET` of the host list (XML), the mesh topology (JSON) and the wireless device list (XML) at the path the box handed out; the path must match one exact pattern (`hostlist.lua`, `meshlist.lua` or the wireless device list with a session ID).
 - `GET /tr64desc.xml`, the box's public description (no sign-in), only on a fibre line: the optical service has no fixed control path in the maker's paper, so Lanloom takes it from the description, accepts only a plain `/upnp/control/<name>` path and falls back on the usual one otherwise.
 

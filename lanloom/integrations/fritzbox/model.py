@@ -500,6 +500,44 @@ def counter_flow(prev, cur, max_down_bps=None, max_up_bps=None):
     return {"down_bps": round(down_bps), "up_bps": round(up_bps), "max_down_bps": None, "max_up_bps": None, "prio": None, "source": "counters"}
 
 
+def parse_forward(out):
+    """One port forwarding (WANIPConnection/WANPPPConnection ``GetGenericPortMappingEntry``, fields NewExternalPort,
+    NewProtocol, NewInternalPort, NewInternalClient, NewEnabled, NewPortMappingDescription, NewRemoteHost, NewLeaseDuration;
+    the two papers WAN_IP_Connection and WAN_PPP_Connection). None when the entry carries no usable target. The address
+    the box answers to (``NewRemoteHost``) is only noted as *limited to one source*, never kept."""
+    out = _d(out)
+    ip, ext, internal = _ip(out.get("NewInternalClient")), num(out.get("NewExternalPort")), num(out.get("NewInternalPort"))
+    proto = str(out.get("NewProtocol") or "").strip().lower()
+    if not ip or not isinstance(ext, int) or not 0 <= ext <= 65535:
+        return None
+    if not isinstance(internal, int) or not 0 <= internal <= 65535:
+        internal = ext
+    return {"proto": proto if proto in ("tcp", "udp") else "tcp_udp", "wan_port": ext, "dst_ip": ip, "dst_port": internal,
+            "enabled": flag(out.get("NewEnabled")) is not False, "name": text(out.get("NewPortMappingDescription"), 48),
+            "source_limited": bool(str(out.get("NewRemoteHost") or "").strip()),
+            "timed": (num(out.get("NewLeaseDuration")) or 0) > 0}
+
+
+def _forwards(raw, devices: list) -> list:
+    """Neutral ``port_forwards`` (external port to device and port) with the device each one points at (by address)."""
+    by_ip = {d["ip"]: d for d in devices if d.get("ip")}
+    out, seen = [], set()
+    for f in _list(raw.get("forwards"))[:MAX_ITEMS]:
+        if not isinstance(f, dict) or not f.get("dst_ip"):
+            continue
+        key = "%s:%s:%s:%s" % (f.get("proto"), f.get("wan_port"), f.get("dst_ip"), f.get("dst_port"))
+        if key in seen:
+            continue
+        seen.add(key)
+        dev = by_ip.get(f["dst_ip"])
+        out.append({"id": oid("p", key), "name": text(f.get("name"), 48) or "%s/%s" % (f.get("proto"), f.get("wan_port")),
+                    "proto": f.get("proto") or "tcp_udp", "wan_port": str(f.get("wan_port")), "dst_ip": f["dst_ip"],
+                    "dst_port": str(f.get("dst_port")), "enabled": bool(f.get("enabled")),
+                    "source_limited": bool(f.get("source_limited")), "timed": bool(f.get("timed")),
+                    "device": dev["id"] if dev else None, "device_name": dev["name"] if dev else None})
+    return out
+
+
 def parse_ipv6(info):
     """``{status, uptime_s}`` of the IPv6 side from ``WANIPConnection GetInfo``; None when the box does not tell. The external
     address of that reply is not read."""
@@ -1298,8 +1336,9 @@ def _wans(raw, internet=None) -> list:
 # ---------------------------------------------------------------------------- checks
 SNR_WARN_DB = 6.0           # below this noise margin a DSL line has little room left (warn), below SNR_ALERT_DB it is about to drop
 SNR_ALERT_DB = 3.0
+FORWARD_FINDINGS_MAX = 16     # an open forwarding is a check of its own up to this many; beyond it the list on the card tells the rest
 FIBER_MARGIN_DB = 2.0       # an optical level closer than this to one of its thresholds is a warning, beyond it an alert
-AREAS_DENIED = ("device", "lan", "wan", "mesh", "wlan", "guest", "internet")
+AREAS_DENIED = ("device", "lan", "wan", "mesh", "wlan", "guest", "internet", "forwards")
 
 
 def findings(state: dict, denied=()) -> list:
@@ -1307,7 +1346,8 @@ def findings(state: dict, denied=()) -> list:
     ``wan_down``, ``mesh_device_offline``, ``loop_blocked`` (a device blocks a LAN port to break a loop), ``update_available``
     (the box offers a new firmware for the box or a mesh device; a note, not an alarm), ``guest_timed`` (the guest access
     switches itself off), ``no_vlan`` (the box separates only home and guest network, a note while a guest network is there),
-    and a note per area the account may not read (``denied_device``, ``denied_lan``, ``denied_wan``, ``denied_mesh``, ``denied_wlan``, ``denied_guest``, ``denied_internet``),
+    and a note per area the account may not read (``denied_device``, ``denied_lan``, ``denied_wan``, ``denied_mesh``, ``denied_wlan``, ``denied_guest``, ``denied_internet``, ``denied_forwards``),
+    ``port_forward_open`` (XF7: an enabled port forwarding makes a device reachable from the internet; a note when it is limited to one source),
     and the plain checks of the line (XF4): ``line_snr_low`` (the noise margin of a DSL line is below what the line needs),
     ``fiber_level_low`` / ``fiber_level_high`` (the optical level is near or beyond one of its thresholds)."""
     out = []
@@ -1337,6 +1377,11 @@ def findings(state: dict, denied=()) -> list:
             if n.get("timed"):
                 add("guest_timed", "info", n["id"])
             add("no_vlan", "info", n["id"])
+    exposed = [f for f in state.get("port_forwards") or [] if f.get("enabled")]
+    for f in exposed[:FORWARD_FINDINGS_MAX]:                  # "reachable from the internet": one note per open forwarding
+        add("port_forward_open", "info" if f.get("source_limited") else "warn", f["id"], rule=f.get("name"),
+            proto=str(f.get("proto")).replace("_", "/").upper(), port=f.get("wan_port"), target=f.get("device_name") or f.get("dst_ip"),
+            target_port=f.get("dst_port"))
     names = {e["id"]: e.get("name") for e in state.get("equipment") or []}
     for p in state.get("ports") or []:
         if p.get("blocked"):
@@ -1377,7 +1422,7 @@ def to_neutral(raw: dict) -> dict:
     for e in eq:
         e["stats"]["clients"] = clients_of.get(e["id"])
     state = {"v": 2, "zones": [], "networks": [n for n in (net, gnet) if n], "devices": devices, "equipment": eq, "ports": _ports(tree, by_mac),
-             "policies": [], "ssids": _ssids(wl, net, gnet), "dhcp_reservations": [], "port_forwards": [],
+             "policies": [], "ssids": _ssids(wl, net, gnet), "dhcp_reservations": [], "port_forwards": _forwards(raw, devices) if not behind else [],
              "wans": [] if behind else (_wans(raw, internet) or _igd_wan(igd)), "vpn": [], "raw": [], "acl_digest": [], "allow": []}
     # the night report keeps no device list between nights (core drops ``devices``): the opaque ids are what it compares
     state["known_hosts"] = sorted(d["id"] for d in devices)[:MAX_ITEMS]

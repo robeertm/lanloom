@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- FRITZ!Box connection: **port forwardings are read** (XF7) - which device is reachable from the internet. The box's forwardings (`GetPortMappingNumberOfEntries`, then `GetGenericPortMappingEntry` entry by entry, at most 64) become the neutral port forwardings (external port to device and port, protocol, on or off, limited to one source or not) and are pointed at the device by its address. Every enabled forwarding is a check (*port 443 from the internet leads to the NAS*; a note when limited to one source), the night report names a new forwarding (warning) and a removed one, and an account without the right to read them only gets a note while everything else still shows. Reading only: no add or delete, no lookup by port, no pinholes, never the box's external address; a test pins the table of calls. Sample home router in the demo with a forwarding and a new one overnight; new texts in all six languages; checked against a stand-in until a real box is recorded ([docs/integrations/fritzbox.md](docs/integrations/fritzbox.md)). Product names are used only to identify compatible products; no affiliation or endorsement.
+
 ## [1.75.2] – 2026-12-05
 
 ### Changed

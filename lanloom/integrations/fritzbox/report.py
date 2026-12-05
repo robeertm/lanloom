@@ -11,6 +11,8 @@ Items, most important first:
 * ``night.home.device_new`` / ``night.home.device_gone``  mesh devices that joined or left;
 * ``night.home.firmware``  the box or a mesh device runs another firmware than at the last report;
 * ``night.home.hosts_new``  devices the box had not known at the last report (a note, with the first names);
+* ``night.home.forward_new`` / ``night.home.forward_gone``  a port forwarding (reachable from the internet) appeared or was removed
+  since the last report (the new one is a warning);
 * ``night.home.now_ip_client`` / ``night.home.now_router``  the box changed how it runs since the last report (behind another
   router as access point and phone system, or the router of its network again).
 
@@ -56,6 +58,15 @@ def night_section(previous, state, now: float, name: str = None):
         if mode0 in ("router", "ip_client") and mode in ("router", "ip_client") and mode0 != mode:
             changes += 1
             items.append(_item("info", "night.home.now_%s" % mode))
+        fw, fw0 = _by_id(state.get("port_forwards")), _by_id(prev.get("port_forwards"))
+        if not any(f.get("kind") == "denied_forwards" for f in (state.get("findings") or []) + (prev.get("findings") or [])):
+            for fid in sorted(set(fw) - set(fw0), key=lambda k: str(fw[k].get("name"))):
+                changes += 1
+                items.append(_item("warn" if fw[fid].get("enabled") else "info", "night.home.forward_new", rule=fw[fid].get("name"),
+                                   port=fw[fid].get("wan_port"), target=fw[fid].get("device_name") or fw[fid].get("dst_ip")))
+            for fid in sorted(set(fw0) - set(fw), key=lambda k: str(fw0[k].get("name"))):
+                changes += 1
+                items.append(_item("info", "night.home.forward_gone", rule=fw0[fid].get("name"), port=fw0[fid].get("wan_port")))
         eq0 = _by_id(prev.get("equipment"))
         for eid in sorted(eq, key=lambda k: str(eq[k].get("name"))):
             e, old = eq[eid], eq0.get(eid)

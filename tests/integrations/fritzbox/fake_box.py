@@ -26,6 +26,7 @@ class FakeBox:
         self.mode = "ok"              # ok | tr064_off | http
         self.faults = {}              # (path, action) -> UPnP error code answered as HTTP 500 (403: a plain HTTP 403)
         self.busy_next = 0            # the next N authenticated calls (SOAP or list document) are answered with HTTP 503
+        self.portmaps = {}            # control path -> [answer dict of GetGenericPortMappingEntry] (XF7; absent: not answered)
         self.requests = []            # dicts: method, path, action, auth (scheme or ""), headers, body
         self.bad_attempts = 0
         self.good_calls = 0
@@ -156,6 +157,13 @@ class FakeBox:
             return self._send(h, 200, fx.envelope(service, action, {
                 "NewAssociatedDeviceMACAddress": m, "NewAssociatedDeviceIPAddress": ip, "NewAssociatedDeviceAuthState": "1",
                 "NewX_AVM-DE_Speed": rate, "NewX_AVM-DE_SignalStrength": sig, "NewX_AVM-DE_ChannelWidth": "0"}))
+        if h.path in self.portmaps and action == "GetPortMappingNumberOfEntries":
+            return self._send(h, 200, fx.envelope(service, action, {"NewPortMappingNumberOfEntries": len(self.portmaps[h.path])}))
+        if h.path in self.portmaps and action == "GetGenericPortMappingEntry":
+            i = int(re.search(rb"<NewPortMappingIndex>(\d+)<", raw).group(1))
+            if i >= len(self.portmaps[h.path]):
+                return self._send(h, 500, fx.fault(713, "SpecifiedArrayIndexInvalid"))
+            return self._send(h, 200, fx.envelope(service, action, self.portmaps[h.path][i]))
         if key in self.answers:
             return self._send(h, 200, fx.envelope(service, action, self.answers[key]))
         return self._send(h, 500, fx.fault(401, "Invalid Action"))

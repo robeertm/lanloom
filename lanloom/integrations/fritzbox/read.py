@@ -78,8 +78,9 @@ FULL_S = 300.0
 LOGINS_PER_HOUR = 60
 PAUSE_AFTER_REFUSAL_S = 900.0
 BRAKE_STEPS_S = (60.0, 300.0, 900.0)        # pause after the 1st, 2nd, 3rd and every further 503 in a row
-AREAS = ("device", "lan", "wan", "mesh", "wlan", "guest", "internet")   # areas an account may be denied (the host list is a must)
+AREAS = ("device", "lan", "wan", "mesh", "wlan", "guest", "internet", "forwards")   # areas an account may be denied (the host list is a must)
 WLAN_CLIENTS_MAX = 64                       # clients read one by one when the release has no device list document
+FORWARDS_MAX = 64                           # port forwardings read per box (index 0..63)
 WLAN_LIST_MAX = 256                         # clients taken from the device list document
 
 # TR-064 services: control path and service type (the box's own description lists the same pairs)
@@ -106,8 +107,8 @@ CALLS = {                                   # service -> the Get actions that ma
     DEVICEINFO: ("GetInfo",),
     LAN: ("GetInfo",),
     LANIF: ("GetInfo",),
-    WANIP: ("GetStatusInfo", "GetInfo"),
-    WANPPP: ("GetStatusInfo",),
+    WANIP: ("GetStatusInfo", "GetInfo", "GetPortMappingNumberOfEntries"),
+    WANPPP: ("GetStatusInfo", "GetPortMappingNumberOfEntries"),
     WANCOMMON: ("GetCommonLinkProperties", "X_AVM-DE_GetAddonInfos", "GetTotalBytesSent", "GetTotalBytesReceived"),
     WANDSL: ("GetInfo", "GetStatisticsTotal", "X_AVM-DE_GetDSLInfo"),
     USERIF: ("GetInfo",),           # UpgradeAvailable and the offered version only; the download and info addresses are never read
@@ -122,6 +123,11 @@ def _index_ok(value) -> bool:
 
 
 ARG_CALLS = {svc: {"GetGenericAssociatedDeviceInfo": {INDEX_ARG: _index_ok}} for svc in WLANS}
+# port forwardings (XF7): the entry of one index, 0..63; reading only, there is no Add or Delete anywhere in the table
+FORWARD_INDEX_ARG = "NewPortMappingIndex"
+assert WLAN_CLIENTS_MAX == FORWARDS_MAX
+ARG_CALLS[WANIP] = {"GetGenericPortMappingEntry": {FORWARD_INDEX_ARG: _index_ok}}
+ARG_CALLS[WANPPP] = {"GetGenericPortMappingEntry": {FORWARD_INDEX_ARG: _index_ok}}
 # the online monitor: sync group 0 only (the first connection)
 ARG_CALLS[WANCOMMON] = {"X_AVM-DE_GetOnlineMonitor": {"NewSyncGroupIndex": lambda v: v == "0"}}
 LIST_PATH_RE = r"/(?:[a-z]{1,16}/)?(?:hostlist|meshlist)\.lua\?sid=[0-9a-f]{16}"
@@ -374,6 +380,9 @@ class FritzboxReader:
                 wans.append({"kind": kind, "status": res.get("NewConnectionStatus"), "uptime_s": model.num(res.get("NewUptime")),
                              "error": model.text(res.get("NewLastConnectionError"), 48)})
         raw["wans"] = wans
+        forwards = self._read_forwards(denied, [w["kind"] for w in wans if str(w.get("status") or "").lower() not in ("", "unconfigured")])
+        if forwards:
+            raw["forwards"] = forwards
         internet = self._read_internet(denied, next((w["uptime_s"] for w in wans if w.get("status") == "Connected"), None))
         if internet:
             raw["internet"] = internet
@@ -381,6 +390,30 @@ class FritzboxReader:
         if wlan:
             raw["wlan"] = wlan
         return raw
+
+    def _read_forwards(self, denied: set, kinds: list) -> list:
+        """Port forwardings (XF7): per connection of the box the number of entries (when the release tells it), then entry by entry
+        until the box says there is none (UPnP 713 reads as "not offered"), at most ``FORWARDS_MAX``. An account that may not call
+        it leaves the area ``forwards`` out. Only ``Get`` actions; the external address of a reply is never read."""
+        services = [svc for kind, svc in (("ip", WANIP), ("ppp", WANPPP)) if kind in kinds] or [WANIP]
+        rows = []
+        for svc in services:
+            if "forwards" in denied or len(rows) >= FORWARDS_MAX:
+                break
+            total = self._ask("forwards", denied, svc, "GetPortMappingNumberOfEntries")
+            total = model.num((total or {}).get("NewPortMappingNumberOfEntries"))
+            if "forwards" in denied or total == 0:
+                continue
+            for i in range(min(int(total), FORWARDS_MAX) if isinstance(total, (int, float)) and total > 0 else FORWARDS_MAX):
+                if len(rows) >= FORWARDS_MAX:
+                    break
+                one = self._ask("forwards", denied, svc, "GetGenericPortMappingEntry", {FORWARD_INDEX_ARG: str(i)})
+                if one is None:
+                    break
+                row = model.parse_forward(one)
+                if row:
+                    rows.append(row)
+        return rows
 
     def _fiber_service(self):
         """(control path, service type) of the optical service: from the box's description, the usual path when the description cannot be read."""
