@@ -190,8 +190,10 @@ def test_demo_has_a_sample_router_without_product_names():
     assert sum(1 for d in before["devices"] if d["guest"]) == 2 and before["controller"]["segments"] == "home_guest"
     sec = report.night_section(contrib_state(before), after, NOW, "Sample home router")
     ks = [i["key"] for i in sec["items"]]
-    assert sorted(ks) == sorted(["night.home.firmware", "night.home.hosts_new", "fwr.finding.guest_timed", "fwr.finding.no_vlan"])
-    assert sec["summary"] == "night.home.summary_calm"
+    # XF7: the demo router forwards one port (a note of its own) and a game server joins overnight (a warning and a new forwarding)
+    assert sorted(ks) == sorted(["night.home.firmware", "night.home.hosts_new", "fwr.finding.guest_timed", "fwr.finding.no_vlan",
+                                 "fwr.finding.port_forward_open", "fwr.finding.port_forward_open", "night.home.forward_new"])
+    assert sec["summary"] == "night.home.summary_look" and sec["look"] == 3
     caps = demo_live.home_capabilities(fam)
     assert caps["write"] == {} and caps["family"] == fam
 
