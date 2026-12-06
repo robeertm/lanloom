@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Long words no longer break in the middle without a hyphen on a phone (O17). Human text (titles, names, chips, explanations, translated words) is hyphenated at syllables by the browser in the page language (`hyphens: auto`, set once on the page instead of on every rule); `overflow-wrap: anywhere` stays only as the last resort for a single word that has no hyphenation point. Technical strings (host names, addresses, MACs, ids, paths) are never hyphenated: the shared `Lanloom.breakable()` lets them break only after a dot, slash, dash, underscore or colon. Nothing is cut shorter than before.
+
 ## [1.76.0] – 2026-12-05
 
 ### Added

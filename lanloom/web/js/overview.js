@@ -67,7 +67,7 @@
   const devRow = (d, extra) => h('li', { class: 'ov-dev' }, h('a', { class: 'ov-dev__link', href: '#/devices/' + encodeURIComponent(d.id) },
     LL.kindIcon ? LL.kindIcon(d.kind) : null,
     h('span', { class: 'ov-dev__main' }, h('span', { class: 'ov-dev__title' }, devName(d)),
-      h('span', { class: 'ov-dev__sub' }, h('span', { class: 'mono' }, d.ip), ' · ', extra(d))),
+      h('span', { class: 'ov-dev__sub' }, h('span', { class: 'mono' }, LL.breakable(d.ip)), ' · ', extra(d))),
     h('span', { class: 'chip chip--muted ov-origin ov-origin--' + (d.origin || 'no_mac') }, t('ident.origin_short.' + (d.origin || 'no_mac')))));
   LL.registerOverviewCard({ id: 'notes', order: 10, title: () => t('ov.card.notes'), count: d => d.notes.length,
     render: d => (d.notes.length ? h('ul', { class: 'note-list' }, d.notes.map(LL.noteRow)) : h('p', { class: 'ov-calm' }, t('ov.notes.none'))) });

@@ -243,6 +243,16 @@
     return LL.Text.fill(s, vars, LL.lang);
   }
   LL.t = t;
+  // technical strings (host name, address, MAC, id, path): break only after . / - _ : (a <wbr> follows), never inside a word
+  LL.breakable = function (text) {
+    const out = [];
+    String(text == null ? '' : text).split(/([./\\_:-])/).forEach(part => {
+      if (!part) return;
+      out.push(part);
+      if (/^[./\\_:-]$/.test(part)) out.push(document.createElement('wbr'));
+    });
+    return out;
+  };
   LL.errText = function (e) {
     if (!e) return t('error.generic');
     if (e.status === 429) return t('auth.err.rate', { s: e.wait || 60 });

@@ -4,6 +4,9 @@ html, body { height: 100%; }
 body {
   margin: 0; background: var(--ll-bg); color: var(--ll-text); font-family: var(--ll-font); font-size: var(--ll-fs-md);
   line-height: var(--ll-lh-body); font-weight: var(--ll-fw-regular); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  /* human text: long words break at syllables with a hyphen (page language is in <html lang>); a rule with
+     overflow-wrap: anywhere only breaks inside a word when no hyphenation point fits (last resort) */
+  hyphens: auto; overflow-wrap: break-word;
 }
 .app { min-height: 100%; }
 [hidden] { display: none !important; }
@@ -16,6 +19,8 @@ p { margin: 0; }
 hr { border: 0; border-top: 1px solid var(--ll-border); margin: var(--ll-space-2) 0; width: 100%; }
 code { font-family: var(--ll-font-mono); font-size: .92em; }
 .mono { font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+/* technical strings (host names, addresses, MACs, ids, paths) never get a hyphen; LL.breakable puts <wbr> after . / - _ : */
+.mono, code, kbd, pre, .ll-tech { hyphens: manual; }
 .muted { color: var(--ll-text-3); }
 .lead { color: var(--ll-text-2); font-size: var(--ll-fs-lg); max-width: 62ch; }
 .fineprint { color: var(--ll-text-3); font-size: var(--ll-fs-sm); max-width: 70ch; }

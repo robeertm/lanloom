@@ -100,7 +100,8 @@ def test_wide_filter_bar_wraps_and_settings_tabs_fill_their_rows():
 
 def test_webhook_table_breaks_addresses_at_dots_and_keeps_events_under_the_name():
     js, css = read("js", "apipage.js"), read("css", "api.css")
-    assert "function breakAtDots" in js and "h('wbr')" in js and "api-evs" in js
+    assert "LL.breakable(" in js and "api-evs" in js
+    assert "createElement('wbr')" in read("js", "app.js")
     assert "api.hooks.events" not in js[js.index("acc-row--head"):js.index("acc-row--head") + 200]
     assert "overflow-wrap: break-word" in rule(css, ".api-table--hooks .acc-row > span.api-target")
     assert "white-space: nowrap" in rule(css, ".api-table .api-cell--when .chip")
