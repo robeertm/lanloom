@@ -94,6 +94,34 @@ def test_ordinary_devices_keep_the_exclusions(link):
     assert topology.hold(_topo({}), mem, 1010.0, ALL, online=ALL)["links"] == {}
 
 
+def test_an_ordinary_device_whose_link_type_is_unknown_is_not_held():
+    """A switch's address table cannot tell cable from radio: a wireless client of an access point on that port shows up
+    there with an unknown link type. Holding it as a cable put a wireless desktop on the switch port (#45, 6 Dec)."""
+    mem = {}
+    topology.hold(_topo({"pc": _link("pc", "ap", medium="radio")}), mem, 1000.0, ALL, online=ALL)
+    topology.hold(_topo({"pc": _link("pc", "sw", source="fdb", medium=None, port="gigabitEthernet 1/0/4")}), mem, 1030.0,
+                  ALL, online=ALL)
+    assert "pc" not in mem
+    assert topology.hold(_topo({}), mem, 1060.0, ALL, online=ALL)["links"] == {}
+
+
+def test_an_unknown_type_link_on_the_same_parent_keeps_the_noted_cable():
+    mem = {}
+    topology.hold(_topo({"pc": _link("pc", "sw", port="5")}), mem, 1000.0, ALL, online=ALL)
+    topology.hold(_topo({"pc": _link("pc", "sw", source="fdb", medium=None, port="Port 5")}), mem, 1500.0, ALL, online=ALL)
+    gap = topology.hold(_topo({}), mem, 1000.0 + topology.HOLD_S + 60, ALL, online=ALL)
+    pc = gap["links"]["pc"]
+    assert (pc["source"], pc["port"], pc["medium"], pc["held"]) == ("controller", "5", "wired", True)
+    topology.hold(_topo({"pc": _link("pc", "nas", source="fdb", medium=None, port="3")}), mem, 1700.0, ALL, online=ALL)
+    assert "pc" not in mem                                      # another parent: the noted cable is no longer the truth
+
+
+def test_a_network_device_with_an_unknown_link_type_is_still_held():
+    mem = {}
+    topology.hold(_topo({"sw": _link("sw", "gw", medium=None, port="2")}, infra={"sw"}), mem, 1000.0, ALL, online=ALL)
+    assert topology.hold(_topo({}), mem, 1030.0, ALL, online=ALL)["links"]["sw"]["held"] is True
+
+
 def test_no_cable_is_held_when_an_end_is_gone_or_it_would_close_a_loop():
     mem = {}
     topology.hold(_topo({"sw": _link("sw", "gw", own_port="1")}, infra={"sw"}), mem, 1000.0, ALL)

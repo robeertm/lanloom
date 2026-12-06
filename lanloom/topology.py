@@ -13,7 +13,8 @@ Sources and their fixed order of precedence (the first one that knows a device w
 5. ``fdb``         - the forwarding database of a switch over SNMP (which hardware address was learned on which port).
 
 A cable of a network device that one reading leaves out is kept for a while (``hold()``, the caller keeps the memory): a
-controller that lists the gateway as a client of the switch port only now and then must not rebuild the views (#45).
+controller that lists the gateway as a client of the switch port only now and then must not rebuild the views (#45). An
+ordinary device's cable is kept only while the device answers and only when a source said it is a cable.
 
 A gateway that a controller lists as a wired client of a switch port is turned around: the gateway is the root, so the
 switch hangs on the gateway and that port is the switch's own port (the same reading as the forwarding-database case).
@@ -520,17 +521,29 @@ def hold(topo: dict, memory: dict, now: float, exists, hold_s: float = HOLD_S, o
     ``online`` (optional, ``online(id) -> bool``) extends this to ordinary wired devices: their cable is noted as well,
     but only comes back while ``online`` says the device still answers. A device that was really unplugged stops
     answering and drops its cable then; without ``online`` only network devices are held (the behaviour before).
+    An ordinary device is only noted when a source says its link is a cable (medium ``wired``): a link of unknown type,
+    such as one from a switch's address table, may be a wireless client of an access point on that port and is not held;
+    when it names the same parent as an already noted cable, that cable stays noted.
     Returns ``topo`` itself when nothing is held, else a copy with the held links, children and infra."""
     links = topo.get("links") or {}
     infra = set(topo.get("infra") or [])
     for child, l in links.items():
         if l.get("held"):
             continue
-        wired = l.get("source") != "manual" and l.get("medium") in (None, "wired")
-        if wired and (child in infra or online is not None):
-            memory[child] = {"link": dict(l), "seen": now, "infra": child in infra}
+        manual, medium = l.get("source") == "manual", l.get("medium")
+        if child in infra:
+            if not manual and medium in (None, "wired"):
+                memory[child] = {"link": dict(l), "seen": now, "infra": True}
+            else:
+                memory.pop(child, None)          # a manual, radio or virtual link: nothing to hold
+        elif online is not None and not manual and medium == "wired":
+            memory[child] = {"link": dict(l), "seen": now, "infra": False}
+        elif (online is not None and not manual and medium is None and child in memory
+              and not memory[child].get("infra", True) and memory[child]["link"].get("parent") == l.get("parent")):
+            memory[child]["seen"] = now          # a link of unknown type that agrees with the noted cable: still there
         else:
-            memory.pop(child, None)              # a manual, radio or virtual link: nothing to hold
+            memory.pop(child, None)              # unknown type (a switch's address table cannot tell cable from radio),
+                                                 # manual, radio or virtual: nothing to hold for an ordinary device
     nodes = topo.get("nodes") or {}
     back, back_infra = {}, set()
     for child, m in sorted(memory.items()):
