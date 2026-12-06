@@ -99,6 +99,19 @@ def clean_port(value):
     return text or None
 
 
+_PORT_WORD = re.compile(r"(?:port|porta|poort|puerto)[\s._:#-]*0*(\d+)", re.I)
+
+
+def side_port(value):
+    """``clean_port`` for the port a switch reports about itself: a leading word 'port' (in the app's languages) with a
+    plain number is cut to the number ('Port4', 'port 4', 'Port-04' -> '4'), as a controller names its ports, so that every
+    display that puts the word 'port' in front reads 'Port 4' and two sources naming the same port agree. Anything else
+    ('eth0', 'ge-0/1', 'Port Two', 'SFP+ 9', 'Port4a') stays as it is."""
+    text = clean_port(value)
+    m = _PORT_WORD.fullmatch(text) if text else None
+    return m.group(1) if m else text
+
+
 def port_key(port):
     """Natural sort key for port labels: 'Port 2' < 'Port 10', numbers before names."""
     if port is None:
@@ -129,7 +142,7 @@ class _Cand:
                  shared=1, weak=False, reason=None, vars=None, rate=None):
         self.rate = clean_rate(rate)
         self.child, self.parent, self.source, self.t = child, parent, source, float(t or 0)
-        self.port, self.own_port = clean_port(port), clean_port(own_port)
+        self.port, self.own_port = side_port(port), clean_port(own_port)
         self.medium = medium if medium in MEDIA else None
         self.band = band if band in BANDS else None
         self.ssid = (str(ssid)[:32] or None) if ssid else None
@@ -310,9 +323,9 @@ def _lldp_edges(ix, ev, integ_id, t, edges):
             continue
         if kind:
             ix.infra.add(node)
-        trunk_ports.add(n.get("local_port"))
+        trunk_ports.add(side_port(n.get("local_port")))
         remote_port = n.get("port_desc") if n.get("port_mac") or not n.get("port_id") else n.get("port_id")
-        edges.append({"a": agent, "a_port": n.get("local_port"), "b": node, "b_port": remote_port, "t": t})
+        edges.append({"a": agent, "a_port": side_port(n.get("local_port")), "b": node, "b_port": remote_port, "t": t})
     return trunk_ports
 
 
@@ -323,7 +336,7 @@ def _from_fdb(ix, ev, integ_id, t, cands, skip_ports, trunks, unknown):
     ports = {}
     for row in ev.get("fdb") or []:
         mac = norm_mac(row.get("mac"))
-        port = clean_port(row.get("port"))
+        port = side_port(row.get("port"))
         if not mac or not port or mac == own:
             continue
         ports.setdefault(port, set()).add(mac)
@@ -383,7 +396,7 @@ def _orient(ix, edges, cands, t_now):
         if key in seen:                                          # reported from both sides: fill in what is missing
             for c in cands:
                 if c.source == "lldp" and c.child == child and c.parent == parent:
-                    c.port = c.port or clean_port(p_port)
+                    c.port = c.port or side_port(p_port)
                     c.own_port = c.own_port or clean_port(c_port)
             continue
         seen.add(key)

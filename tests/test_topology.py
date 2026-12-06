@@ -214,6 +214,38 @@ def test_switch_sees_access_point_ap_is_the_child():
     assert (link["parent"], link["port"], link["own_port"]) == ("sw", "3", "eth0")
 
 
+@pytest.mark.parametrize("raw,want", [("Port4", "4"), ("port 4", "4"), ("Port-04", "4"), ("PORT 12", "12"), ("Porta 3", "3"),
+                                      ("Poort 2", "2"), ("Puerto 7", "7"), ("4", "4"), ("eth0", "eth0"), ("ge-0/1", "ge-0/1"),
+                                      ("Port Two", "Port Two"), ("SFP+ 9", "SFP+ 9"), ("Port4a", "Port4a"), ("Port 0/1", "Port 0/1"),
+                                      ("Port0", "0"), ("", None), (None, None)])
+def test_side_port_cuts_a_leading_port_word_to_the_number(raw, want):
+    assert topology.side_port(raw) == want
+
+
+def test_switch_naming_its_port_with_the_word_port_reads_as_the_number():
+    devices = base() + [dev("ap", mac(5), "ap")]
+    o = obs(snmp(mac(2), lldp=[nb(mac(5), "Port4", "ETH(PoE)", caps=("ap",))], ip="192.168.50.2"))
+    link = run(devices, o)["links"]["ap"]
+    assert (link["parent"], link["port"], link["own_port"]) == ("sw", "4", "ETH(PoE)")
+
+
+def test_controller_number_and_switch_port_word_agree_and_do_not_conflict():
+    devices = base() + [dev("ap", mac(5), "ap")]
+    o = obs(ctl([cdev(mac(5), role="ap", up=up(mac(2), "4"))]),
+            snmp(mac(2), lldp=[nb(mac(5), "Port4", "ETH(PoE)", caps=("ap",))], ip="192.168.50.2"))
+    link = run(devices, o)["links"]["ap"]
+    assert (link["source"], link["port"]) == ("controller", "4")
+    assert link["also"] == ["lldp"] and not link.get("conflicts")
+    assert link["own_port"] == "ETH(PoE)"
+
+
+def test_forwarding_database_port_word_matches_the_lldp_port_to_skip():
+    devices = base() + [dev("ap", mac(5), "ap")]
+    o = obs(snmp(mac(2), lldp=[nb(mac(5), "Port4", caps=("ap",))], fdb=[("4", mac(10))], ip="192.168.50.2"))
+    r = run(devices, o)
+    assert "h" not in r["links"]                      # the address on the LLDP neighbour's port belongs to that neighbour
+
+
 @pytest.mark.parametrize("swap", [False, True])
 def test_both_sides_reported_make_one_link_with_both_ports(swap):
     router_side = snmp(mac(1), lldp=[nb(mac(2), "lan2")], ip="192.168.50.1")        # remote port unknown
