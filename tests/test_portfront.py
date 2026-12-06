@@ -501,6 +501,95 @@ def test_a_port_without_a_reported_state_stays_unknown_on_the_faceplate():
     assert got[mine[0]["id"]] is None and got[mine[1]["id"]] is False and got[mine[2]["id"]] is True
 
 
+# ---------------------------------------------------------------------- SNMP fills the ports a controller leaves open (#48)
+def test_snmp_port_links_are_read_by_interface_name():
+    rows = [{"index": 49156, "name": "gigabitEthernet 1/0/4 : copper", "oper": "up"},
+            {"index": 49157, "name": "gigabitEthernet 1/0/5", "oper": "down"},
+            {"index": 7, "name": "GigabitEthernet1/0/7", "oper": 1},
+            {"index": 8, "name": "GigabitEthernet1/0/8", "oper": 2},
+            {"index": 1, "name": "Vlan-interface1", "oper": "up"},
+            {"index": 2, "name": "loopback0", "oper": "up"},
+            {"index": 3, "name": "gigabitEthernet 2/0/1", "oper": "up"},        # a second unit of a stack
+            {"index": 4, "name": "TenGigabitEthernet1/1/1", "oper": "up"},      # an uplink module, not port 1
+            {"index": 5, "name": "gigabitEthernet 1/0/6", "oper": "dormant"},
+            {"index": 6, "oper": "up"}, {"index": 9, "name": None, "oper": "up"}, "rubbish", None]
+    assert portfront.snmp_port_links(rows) == {4: True, 5: False, 7: True, 8: False}
+    assert portfront.snmp_port_links(None) == {} and portfront.snmp_port_links([]) == {}
+
+
+def test_a_combo_port_is_up_when_one_medium_is_and_two_kinds_on_one_number_are_left_out():
+    combo = [{"name": "gigabitEthernet 1/0/25 : copper", "oper": "down"}, {"name": "gigabitEthernet 1/0/25 : fiber", "oper": "up"},
+             {"name": "gigabitEthernet 1/0/26 : copper", "oper": "down"}, {"name": "gigabitEthernet 1/0/26 : fiber", "oper": "down"}]
+    assert portfront.snmp_port_links(combo) == {25: True, 26: False}
+    clash = [{"name": "GigabitEthernet1/0/1", "oper": "up"}, {"name": "TenGigabitEthernet1/0/1", "oper": "down"},
+             {"name": "GigabitEthernet1/0/2", "oper": "up"}]
+    assert portfront.snmp_port_links(clash) == {2: True}
+
+
+def hall_with_open_ports():
+    st = live_sample(1_800_000_000)
+    sw = next(e for e in st["equipment"] if e["name"] == "Switch hall")
+    mine = sorted((p for p in st["ports"] if p["device"] == sw["id"]), key=lambda p: p["idx"])
+    mine[0]["link"], mine[1]["link"], mine[2]["link"] = None, False, True
+    return st, sw, mine
+
+
+def test_snmp_fills_only_the_ports_the_controller_leaves_open():
+    st, sw, mine = hall_with_open_ports()
+    w, r = portfront.PortWatch(), portfront.RoamWatch()
+    snmp = {sw["id"]: {mine[0]["idx"]: True, mine[1]["idx"]: True, mine[2]["idx"]: False}}
+    plate = next(f for f in portfront.fronts(st, w, r, 1_800_000_000, snmp_links=snmp) if f["name"] == "Switch hall")
+    got = {p["id"]: p["link"] for p in plate["ports"]}
+    assert got[mine[0]["id"]] is True                                   # the gap is filled
+    assert got[mine[1]["id"]] is False and got[mine[2]["id"]] is True   # the controller's word wins both ways
+    plate = next(f for f in portfront.fronts(st, w, r, 1_800_000_000, snmp_links={sw["id"]: {mine[0]["idx"]: False}})
+                 if f["name"] == "Switch hall")
+    assert next(p for p in plate["ports"] if p["id"] == mine[0]["id"])["link"] is False      # "no link", not "not reported"
+    plate = next(f for f in portfront.fronts(st, w, r, 1_800_000_000, snmp_links={"e_other": {mine[0]["idx"]: True}})
+                 if f["name"] == "Switch hall")
+    assert next(p for p in plate["ports"] if p["id"] == mine[0]["id"])["link"] is None       # another device's reading
+
+
+def snmp_core(host, age_s, name_of=lambda idx: "gigabitEthernet 1/0/%d : copper" % idx, oper="up"):
+    k = front_core({})
+    st = k.live_cfg[5]["state"]
+    sw = next(e for e in st["equipment"] if e["name"] == "Switch hall")
+    port = min((p for p in st["ports"] if p["device"] == sw["id"]), key=lambda p: p["idx"])
+    port["link"] = None
+    k.snmp[7] = {"type": "snmp", "host": host, "t": time.time() - age_s,
+                 "ifaces": [{"index": 49152 + port["idx"], "name": name_of(port["idx"]), "oper": oper, "in": 10, "out": 20}]}
+    return k, port
+
+
+def snmp_link(k, port):
+    sw = next(f for f in k.port_fronts() if f["name"] == "Switch hall")
+    return next(p for p in sw["ports"] if p["id"] == port["id"])["link"]
+
+
+def test_the_core_gives_fresh_snmp_readings_of_the_same_switch_to_the_faceplate():
+    k, port = snmp_core("192.168.10.2", 5)
+    assert snmp_link(k, port) is True
+    k, port = snmp_core("192.168.10.2", 5, oper="down")
+    assert snmp_link(k, port) is False
+
+
+def test_the_core_matches_the_snmp_reading_over_the_inventory_device_too():
+    k, port = snmp_core("192.168.10.77", 5)
+    k.ip_to_device["192.168.10.77"] = "d-sw"         # a second address of the same switch
+    assert snmp_link(k, port) is True
+
+
+@pytest.mark.parametrize("host, age_s", [("192.168.10.2", 600), ("192.168.10.99", 5), ("", 5)])
+def test_a_stale_or_foreign_snmp_reading_leaves_the_port_not_reported(host, age_s):
+    k, port = snmp_core(host, age_s)
+    assert snmp_link(k, port) is None
+
+
+def test_an_snmp_table_without_port_names_leaves_the_port_not_reported():
+    k, port = snmp_core("192.168.10.2", 5, name_of=lambda idx: "Port%d" % idx)
+    assert snmp_link(k, port) is None
+
+
 # ---------------------------------------------------------------------- the uplink port from the topology (#42)
 def without_uplink_flags(st):
     for p in st["ports"]:

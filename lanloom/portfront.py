@@ -256,17 +256,57 @@ def _sfp(p: dict) -> bool:
     return media.startswith("SFP") or "SFP" in str(p.get("name") or "").upper()
 
 
+# a switch port in an SNMP interface table: "<kind> <unit>/0/<port>", maybe " : <medium>" ("gigabitEthernet 1/0/4 : copper",
+# "GigabitEthernet1/0/4"). The interface index is no port number on such switches, so the name decides (#48).
+_SNMP_PORT = re.compile(r"^([A-Za-z][A-Za-z -]*?)\s*(\d+)/(\d+)/(\d+)\s*(?::.*)?$")
+_SNMP_UP = ("up", 1)
+_SNMP_DOWN = ("down", 2)
+
+
+def snmp_port_links(ifaces) -> dict:
+    """{port number: link up} of the first unit's switch ports in an SNMP interface table (rows {"name", "oper"}).
+
+    Only "up" and "down" count, every other state (testing, dormant, unknown ...) leaves the port out. One port named
+    twice with the same kind (a combo port: copper and fiber) is up when one of them is; the same number under two kinds
+    is left out - better "not reported" than a guess. VLAN interfaces, loopbacks and other units do not match."""
+    seen = {}
+    for row in ifaces or []:
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+            continue
+        m = _SNMP_PORT.match(row["name"].strip())
+        if not m or m.group(2) != "1" or m.group(3) != "0":
+            continue
+        oper = row.get("oper")
+        if oper in _SNMP_UP:
+            up = True
+        elif oper in _SNMP_DOWN:
+            up = False
+        else:
+            continue
+        port, kind = int(m.group(4)), m.group(1).strip().lower()
+        if port in seen and seen[port][0] != kind:
+            seen[port] = (kind, None)               # two kinds behind one number: do not guess
+        elif port in seen:
+            seen[port] = (kind, None if seen[port][1] is None else (seen[port][1] or up))
+        else:
+            seen[port] = (kind, up)
+    return {port: up for port, (_, up) in seen.items() if up is not None}
+
+
 def fronts(state: dict, watch: PortWatch, roam: RoamWatch, now: float = None, behind: dict = None, ap_keys: dict = None,
-           ap_total: int = None, uplink_ports: dict = None) -> list:
+           ap_total: int = None, uplink_ports: dict = None, snmp_links: dict = None) -> list:
     """The faceplates of every switch and access point of a neutral state, router first.
 
     ``behind``: {equipment id: {port idx: [{"name", "kind", "wired"}]}} what the topology knows besides the clients of
     the state. ``ap_keys``: {equipment id: access point key as used by RoamWatch}. ``ap_total``: how many access points the
     site has in all (default: those of this state) - a device can only be stuck where there is another one.
     ``uplink_ports``: {equipment id: port idx} the device's own port of its cable upwards as the topology knows it - the
-    controller only names an uplink to a device it manages itself (#42); used when the controller names no uplink port."""
+    controller only names an uplink to a device it manages itself (#42); used when the controller names no uplink port.
+    ``snmp_links``: {equipment id: {port idx: link up}} from an SNMP connection to the same device (``snmp_port_links``);
+    fills only the ports the controller gives no link state for, the controller's word always wins (#48)."""
     now = time.time() if now is None else now
     behind = behind or {}
+    snmp_links = snmp_links or {}
     uplink_ports = uplink_ports or {}
     ap_keys = ap_keys or {}
     nets = {n["id"]: n for n in state.get("networks") or []}
@@ -286,8 +326,12 @@ def fronts(state: dict, watch: PortWatch, roam: RoamWatch, now: float = None, be
         ports = sorted((p for p in state.get("ports") or [] if p.get("device") == e["id"]), key=lambda p: p.get("idx") or 0)
         rows = []
         own_up = None if any(p.get("is_uplink") for p in ports) else uplink_ports.get(e["id"])   # the controller's word first
+        from_snmp = snmp_links.get(e["id"]) or {}
         for p in ports:
             st = watch.stats(p["id"], now)
+            link = p.get("link")
+            if link is None:
+                link = from_snmp.get(p.get("idx"))
             devs = list(by_dev.get(e["id"], {}).get(p.get("idx"), []))
             for extra in (behind.get(e["id"]) or {}).get(p.get("idx"), []):
                 if not any(x["name"] == extra["name"] for x in devs):
@@ -295,7 +339,7 @@ def fronts(state: dict, watch: PortWatch, roam: RoamWatch, now: float = None, be
             neighbor = eq.get(p.get("lldp_neighbor")) if p.get("lldp_neighbor") else None
             native = nets.get(p.get("native_network"))
             vlan = p.get("native_vlan")
-            rows.append({"id": p["id"], "idx": p.get("idx"), "name": p.get("name") or str(p.get("idx")), "link": None if p.get("link") is None else bool(p.get("link")),
+            rows.append({"id": p["id"], "idx": p.get("idx"), "name": p.get("name") or str(p.get("idx")), "link": None if link is None else bool(link),
                          "speed": p.get("speed"), "duplex": p.get("duplex"), "sfp": _sfp(p),
                          "poe": ({"capable": bool((p.get("poe") or {}).get("capable")), "on": bool((p.get("poe") or {}).get("on")),
                                   "watts": (p.get("poe") or {}).get("watts")} if p.get("poe") else None),

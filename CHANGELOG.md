@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Switch front view: a port the controller gives no link state for (a controller release without per-port state reads only a port that a wired client, an uplink or an LLDP neighbour shows to be in use) now takes its state from an SNMP connection to the same switch, when there is one and its reading is at most two minutes old: *Online* becomes *Link up*, *Offline* becomes *No link* instead of *Not reported*. Interfaces are matched by their name (`gigabitEthernet 1/0/4 : copper` or `GigabitEthernet1/0/4` is port 4 of the first unit), never by the interface index; VLAN interfaces, other stack units, uplink modules and states other than up and down are left out, a combo port is up when one of its media is. The controller's own word always wins; without an SNMP connection nothing changes ([docs/integrations/omada.md](docs/integrations/omada.md)).
+
 ## [1.76.0] – 2026-12-05
 
 ### Added

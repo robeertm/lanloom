@@ -26,6 +26,7 @@ PEER_TAU = 60.0          # weight of an outside peer / a seen port decays with t
 PEER_KEEP = 600.0        # … and entries older than this are dropped
 PEER_MAX = 14            # outside peers per frame (the end-mark list shows 14 rows)
 SLEEPY_WARN_DAYS = 14    # a device marked "often switched off": warn after this many days without a sign of life
+SNMP_FRESH_S = 120.0     # an SNMP reading this young fills the faceplate ports a controller leaves open (#48)
 DEFAULT_SETTINGS = {
     "rescan_hours": 6,          # 0 = never; automatic rescans are always gentle
     "rescan_cidrs": [],
@@ -2394,12 +2395,15 @@ class Core:
             st = entry["state"]
             if not st.get("ports") and not st.get("equipment"):
                 continue
-            ap_keys, behind, uplink_ports = {}, {}, {}
+            ap_keys, behind, uplink_ports, snmp_links = {}, {}, {}, {}
             mac_of = {e.get("id"): e.get("mac") for o in self.topo_obs.values() for e in (o.get("ev") or {}).get("equipment") or []}
             for e in st.get("equipment") or []:
                 if mac_of.get(e["id"]):
                     ap_keys[e["id"]] = mac_of[e["id"]]
                 node = self.ip_to_device.get(e.get("mgmt_ip") or "")
+                links = self._snmp_port_links(e.get("mgmt_ip"), node, now)
+                if links:
+                    snmp_links[e["id"]] = links
                 if node:
                     up = topo["links"].get(node)          # its own cable upwards, also to a device no controller manages (#42)
                     if up and up["medium"] not in ("radio", "virtual") and str(up.get("own_port") or "").isdigit():
@@ -2411,9 +2415,27 @@ class Core:
                                 {"name": dev.get("title") or dev.get("name") or dev.get("ip") or "?", "kind": dev.get("kind") or "other",
                                  "wired": True, "ip": dev.get("ip")})
             for f in portfront.fronts(st, self.portwatch, self.roamwatch, now, behind=behind, ap_keys=ap_keys, ap_total=ap_total,
-                                       uplink_ports=uplink_ports):
+                                       uplink_ports=uplink_ports, snmp_links=snmp_links):
                 out.append(dict(f, source=entry["key"]))
         return out
+
+    def _snmp_port_links(self, ip, node, now: float) -> dict:
+        """{port idx: link up} from a fresh SNMP reading of the same device (its address, or the address of the same
+        inventory device) - fills the faceplate's ports a controller gives no link state for (#48). Empty otherwise."""
+        if not ip and not node:
+            return {}
+        for frame in list(self.snmp.values()):
+            if not isinstance(frame, dict) or not frame.get("ifaces"):
+                continue
+            host = frame.get("host") or ""
+            if not host or not (host == ip or (node and self.ip_to_device.get(host) == node)):
+                continue
+            if now - (frame.get("t") or 0) > SNMP_FRESH_S:
+                continue
+            links = portfront.snmp_port_links(frame.get("ifaces"))
+            if links:
+                return links
+        return {}
 
     def _vlan_chain(self, integ_id, family, st: dict) -> list:
         """Cross-source finding of a hypervisor: a guest VLAN the switch port of its node does not carry (topology
