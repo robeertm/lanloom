@@ -160,7 +160,7 @@
       const tr = h('tr', { class: 'inv-row inv-row--' + it.state + (it.id === openId ? ' is-open' : ''), dataset: { id: it.id },
         onclick: ev => { if (!ev.target.closest('a, button, input, select, label')) openSheet(it.id); } },
         selectMode ? h('td', { class: 'inv-c inv-c--check' }, check) : null,
-        cell('device', t('inventory.col.device'), [link, h('span', { class: 'inv-sub' }, h('span', { class: 'mono' }, it.ip), h('span', { class: 'muted' }, ' · ' + t('kind.' + it.kind)))]),
+        cell('device', t('inventory.col.device'), [link, h('span', { class: 'inv-sub' }, h('span', { class: 'mono' }, LL.breakable(it.ip)), h('span', { class: 'muted' }, ' · ' + t('kind.' + it.kind)))]),
         cell('purpose', t('inventory.col.purpose'), it.purpose || dash(), !it.purpose),
         cell('room', t('inventory.col.room'), it.room || dash(), !it.room),
         cell('owner', t('inventory.col.owner'), it.owner || dash(), !it.owner),

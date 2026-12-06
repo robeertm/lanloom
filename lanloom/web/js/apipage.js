@@ -95,12 +95,7 @@
   }
 
   // ------------------------------------------------------------------ webhooks
-  // an address breaks after a dot, slash or dash (never in the middle of a word): a <wbr> follows each of them
-  function breakAtDots(text) {
-    const out = [];
-    String(text || '').split(/([./-])/).forEach(part => { if (!part) return; out.push(part); if (/^[./-]$/.test(part)) out.push(h('wbr')); });
-    return out;
-  }
+  const breakAtDots = text => LL.breakable(text);
   function hookState(hk) {
     if (hk.sample) return h('span', { class: 'chip chip--demo' }, t('api.hooks.sample'));
     if (!hk.enabled) return h('span', { class: 'chip chip--muted' }, t('api.hooks.off'));
