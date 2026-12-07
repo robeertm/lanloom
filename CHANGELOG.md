@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- A slow server no longer looks like a missing one (O18). When the first answer takes longer than 8 seconds (first start, deep scan or backup on small hardware) a calm line in the middle of the page says that Lanloom is answering slowly and the page appears by itself; before that the start stays quiet. A deadline or a server error at start now reads *answering slowly, trying again in a few seconds* instead of *not reachable - is the container running?*; only a failure without any answer keeps that message. A view that is already on the screen stays when a navigation is slow or fails, with one line above it instead of the start message. The notes are announced politely once, the retry every 4 seconds never overlaps, and the texts are in all six languages.
+
 ## [1.76.2] – 2026-12-07
 
 ### Fixed

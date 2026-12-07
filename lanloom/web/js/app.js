@@ -498,11 +498,42 @@
   let current = null;
 
   let routeSeq = 0, routedOnce = false, unknownOnce = false;
-  let bootRetry = 0;
+  let bootRetry = 0, bootSlowTimer = 0, bootBusy = false, drawnOnce = false;
+  // O18: texts for the time before the language file could be loaded (the server answers slowly or not at all); the same keys
+  // are in every i18n file for the places where the page already speaks its language.
+  const BOOT_TEXT = {
+    en: { 'boot.slow': 'Lanloom is answering slowly right now. The page appears by itself.', 'boot.retry': 'Lanloom is answering slowly. Trying again in a few seconds.', 'boot.nav': 'Lanloom is answering slowly. The page stays as it is; try again in a moment.', 'error.offline': 'Lanloom is not reachable. Is the container running?' },
+    de: { 'boot.slow': 'Lanloom antwortet gerade langsam. Die Seite erscheint von selbst.', 'boot.retry': 'Lanloom antwortet langsam. Neuer Versuch in wenigen Sekunden.', 'boot.nav': 'Lanloom antwortet langsam. Die Seite bleibt, wie sie ist; gleich noch einmal versuchen.', 'error.offline': 'Lanloom ist nicht erreichbar. Läuft der Container?' },
+    fr: { 'boot.slow': 'Lanloom répond lentement en ce moment. La page apparaît d’elle-même.', 'boot.retry': 'Lanloom répond lentement. Nouvel essai dans quelques secondes.', 'boot.nav': 'Lanloom répond lentement. La page reste telle quelle ; réessayez dans un instant.', 'error.offline': 'Lanloom est injoignable. Le conteneur tourne-t-il ?' },
+    es: { 'boot.slow': 'Lanloom responde despacio en este momento. La página aparece sola.', 'boot.retry': 'Lanloom responde despacio. Nuevo intento en unos segundos.', 'boot.nav': 'Lanloom responde despacio. La página se queda como está; inténtalo de nuevo en un momento.', 'error.offline': 'Lanloom no está accesible. ¿Se está ejecutando el contenedor?' },
+    nl: { 'boot.slow': 'Lanloom antwoordt op dit moment traag. De pagina verschijnt vanzelf.', 'boot.retry': 'Lanloom antwoordt traag. Over enkele seconden een nieuwe poging.', 'boot.nav': 'Lanloom antwoordt traag. De pagina blijft zoals ze is; probeer het zo nog eens.', 'error.offline': 'Lanloom is niet bereikbaar. Draait de container?' },
+    it: { 'boot.slow': 'Lanloom risponde lentamente in questo momento. La pagina compare da sola.', 'boot.retry': 'Lanloom risponde lentamente. Nuovo tentativo tra pochi secondi.', 'boot.nav': 'Lanloom risponde lentamente. La pagina resta com’è; riprova tra un momento.', 'error.offline': 'Lanloom non è raggiungibile. Il container è in esecuzione?' }
+  };
+  LL.BOOT_TEXT = BOOT_TEXT;
+  function bootText(key) {
+    if (LL.strings[key]) return t(key);
+    let code = 'en';
+    try { code = (localStorage.getItem('ll-lang') || navigator.language || 'en').slice(0, 2).toLowerCase(); } catch (e) { /* storage closed */ }
+    return (BOOT_TEXT[code] || BOOT_TEXT.en)[key];
+  }
+  // One calm, announced line in the middle of the empty page; the same text is not drawn (and so not announced) twice.
+  function bootNote(app, key, cls) {
+    const old = app.querySelector('[data-boot-note]');
+    if (old && old.getAttribute('data-boot-note') === key) return;
+    app.replaceChildren(h('div', { class: cls, role: 'status', 'aria-live': 'polite', 'data-boot-note': key }, bootText(key)));
+  }
+  // The first state may take long on small hardware (first start, deep scan, backup): after 8 s without it the page says so
+  // - before that nothing, so a quick start does not flicker.
+  const BOOT_SLOW_MS = 8000;
+  function armBootSlow(app) {
+    if (bootSlowTimer) return;
+    bootSlowTimer = setTimeout(() => { if (!drawnOnce && !app.firstChild) bootNote(app, 'boot.slow', 'boot-slow'); }, BOOT_SLOW_MS);
+  }
   async function route() {
     if (LL.holdRoute && LL.holdRoute()) return;     // a sheet closed itself with the back step: nothing below changes
     const seq = ++routeSeq;
     const app = document.getElementById('app');
+    if (!drawnOnce) armBootSlow(app);
     // #/<view>/<part>...?<query>: the query carries view state (map area filter, device list filter ...)
     const raw = (location.hash || '#/').replace(/^#\/?/, '');
     const qpos = raw.indexOf('?');
@@ -515,16 +546,25 @@
       if (want && want !== tabSite()) LL.rememberTabSite(want);
     }
     routedOnce = true;
+    const asked = LL.state;
+    bootBusy = true;
     try { st = LL.state = await api('/api/state', { allow401: true }); if (st && st.rate_unit) LL.rateUnit = st.rate_unit === 'bits' ? 'bits' : 'bytes'; }
     catch (e) {
       if (switching) return;
-      app.replaceChildren(h('div', { class: 'boot-error' }, t('error.offline')));
+      LL.state = asked;
+      const slow = !!(e && (e.timeout || e.status >= 500));      // an answer or a deadline is not "not reachable"
+      if (drawnOnce) {
+        // a view is on the screen: it stays; one calm line above it (O18)
+        LL.toast(bootText(slow ? 'boot.nav' : 'error.offline'));
+        return;
+      }
+      bootNote(app, slow ? 'boot.retry' : 'error.offline', 'boot-error');
       // heals itself: a dropped or cancelled first request (a slow start, a navigation that cut it off) must not leave the page on this
       // message until the person reloads; asks again every few seconds while the message is still there
       clearTimeout(bootRetry);
-      bootRetry = setTimeout(() => { if (document.querySelector('.boot-error')) route(); }, 4000);
+      bootRetry = setTimeout(() => { if (document.querySelector('.boot-error') && !bootBusy) route(); }, 4000);
       return;
-    }
+    } finally { bootBusy = false; }
     if (switching || seq !== routeSeq) return;
     if (st && st.site && st.site.unknown) {
       // M1T: the page asked for a site that is empty, unknown or not released - the server says so instead of answering from
@@ -566,6 +606,7 @@
     current = null;
     const fn = views[target] || views.map;
     current = await fn(app, rest, st) || null;
+    drawnOnce = true; clearTimeout(bootSlowTimer);
     if (pendingNotice && st.authenticated && seq === routeSeq) { LL.toast(t(pendingNotice)); pendingNotice = null; }
   }
   LL.route = route;

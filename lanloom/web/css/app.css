@@ -32,7 +32,8 @@ code { font-family: var(--ll-font-mono); font-size: .92em; }
 .btn-row { display: flex; gap: var(--ll-space-2); align-items: center; justify-content: flex-end; }
 .btn-row--wrap { flex-wrap: wrap; justify-content: flex-start; }
 .dot-sep { margin: 0 .5em; }
-.noscript, .boot-error { padding: 40px; text-align: center; color: var(--ll-text-2); }
+.noscript, .boot-error, .boot-slow { padding: 40px; text-align: center; color: var(--ll-text-2); }
+.boot-error, .boot-slow { min-height: 70vh; display: flex; align-items: center; justify-content: center; max-width: 36rem; margin: 0 auto; box-sizing: border-box; }
 :focus-visible { outline: 2px solid var(--ll-focus); outline-offset: 2px; }
 
 /* ---------------------------------------------------------------- brand */
