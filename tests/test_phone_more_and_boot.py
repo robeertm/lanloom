@@ -41,10 +41,9 @@ def test_slow_start_is_not_reported_as_unreachable():
     assert "e.timeout || e.status >= 500" in src
     assert "if (drawnOnce)" in src and "LL.toast(bootText(" in src
     assert "'aria-live': 'polite'" in src
-    # the inline texts (used before the language file is there) equal the i18n files
-    for code in ("en", "de", "fr", "es", "nl", "it"):
-        data = json.loads((WEB.parent / "i18n" / f"{code}.json").read_text(encoding="utf-8"))
-        m = re.search(r"^    %s: \{(.*)\}" % code, src, re.M)
-        assert m, code
-        for key in ("boot.slow", "boot.retry", "boot.nav", "error.offline"):
-            assert "'%s': %s" % (key, "'" + data[key].replace("'", "\\'") + "'") in m.group(1), (code, key)
+    # the inline English texts (used before the language file is there) equal the English file
+    data = json.loads((WEB.parent / "i18n" / "en.json").read_text(encoding="utf-8"))
+    for key in ("boot.slow", "boot.retry", "boot.nav", "error.offline"):
+        assert "'%s': '%s'" % (key, data[key]) in src, key
+    for code in ("de", "fr", "es", "nl", "it"):
+        assert "boot.nav" in json.loads((WEB.parent / "i18n" / f"{code}.json").read_text(encoding="utf-8"))

@@ -499,23 +499,12 @@
 
   let routeSeq = 0, routedOnce = false, unknownOnce = false;
   let bootRetry = 0, bootSlowTimer = 0, bootBusy = false, drawnOnce = false;
-  // O18: texts for the time before the language file could be loaded (the server answers slowly or not at all); the same keys
-  // are in every i18n file for the places where the page already speaks its language.
+  // O18: English texts for the time before the language file could be loaded (the server answers slowly or not at all); once it is
+  // loaded, the same keys of the i18n files (all six languages) are used.
   const BOOT_TEXT = {
-    en: { 'boot.slow': 'Lanloom is answering slowly right now. The page appears by itself.', 'boot.retry': 'Lanloom is answering slowly. Trying again in a few seconds.', 'boot.nav': 'Lanloom is answering slowly. The page stays as it is; try again in a moment.', 'error.offline': 'Lanloom is not reachable. Is the container running?' },
-    de: { 'boot.slow': 'Lanloom antwortet gerade langsam. Die Seite erscheint von selbst.', 'boot.retry': 'Lanloom antwortet langsam. Neuer Versuch in wenigen Sekunden.', 'boot.nav': 'Lanloom antwortet langsam. Die Seite bleibt, wie sie ist; gleich noch einmal versuchen.', 'error.offline': 'Lanloom ist nicht erreichbar. Läuft der Container?' },
-    fr: { 'boot.slow': 'Lanloom répond lentement en ce moment. La page apparaît d’elle-même.', 'boot.retry': 'Lanloom répond lentement. Nouvel essai dans quelques secondes.', 'boot.nav': 'Lanloom répond lentement. La page reste telle quelle ; réessayez dans un instant.', 'error.offline': 'Lanloom est injoignable. Le conteneur tourne-t-il ?' },
-    es: { 'boot.slow': 'Lanloom responde despacio en este momento. La página aparece sola.', 'boot.retry': 'Lanloom responde despacio. Nuevo intento en unos segundos.', 'boot.nav': 'Lanloom responde despacio. La página se queda como está; inténtalo de nuevo en un momento.', 'error.offline': 'Lanloom no está accesible. ¿Se está ejecutando el contenedor?' },
-    nl: { 'boot.slow': 'Lanloom antwoordt op dit moment traag. De pagina verschijnt vanzelf.', 'boot.retry': 'Lanloom antwoordt traag. Over enkele seconden een nieuwe poging.', 'boot.nav': 'Lanloom antwoordt traag. De pagina blijft zoals ze is; probeer het zo nog eens.', 'error.offline': 'Lanloom is niet bereikbaar. Draait de container?' },
-    it: { 'boot.slow': 'Lanloom risponde lentamente in questo momento. La pagina compare da sola.', 'boot.retry': 'Lanloom risponde lentamente. Nuovo tentativo tra pochi secondi.', 'boot.nav': 'Lanloom risponde lentamente. La pagina resta com’è; riprova tra un momento.', 'error.offline': 'Lanloom non è raggiungibile. Il container è in esecuzione?' }
+    en: { 'boot.slow': 'Lanloom is answering slowly right now. The page appears by itself.', 'boot.retry': 'Lanloom is answering slowly. Trying again in a few seconds.', 'boot.nav': 'Lanloom is answering slowly. The page stays as it is; try again in a moment.', 'error.offline': 'Lanloom is not reachable. Is the container running?' }
   };
-  LL.BOOT_TEXT = BOOT_TEXT;
-  function bootText(key) {
-    if (LL.strings[key]) return t(key);
-    let code = 'en';
-    try { code = (localStorage.getItem('ll-lang') || navigator.language || 'en').slice(0, 2).toLowerCase(); } catch (e) { /* storage closed */ }
-    return (BOOT_TEXT[code] || BOOT_TEXT.en)[key];
-  }
+  function bootText(key) { return LL.strings[key] ? t(key) : BOOT_TEXT.en[key]; }
   // One calm, announced line in the middle of the empty page; the same text is not drawn (and so not announced) twice.
   function bootNote(app, key, cls) {
     const old = app.querySelector('[data-boot-note]');
