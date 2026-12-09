@@ -189,7 +189,7 @@ writes, compose snippets in the documentation and the containers the updater cre
   network, read-only, with every capability dropped, `no-new-privileges` and without root: as the owner of the data,
   with the group of the runtime socket added. It has the socket (and so the same reach on the host as the sidecar), but
   only for the seconds of the switch, and it removes itself when done. Where the socket is open to root only, the
-  sidecar does not start it and the page shows the manual command instead.
+  sidecar does not start it and the page tells the by-hand steps in words instead.
 - the add-on image (`addon/lanloom`, add-on mode) starts as root only to create `/data/lanloom` in the add-on volume and
   give it to uid 10001; the start script then drops every group and privilege before Lanloom's code runs (checked by
   `tests/test_addon.py`). The add-on asks for host networking and ingress only: no added capabilities, no devices, no

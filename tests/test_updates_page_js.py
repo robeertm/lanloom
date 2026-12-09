@@ -79,3 +79,11 @@ def test_the_manual_has_the_updates_page():
     assert "| [Updates](#updates) | `#/settings/updates` | administrators |" in settings and "\n### Updates\n" in settings
     updating = (ROOT / "docs" / "manual" / "updating.md").read_text(encoding="utf-8")
     assert "General > Updates" not in updating and "settings.md#updates" in updating
+
+
+def test_the_updates_page_has_the_automatic_switch_and_no_command_to_copy():
+    src = js("views.js")
+    page = _function(src, "async function updatesPage(")
+    assert "put({ auto: auto.checked })" in page and "update.auto.hint" in page and "update.auto.next" in page
+    assert "manualCallout(" in src and "docker compose" not in src and "cmdCallout" not in src
+    assert "docs/manual/updating.md" in src                                                 # the commands live in the manual only

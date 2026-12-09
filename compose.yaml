@@ -39,6 +39,8 @@ services:
   # Optional one-click updater. It needs the container runtime socket to pull the new image,
   # test it, back up the database, swap the container and roll back on failure. Leave the
   # profile off if you prefer to update by hand (docker compose pull && docker compose up -d).
+  # The automatic update at night needs no setting here: an administrator switches it on under Settings > Updates (off
+  # until then). It uses this sidecar for exactly the same checked run as the Update button.
   updater:
     image: ghcr.io/robeertm/lanloom:latest
     container_name: lanloom-updater

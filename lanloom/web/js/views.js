@@ -897,19 +897,20 @@
 
   // ------------------------------------------------------------------ update notice
   let updateState = null, updatePill = null;
-  const PULL_CMD = 'docker compose pull && docker compose up -d';
-  const SIDECAR_CMD = 'docker compose pull && docker compose --profile updater up -d';
-  const cmdCallout = (text, cmd) => h('div', { class: 'callout' }, h('p', {}, text), h('code', { class: 'cmd' }, cmd));
+  // no command to copy in the page: the by-hand update is told in words and the manual has the steps (docs/manual/updating.md)
+  const UPDATING_MANUAL = 'https://github.com/robeertm/lanloom/blob/main/docs/manual/updating.md';
+  const manualCallout = text => h('div', { class: 'callout' }, h('p', {}, text),
+    h('a', { class: 'btn btn--ghost btn--sm', href: UPDATING_MANUAL, target: '_blank', rel: 'noopener noreferrer' }, t('update.manual.link')));
   // the one remark about renewing the updater sidecar by hand (the server picks it: renew_once, renew_failed, renew_manual)
   function sidecarHint(u) {
     const sig = u.signature || {};
     if (!u.sidecar) return null;
-    if (sig.supported === false) return cmdCallout(t('update.signature.unsupported'), SIDECAR_CMD);
-    if (u.sidecar_old) return cmdCallout(t('update.sidecar_old'), SIDECAR_CMD);
+    if (sig.supported === false) return manualCallout(t('update.signature.unsupported'));
+    if (u.sidecar_old) return manualCallout(t('update.sidecar_old'));
     if (!u.sidecar_hint) return null;
     const r = u.renew || {};
-    return cmdCallout(t('update.sidecar_hint.' + u.sidecar_hint, { v: u.sidecar_version || '?', to: r.to || u.current, from: r.from || u.sidecar_version || '?',
-      reason: r.reason ? t(r.reason) : '' }), SIDECAR_CMD);
+    return manualCallout(t('update.sidecar_hint.' + u.sidecar_hint, { v: u.sidecar_version || '?', to: r.to || u.current, from: r.from || u.sidecar_version || '?',
+      reason: r.reason ? t(r.reason) : '' }));
   }
   // a calm line about the self-renewal: going on now, or done with the last update
   function renewNote(u) {
@@ -941,7 +942,7 @@
       h('p', {}, t('update.lead', { cur: u.current, v: u.latest }), isPreview ? [' ', h('span', { class: 'chip chip--warn' }, t('update.preview_badge'))] : null),
       isPreview ? h('div', { class: 'callout callout--warn update-preview' }, h('p', {}, t('update.preview_callout'))) : null,
       notes,
-      u.sidecar ? h('p', { class: 'muted' }, t('update.sidecar_text')) : cmdCallout(t('update.manual'), PULL_CMD),
+      u.sidecar ? h('p', { class: 'muted' }, t('update.sidecar_text')) : manualCallout(t('update.manual')),
       u.sidecar && sig.supported && sig.enforced ? h('p', { class: 'muted update-sig' }, t('update.signature.enforced')) : null,
       u.sidecar && u.sidecar_renews ? h('p', { class: 'muted update-renew' }, t('update.renew.after')) : null,
       sidecarHint(u), msg),
@@ -963,7 +964,7 @@
       if (st.state === 'idle' && st.message_key) { clearInterval(timer); LL.msg(msg, t(st.message_key), 'info'); return; }
       const label = st.state === 'pulling' && st.step === 'verify' ? t('update.state.verify') : t('update.state.' + (st.state || 'idle'));
       LL.msg(msg, label + (st.message_key ? ' — ' + t(st.message_key) : ''), bad ? 'error' : 'info');
-      if (bad && st.message_key === 'update.err.signature_trust' && !trustShown) { trustShown = true; msg.after(cmdCallout(t('update.signature.manual'), PULL_CMD)); }
+      if (bad && st.message_key === 'update.err.signature_trust' && !trustShown) { trustShown = true; msg.after(manualCallout(t('update.signature.manual'))); }
       if (bad) clearInterval(timer);
     }, 2000);
   }
@@ -1302,6 +1303,17 @@
       const hold = h('input', { type: 'checkbox', checked: !!u.held });
       hold.onchange = () => put({ hold: hold.checked });
       const versionBtn = h('button', { class: 'link-btn', type: 'button', title: t('whatsnew.title'), onclick: openWhatsNew }, u.current);
+      const au = u.auto || {};
+      const auto = h('input', { type: 'checkbox', checked: !!au.on });
+      auto.onchange = () => put({ auto: auto.checked });
+      const autoNote = () => {
+        const win = String(au.window || '02:00-05:00').replace('-', '\u2013');
+        const l = au.last;
+        const known = l && ['done', 'rolled_back', 'failed', 'idle'].includes(l.result);
+        return [au.on ? h('p', { class: 'field__hint upd-auto-state' }, au.paused ? t('update.auto.paused.' + au.paused) : au.open ? t('update.auto.open', { window: win }) : t('update.auto.next', { at: LL.fmtDate(au.next) })) : null,
+          l ? h('p', { class: 'field__hint upd-auto-last' }, known ? t('update.auto.last', { v: l.version, at: LL.fmtDate(l.t), result: t('update.state.' + l.result) }) : t('update.auto.last_open', { v: l.version, at: LL.fmtDate(l.t) }))
+            : au.on ? h('p', { class: 'field__hint upd-auto-last' }, t('update.auto.none')) : null];
+      };
       const prev = u.previous;
       const rollback = prev ? h('button', { class: 'btn btn--ghost', type: 'button', disabled: !u.rollback_ok, onclick: async () => {
         if (!await askConfirm(t('update.rollback.title', { v: prev.version }), h('div', { class: 'stack' }, h('p', {}, t('update.rollback.text'))), t('update.rollback.confirm'))) return;
@@ -1326,6 +1338,8 @@
         h('div', { class: 'upd-group' }, LL.field(t('update.channel'), channel, t('update.channel.hint')), u.preview_none ? h('p', { class: 'field__hint upd-none' }, t('update.channel.none')) : null),
         h('div', { class: 'upd-group' }, h('label', { class: 'check' }, hold, h('span', {}, t('update.hold'))), h('p', { class: 'field__hint' }, t('update.hold.hint')),
           u.held ? h('p', { class: 'upd-held' + (u.held_newer ? ' is-newer' : '') }, u.held_newer ? t('update.held_newer', { v: u.held, n: u.held_newer }) : t('update.held', { v: u.held })) : null),
+        u.auto && (u.sidecar || au.on) ? h('div', { class: 'upd-group upd-auto' }, h('label', { class: 'check' }, auto, h('span', {}, t('update.auto'))),
+          h('p', { class: 'field__hint' }, t('update.auto.hint', { window: String(au.window || '02:00-05:00').replace('-', '\u2013') })), autoNote()) : null,
         prev ? h('div', { class: 'upd-group' }, rollback, h('p', { class: 'field__hint' }, t(!u.sidecar ? 'update.rollback.no_sidecar' : u.rollback_unsigned ? 'update.rollback.unsigned' : 'update.rollback.hint'))) : null,
         h('label', { class: 'check' }, updToggle, h('span', {}, t('settings.update_check'))), h('p', { class: 'field__hint' }, t('settings.update_check.hint')), updMsg,
         h('div', { class: 'btn-row' }, h('button', { class: 'btn btn--ghost', type: 'button', onclick: async () => {

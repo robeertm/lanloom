@@ -110,6 +110,7 @@ class App:
         self.notices.listener = self.real_core.notify.on_notice
         self.demo_view = demoview.DemoView(cfg)
         self.updates = Updates(cfg, store)
+        self.updates.audit = self.audit            # the automatic update at night writes its own entry (update.auto)
         self.core.reports.update_state = self.updates.state
         from .firewall.editor import Editor
         self.firewall = Editor(cfg, store)
@@ -232,10 +233,11 @@ def create_app(cfg=None, store: Optional[Store] = None) -> FastAPI:
         mqtt_task = asyncio.create_task(state.mqtt_out.run())
         hooks_task = asyncio.create_task(state.webhooks.run())
         lag_task = asyncio.create_task(looplag.LAG.run())
+        auto_task = asyncio.create_task(state.updates.run_auto())     # automatic update at night (does nothing while it is off)
         try:
             yield
         finally:
-            for task in (mqtt_task, hooks_task, lag_task):
+            for task in (mqtt_task, hooks_task, lag_task, auto_task):
                 task.cancel()
                 try:
                     await task
@@ -1412,8 +1414,11 @@ def create_app(cfg=None, store: Optional[Store] = None) -> FastAPI:
     @app.put("/api/update/settings")
     async def update_settings(request: Request):
         data = await body(request)
-        patch = {k: data[k] for k in ("channel", "hold") if k in data}
-        note(request, target=",".join(sorted(patch)), detail={k: v for k, v in patch.items() if isinstance(v, (str, bool))})
+        patch = {k: data[k] for k in ("channel", "hold", "auto") if k in data}
+        info = {"target": ",".join(sorted(patch)), "detail": {k: v for k, v in patch.items() if isinstance(v, (str, bool))}}
+        if set(patch) == {"auto"}:
+            info["action"] = "update.auto_switch"          # the automatic update's own switch has its own audit entry
+        note(request, **info)
         try:
             return state.updates.settings(patch)
         except ValueError as exc:

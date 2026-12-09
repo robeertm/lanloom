@@ -6,7 +6,8 @@
 
 Keep Lanloom current without risk: a notice when a new version exists, a one-click update that tests before it swaps,
 a choice between stable and preview versions, a way to hold a version, a way back to the previous one, a signature
-check before anything is swapped, and a "What's new?" panel that shows what each version changed.
+check before anything is swapped, an optional automatic update at night, and a "What's new?" panel that shows what each
+version changed.
 
 Running as an add-on of a home-automation hub? Then the hub's add-on system updates Lanloom, and the parts below that
 need the updater sidecar (notice, one-click update, channels, hold, going back) are switched off; see
@@ -17,7 +18,8 @@ need the updater sidecar (notice, one-click update, channels, hold, going back) 
 - **Update notice.** When a newer version exists, an *Update* button appears (administrators) with the release notes.
   The check is optional and runs at most every 6 hours (Settings > Updates).
 - **Updates page** at *Settings > Updates* (`#/settings/updates`, administrators): installed version, update channel, *Hold this version*,
-  *Check now*, the signature check state and, when there is one, *Back to X.Y.Z*. The *One-click updater* line names the
+  *Check now*, the switch *Install new versions automatically at night* with two quiet lines (next night window, last
+  automatic update), the signature check state and, when there is one, *Back to X.Y.Z*. The *One-click updater* line names the
   version of the updater sidecar and says "renews itself after each update" when it does; below it a quiet line says
   when it last renewed itself.
 - **Version number in the header** (on phones at the end of the page). It opens *What's new?*. A dot marks versions
@@ -40,6 +42,27 @@ image, runs a self-test without network, starts a trial on a copy of your data, 
 previous image, swaps the container and checks health. If the new version does not come up healthy, the previous
 one is restored automatically. The page reloads by itself when the new version runs.
 
+**Automatic update at night (off until you switch it on).** An administrator can switch on *Install new versions
+automatically at night* on the Updates page (it needs the updater sidecar). Each night between 02:00 and 05:00 in the
+time zone of the server Lanloom installs the stable version by itself. The app decides and writes exactly the request that
+the *Update* button writes, so the updater runs the very same checked run: signature, self-test without network, trial
+start on a copy of your data, backup, swap, health check and automatic way back. Nothing about that run is relaxed.
+It stands back (and the page says why) while:
+
+- a version is held, the search for new versions is switched off, or the *Preview* channel is chosen (only stable
+  versions are installed by themselves);
+- another update is waiting or running, or no updater sidecar is reachable;
+- an update or a renewal of the updater failed or was rolled back within the last 24 hours;
+- the new version has been published for less than a day (when the release feed names a date; without a date this rule
+  is left out);
+- the same version was already tried that night, or it was rolled back here before (a newer version is a new chance).
+
+The page shows the next night window and the last automatic update with its result; the audit log has an entry for the
+switch (*Automatic update switched on or off*) and one for every automatic start (*Automatic update started*, by the
+system); the nightly report names the update as maintenance, once, as *Updated ... by itself*. While the switch is on the
+release feed is also asked inside the night window (still at most every 6 hours); switching the search off or setting
+`LANLOOM_UPDATE_CHECK=0` stops that too.
+
 **The updater renews itself.** After an update that came up healthy, the updater sidecar checks whether it is older
 than the version it has just installed. If so, it renews itself from that very image (already checked: signature,
 self-test, trial start and health), without pulling anything again. A short-lived helper container from that image
@@ -53,19 +76,20 @@ the updater could not renew itself and keeps working at its version, and it trie
 nightly report notes a renewal that did not go through, and nothing else about it. The update of the app itself, its
 checks, its backup and its way back are the same as before; the renewal starts only after the app runs healthy.
 
-**Update by hand (no sidecar).** From the folder with your compose file:
+**Update by hand (no sidecar).** The page does not show a command to copy; it says in words what to do (open your compose
+project, pull the new images and start it again) and links here. From the folder with your compose file:
 
 ```
 docker compose pull && docker compose up -d
 ```
 
-To renew the updater sidecar by hand, when the page shows this command:
+To renew the updater sidecar by hand, when the page asks for it:
 
 ```
 docker compose pull && docker compose --profile updater up -d
 ```
 
-The page shows it in these cases only:
+The page asks for it in these cases only:
 
 - the sidecar comes from before self-renewal and is older than the app: renew it once, from then on it renews itself;
 - a self-renewal did not go through (the old sidecar keeps working; the next update tries again);
@@ -101,8 +125,8 @@ official image and verifies it against the identity of the publishing workflow
 `https://token.actions.githubusercontent.com`) and the public transparency log. Only then does it pull exactly that
 digest, so the bytes it runs are the bytes it checked. If the check fails, nothing is swapped, nothing changes and a
 clear message says why (no signature, signature does not check out, registry not reachable, or unknown signing keys,
-which one manual update fixes). Older sidecars update without the check until you renew them; the page shows the
-renew command above. A renewed sidecar renews itself after every later update, so the check never again depends on a
+which one manual update fixes). Older sidecars update without the check until you renew them; the page asks for it (see
+*Update by hand* above). A renewed sidecar renews itself after every later update, so the check never again depends on a
 manual step. Images from another repository (your own builds) are not checked.
 
 Check an image yourself, from the folder with your compose file:
@@ -119,24 +143,27 @@ panel clears it. Nothing is fetched online.
 
 ## Limits
 
-- One-click update, hold-aware notices and going back need the updater sidecar; without it the page shows the manual commands.
+- One-click update, hold-aware notices and going back need the updater sidecar; without it the page tells the by-hand update in words and links here.
 - The updater renews itself only for the official image, only after a healthy update to a newer version (never after
   going back) and only where it can find its own container and the runtime socket is open to its group. A sidecar from
   before self-renewal is renewed once by hand.
 - Going back reaches only the previous version, and not versions before 1.29.0.
 - The signature check covers the official image only and needs the registry to be reachable at that moment.
 - A run that is already waiting or going blocks a second request.
-- The release feed is asked only while someone has the page open, and not at all when the check is off.
+- The release feed is asked only while someone has the page open (and, with the automatic update switched on, inside its
+  night window), and not at all when the check is off.
+- The automatic update installs only the stable version, only in the night window, and at most one try per version and night.
 
 ## Privacy
 
-The only outbound connection of its own is the optional update check against the public release feed. During an
+The only outbound connection of its own is the optional update check against the public release feed (also inside the
+night window when the automatic update is on). During an
 update or going back that an administrator started, the updater additionally reads the signature from the image
 registry; nothing about your network is sent. The self-renewal of the updater opens no connection at all: its helper
 runs without network and uses the image that is already there. *What's new?* reads the file in the image. Roles: every role may read
 the version and *What's new?*; changing the channel, holding or releasing, updating and going back need the
 administrator role, going back also a fresh confirmation. Each of these changes is written to the audit log with who,
-when and the version.
+when and the version; the switch of the automatic update too, and each automatic start is an entry of its own.
 
 ## See also
 

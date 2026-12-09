@@ -155,7 +155,8 @@ limit for cloud requests. Off by default. See [AI](ai.md).
 
 Needs the administrator role. The installed version, the optional update check (the only outgoing connection of its
 own, at most every 6 hours; turn it off here) and the one-click updater where the updater sidecar runs. Channels,
-holding a version, going back and the signature check: [Updating](updating.md). Two shortcuts lead here: the button
+holding a version, going back, the signature check and the automatic update at night (off until you switch it on):
+[Updating](updating.md). Two shortcuts lead here: the button
 *Go to Updates* at the bottom of *What's new* (the version badge), with *Update now* beside it when a newer version is
 waiting, and `Ctrl K` → *Open Settings › Updates*.
 

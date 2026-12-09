@@ -508,8 +508,11 @@ def _lanloom(ctx: Ctx) -> dict:
             items.append(item("ver:%s" % d.get("version"), "report.self.rolled_back", "ok", False, at_at=ev["t"],
                               version=d.get("version") or "", was=d.get("prev") or ""))
         elif d.get("prev") and d.get("prev") != d.get("version"):
-            items.append(item("ver:%s" % d.get("version"), "report.self.updated", "ok", False, at_at=ev["t"],
-                              version=d.get("version") or "", was=d.get("prev") or ""))
+            # the update that came by itself in the night window is named as such; it is the same maintenance line, not a second one
+            auto = (upd.get("auto") or {}).get("last") or {}
+            by_itself = auto.get("version") == d.get("version") and abs(float(auto.get("t") or 0) - ev["t"]) < 3 * 3600
+            items.append(item("ver:%s" % d.get("version"), "report.self.updated_auto" if by_itself else "report.self.updated", "ok", False,
+                              at_at=ev["t"], version=d.get("version") or "", was=d.get("prev") or ""))
         elif d.get("down_s") is not None:
             items.append(item("start:%d" % ev["t"], "report.self.restart", "ok", False, at_at=ev["t"], dur_dur=d.get("down_s") or 0))
         else:

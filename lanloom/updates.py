@@ -7,7 +7,7 @@
 * With the optional updater sidecar, "Update" writes a request into the shared data volume; the sidecar pulls the
   new image, tests it (self-test without network, then a probe start on a copy of the data), backs up the database,
   swaps the container and rolls back automatically if the new version does not come up healthy.
-* Without the sidecar the page shows the two commands for a manual update.
+* Without the sidecar the page tells the by-hand update in words (no command to copy) and links to the manual.
 * Channels: "stable" (default) offers the highest stable release; "preview" also offers a pre-release of the release feed when it
   is newer. A pre-release is a plain MAJOR.MINOR.PATCH tag from the same release path as a stable one (same gate, same
   signed image); `:edge` or any other moving tag is never offered. No pre-release -> "no preview available".
@@ -15,6 +15,12 @@
 * Rollback: back to the version that ran before the last update (the updater keeps its image as "previous" and names
   it in its heartbeat; older updaters are covered by the backups it made). The request goes through the same checks
   as an update (signature, self-test, probe start, backup, health) and holds the version it goes back to.
+* Automatic update (off until an administrator switches it on, setting ``update_auto``): inside the night window of the
+  server's local time (02:00-05:00) the app itself decides and writes the very same request as a click, so the sidecar runs
+  the same checked run (signature, self-test, trial start, backup, swap, health, way back). It stands back for a held
+  version, a switched-off search, the preview channel, a run that is going, a failed or rolled-back run (or renewal) of the last
+  24 hours, a version younger than a day (when the feed names its date), a version that was rolled back before, and a version
+  it already tried tonight. The decision and the audit entry (``update.auto``) are the app's; the sidecar needs no change.
 * Add-on mode (LANLOOM_ADDON=1): the hub's add-on system updates the add-on. The release feed is never asked, the
   sidecar is never used (update, rollback and the channel answer ``update.err.addon``), and the page shows where updates
   come from instead (``mode: "addon"``).
@@ -22,12 +28,14 @@
   says whether the running sidecar can (older sidecars update without the check until they are renewed).
 * Self-renewal: a sidecar whose heartbeat names the feature "renew" renews itself after a healthy update from the
   image it has just checked, and writes the result into renew.json. `sidecar_hint` names the one remark the page shows
-  with the renew command: "renew_once" (a sidecar from before self-renewal is behind the app), "renew_failed" (the
+  with its words about renewing by hand: "renew_once" (a sidecar from before self-renewal is behind the app), "renew_failed" (the
   renewal went back to the old sidecar), "renew_manual" (not renewed here: own image, switched off, no own container
   found, socket not usable). The nightly report mentions a failed renewal only.
 """
 import asyncio
+import datetime
 import json
+import logging
 import os
 import re
 import secrets
@@ -38,6 +46,8 @@ from pathlib import Path
 from typing import Optional
 
 from . import __version__
+
+log = logging.getLogger("lanloom.updates")
 
 CHECK_EVERY = 6 * 3600
 RETRY_AFTER_ERROR = 15 * 60
@@ -52,6 +62,12 @@ RUN_TERMINAL = ("idle", "done", "rolled_back", "failed")
 # Same as updater.engine.RENEW_STATES (a test keeps them equal).
 RENEW_STATES = ("renewing", "done", "rolled_back", "failed", "skipped")
 RENEWING_FOR = 10 * 60        # a "renewing" record older than this is stale (the sidecar cleans it up on its next start)
+# Automatic update: the maintenance window in minutes of the server's local day [from, to), how often the app looks while it
+# is inside, the least age of a release, and how long a failed run or renewal keeps the automatic update away.
+AUTO_WINDOW = (2 * 60, 5 * 60)
+AUTO_EVERY = 5 * 60
+AUTO_MIN_AGE = 24 * 3600
+AUTO_QUIET = 24 * 3600
 SEMVER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 
 
@@ -107,10 +123,49 @@ def pick_preview(feed, stable: Optional[str]) -> Optional[dict]:
     return _release(best)
 
 
+def window_night(ts: float, window=AUTO_WINDOW) -> Optional[str]:
+    """The night a moment belongs to (``YYYY-MM-DD`` of the day on which the window opened, in the server's local time),
+    or None outside the window. A window that wraps over midnight (22:00-03:00) is fine."""
+    lt = datetime.datetime.fromtimestamp(ts)
+    minute = lt.hour * 60 + lt.minute
+    start, end = window
+    if start < end:
+        return lt.date().isoformat() if start <= minute < end else None
+    if minute >= start:
+        return lt.date().isoformat()
+    return (lt.date() - datetime.timedelta(days=1)).isoformat() if minute < end else None
+
+
+def next_window(ts: float, window=AUTO_WINDOW) -> float:
+    """When the window opens next (``ts`` itself while it is open), in Unix seconds."""
+    if window_night(ts, window) is not None:
+        return ts
+    lt = datetime.datetime.fromtimestamp(ts)
+    opens = lt.replace(hour=window[0] // 60, minute=window[0] % 60, second=0, microsecond=0)
+    if opens.timestamp() <= ts:
+        opens += datetime.timedelta(days=1)
+    return opens.timestamp()
+
+
+def window_text(window=AUTO_WINDOW) -> str:
+    return "%02d:%02d-%02d:%02d" % (window[0] // 60, window[0] % 60, window[1] // 60, window[1] % 60)
+
+
+def published_at(text) -> Optional[float]:
+    """Unix seconds of a release date of the feed (ISO 8601), or None when the feed gives none or it cannot be read."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        return datetime.datetime.fromisoformat(text.strip().replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
 class Updates:
     def __init__(self, cfg, store):
         self.cfg = cfg
         self.store = store
+        self.audit = None             # set by the app: the automatic update writes its own audit entry
         self.dir = Path(cfg.data_dir) / "update"
         self._lock = asyncio.Lock()
 
@@ -223,7 +278,127 @@ class Updates:
             self.store.set_setting("update_channel", data["channel"])
         if "hold" in data:
             self.set_hold(__version__ if data["hold"] is True else None)
+        if "auto" in data:
+            if not isinstance(data["auto"], bool):
+                raise ValueError("update.err.invalid_request")
+            self.store.set_setting("update_auto", data["auto"])
         return self.state()
+
+    # ------------------------------------------------------------------ automatic update
+    def auto_on(self) -> bool:
+        return self.store.get_setting("update_auto", False) is True
+
+    def auto_last(self) -> Optional[dict]:
+        rec = self.store.get_setting("update_auto_last", None)
+        return rec if isinstance(rec, dict) and parse_version(str(rec.get("version") or "")) else None
+
+    def auto_paused(self) -> Optional[str]:
+        """Why a switched-on automatic update waits for the owner (``hold``, ``check_off``, ``channel``), or None."""
+        if self.held():
+            return "hold"
+        if not self.enabled():
+            return "check_off"
+        if self.channel() != "stable":
+            return "channel"
+        return None
+
+    def auto_state(self, now: Optional[float] = None) -> dict:
+        now = time.time() if now is None else now
+        on = self.auto_on()
+        last = self.auto_last()
+        return {"on": on, "window": window_text(), "open": window_night(now) is not None,
+                "next": next_window(now) if on else None, "paused": self.auto_paused() if on else None,
+                "last": {"version": last["version"], "t": last.get("t"), "result": last.get("result")} if last else None}
+
+    def _auto_reconcile(self, now: float) -> None:
+        """Put the outcome of the last automatic run (taken from the sidecar's status of that very request) into its record."""
+        rec = self.auto_last()
+        if not rec or rec.get("result"):
+            return
+        st = self.status()
+        result = None
+        if st.get("nonce") == rec.get("nonce") and st.get("state") in RUN_TERMINAL:
+            result = st["state"]
+        elif now - float(rec.get("t") or 0) > BUSY_FOR and not (self.dir / "request.json").exists():
+            result = "unknown"        # the sidecar never reported on it
+        if result:
+            self.store.set_setting("update_auto_last", dict(rec, result=result))
+
+    def auto_decide(self, now: float):
+        """(version, "") when the automatic update should start now, else (None, reason)."""
+        if self.addon() or self.cfg.demo:
+            return None, "mode"
+        if not self.auto_on():
+            return None, "off"
+        night = window_night(now)
+        if night is None:
+            return None, "window"
+        if not self.enabled():
+            return None, "check_off"
+        if self.channel() != "stable":
+            return None, "channel"
+        if self.held():
+            return None, "hold"
+        if not self.sidecar():
+            return None, "no_sidecar"
+        if self.busy():
+            return None, "busy"
+        cache = self.cached()
+        latest = cache.get("latest")
+        if not (parse_version(str(latest or "")) and is_older(__version__, str(latest))):
+            return None, "no_update"
+        pub = published_at(cache.get("published"))
+        if pub is not None and now - pub < AUTO_MIN_AGE:
+            return None, "young"                      # no date from the feed: this rule is left out, never invented
+        for rec in (self.status(), self.renewal() or {}):
+            if rec.get("state") in ("failed", "rolled_back") and now - float(rec.get("t") or 0) < AUTO_QUIET:
+                return None, "recent_failure"
+        last = self.auto_last()
+        if last and last["version"] == latest:
+            if last.get("result") == "rolled_back":
+                return None, "rolled_back_before"
+            if last.get("night") == night:
+                return None, "tried_tonight"
+        return str(latest), ""
+
+    def auto_step(self, now: Optional[float] = None) -> dict:
+        """One look of the automatic update: ``{"started": version}`` or ``{"skipped": reason}``. The request is the very
+        same as the one a click writes, so the sidecar runs its whole checked run."""
+        now = time.time() if now is None else now
+        self._auto_reconcile(now)
+        version, why = self.auto_decide(now)
+        if version is None:
+            return {"skipped": why}
+        try:
+            payload = self.request(version)
+        except ValueError as exc:                     # a click or the sidecar was first
+            return {"skipped": str(exc)}
+        self.store.set_setting("update_auto_last", {"version": version, "nonce": payload["nonce"], "t": now,
+                                                    "night": window_night(now), "from": __version__, "result": None})
+        if self.audit is not None:
+            try:
+                self.audit.record("update.auto", None, target=version, actor_name="system", detail={"from": __version__})
+            except Exception:                         # the audit log must never stop the update; the log shows it
+                log.exception("audit log write failed (update.auto)")
+        return {"started": version}
+
+    async def auto_tick(self, now: Optional[float] = None) -> Optional[dict]:
+        """Inside the window of a switched-on automatic update: refresh the release list when it is due, then look once."""
+        now = time.time() if now is None else now
+        if self.addon() or self.cfg.demo or not self.auto_on() or window_night(now) is None:
+            return None
+        await self.check()
+        return self.auto_step(now)
+
+    async def run_auto(self) -> None:
+        while True:
+            await asyncio.sleep(AUTO_EVERY)
+            try:
+                await self.auto_tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("automatic update: look failed")
 
     def previous(self) -> Optional[dict]:
         """The version that ran before the current one and can be gone back to, or None.
@@ -277,7 +452,7 @@ class Updates:
                     "sidecar_version": None, "sidecar_old": False, "channel": "stable", "stable": None, "preview": None,
                     "preview_none": False, "held": None, "held_newer": None, "previous": None, "rollback_ok": False,
                     "rollback_unsigned": False, "signature": {"supported": False, "enforced": False},
-                    "sidecar_renews": False, "renew": None, "sidecar_hint": None,
+                    "sidecar_renews": False, "renew": None, "sidecar_hint": None, "auto": None,
                     "image": self.cfg.image_repo, "demo": self.cfg.demo}
         cache = self.cached()
         side = self.sidecar()
@@ -320,7 +495,7 @@ class Updates:
                 "signature": {"supported": "signature" in features, "enforced": self.cfg.image_repo == OFFICIAL_REPO},
                 "sidecar_renews": bool(side is not None and renews), "renew": renew,
                 "sidecar_hint": self.sidecar_hint(side_v, cur, renews, renew) if side is not None else None,
-                "image": self.cfg.image_repo, "demo": self.cfg.demo, "mode": "container"}
+                "auto": self.auto_state(), "image": self.cfg.image_repo, "demo": self.cfg.demo, "mode": "container"}
 
     def busy(self) -> bool:
         """True while a request waits for the sidecar or a run is still going."""

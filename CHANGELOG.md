@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Automatic update at night (off until an administrator switches it on under Settings > Updates, with its own audit entry). Inside the night window (02:00-05:00, local time of the server) Lanloom installs the stable version by itself: the app decides and writes exactly the request that the *Update* button writes, so the updater runs the same checked run (signature, self-test, trial start on a copy of the data, backup, swap, health check, automatic way back) and nothing about it is relaxed. It stands back for a held version, a switched-off search, the preview channel, a run that is going, an update or renewal that failed or was rolled back in the last 24 hours, a version younger than one day (when the release feed names a date), a version that was rolled back here before, and a version it already tried that night. The page shows the next night window and the last automatic update with its result; each automatic start is an audit entry of the system, and the nightly report names the update once as maintenance (*Updated ... by itself*). While it is on, the release feed is also asked inside the night window. Six languages; manual, README, install guide and compose file describe it.
+
+### Changed
+
+- The Updates page and the update dialog no longer show a command to copy. Where they showed `docker compose ...` (no updater, an updater that is too old or did not renew itself, a signature that needs a by-hand update) they now say in words what to do (open the compose project, pull the new images and start it again) and link to the manual; the commands stay in the manual and the installation guide. All six languages.
+
 ## [1.76.3] – 2026-12-07
 
 ### Fixed
