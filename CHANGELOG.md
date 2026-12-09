@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.78.1] – 2026-12-09
+
+1.77.0 and 1.78.0 below were not released on their own; they are part of this release.
+
 ### Fixed
 - Image scan: the two new glibc advisories CVE-2026-146837 (catopen with a crafted LANG) and CVE-2026-146838 (CP1255 locale only), without a fixed package in the base distribution yet, are recorded as exceptions that do not reach Lanloom; the release build no longer stops on them.
 
