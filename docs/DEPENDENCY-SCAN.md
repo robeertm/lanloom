@@ -71,6 +71,8 @@ file (the build removes them, the self-test checks it). The full reason of each 
 | CVE-2026-95619 | gcc-14-base, libgcc-s1, libstdc++6 | not-reachable | 2027-02-23 |
 | CVE-2026-54369 | libacl1 | not-reachable | 2027-02-23 |
 | CVE-2026-54370 | libacl1 | not-reachable | 2027-02-23 |
+| CVE-2026-146837 | libc-bin, libc6 | not-reachable | 2027-03-09 |
+| CVE-2026-146838 | libc-bin, libc6 | not-reachable | 2027-03-09 |
 | CVE-2026-84243 | libc-bin, libc6 | not-reachable | 2027-02-23 |
 | CVE-2025-69720 | libncursesw6, libtinfo6, ncurses-base, ncurses-bin | not-reachable | 2027-02-23 |
 | CVE-2026-119373 | libsqlite3-0 | not-reachable | 2027-02-23 |
