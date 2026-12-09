@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.78.0] – 2026-12-09
+
+1.77.0 below was not released on its own; it is part of this release.
+
 ### Added
 - Data paths of the **whole network** with a home router that has no NetFlow / IPFIX: the router family's own **packet capture** as a source (off by default; a tick in the connection plus a confirmation). Lanloom signs in to the router's web interface by session id (PBKDF2 challenge and answer, MD5 for old releases - the password never travels), checks the right for the box settings, reads the live recording of the home network interface and keeps only sender, receiver and size of each packet in memory; the sums are booked every 15 seconds like NetFlow (device, country, bytes; device-to-device conversations on the map; this host skipped). Strict positive list of four requests, sign-ins capped, pauses after a refusal, stream closed and signed out when the tick goes. State on the connection card and in the data paths: running, starting, sign-in refused, right missing, sign-in locked, not reachable, not offered. Checked against a stand-in until a real router is recorded ([docs/DATA-PATHS.md](docs/DATA-PATHS.md)).
 - Data paths: a card **Where the numbers come from** lists every source with three honest facts - whole network, per device, destinations (this computer: *only this computer*; NetFlow / IPFIX and the router capture: yes, yes, yes; host agents: per device for their computers; a router's internet counter: the whole network in total only, shown as the throughput now). Without a source of the whole network a note says **Only this computer** and names the ways to see every device.
