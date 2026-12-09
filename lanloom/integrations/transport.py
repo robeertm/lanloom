@@ -158,7 +158,8 @@ def _strict(check):
     return run
 
 
-def read_allowlist(get_paths, *, login=None, logout=None, query=None, json_query=None, soap=None, xml_login=None) -> AllowList:
+def read_allowlist(get_paths, *, login=None, logout=None, query=None, json_query=None, soap=None, xml_login=None,
+                   form_login=None) -> AllowList:
     """``get_paths``: regex patterns; ``login``: (path, credential fields); ``logout``: path (POST without body);
     ``query``: (path, {field: check}) - a form-encoded POST for read APIs that take a query document; ``json_query``:
     the same with the document sent as a JSON object; ``check(value)`` must return True only for a document that reads
@@ -166,7 +167,9 @@ def read_allowlist(get_paths, *, login=None, logout=None, query=None, json_query
     ``soap``: [(control path pattern, {(service, action): {argument: check}})]; the call must be a table row and every
     argument of the row present and checked; the transport builds the envelope and answers a digest challenge.
     ``xml_login``: (path, fields) - a sign-in POST whose body is a small XML document; the fields must be exactly
-    ``Username``, ``Password`` and ``password_type`` (with the value ``4``), the transport builds the document."""
+    ``Username``, ``Password`` and ``password_type`` (with the value ``4``), the transport builds the document.
+    ``form_login``: (path, {field: check}) - a sign-in POST sent form-encoded (a web page's own sign-in form); every
+    field present and checked, nothing else in the body."""
     rules = [Rule("GET", p) for p in get_paths]
     for spec, form in ((query, True), (json_query, False)):
         if spec:
@@ -179,6 +182,9 @@ def read_allowlist(get_paths, *, login=None, logout=None, query=None, json_query
     if xml_login:
         rules.append(Rule("POST", xml_login[0], fields=xml_login[1], login=True, xml=True,
                           values={"Username": _xml_text_ok, "Password": _xml_text_ok, "password_type": lambda v: v == "4"}))
+    if form_login:
+        checks = {k: _strict(c) for k, c in dict(form_login[1]).items()}
+        rules.append(Rule("POST", form_login[0], fields=tuple(checks), values=checks, login=True, form=True))
     if logout:
         rules.append(Rule("POST", logout, fields=()))
     return AllowList(rules, write=False)
@@ -302,6 +308,23 @@ class Transport:
             raise TransportError("integration.err.protocol", "reply too large")
         return status, rheads, data
 
+    def stream(self, path: str, *, headers=None, read_timeout: float = 30.0) -> "Stream":
+        """One allowed GET whose reply is read piece by piece (a live recording the device sends until it is stopped).
+        The allow-list is checked like for ``request``; the caller reads with ``Stream.read`` and must ``close`` it."""
+        try:
+            self._allow.check("GET", path, None)
+        except Forbidden:
+            self.refused += 1
+            raise
+        heads = {"Accept": "application/octet-stream", "User-Agent": "lanloom", "Connection": "close"}
+        if headers:
+            heads.update({k: v for k, v in headers.items() if k.lower() not in ("host", "content-length")})
+        if self._auth:
+            heads.update(self._auth())
+        status, rheads, body = self._once("GET", path, None, heads, stream=max(1.0, float(read_timeout)))
+        self.sent += 1
+        return Stream(status, rheads, body)
+
     def _exchange(self, method: str, path: str, payload, heads: dict, digest: bool):
         """One HTTP exchange; with ``digest`` the device's challenge is answered (cached, one retry on a fresh one)."""
         if digest:
@@ -347,7 +370,9 @@ class Transport:
             parts.append('opaque="%s"' % chal["opaque"])
         return "Digest " + ", ".join(parts)
 
-    def _once(self, method: str, path: str, payload, heads: dict):
+    def _once(self, method: str, path: str, payload, heads: dict, stream: float = 0.0):
+        """One exchange. With ``stream`` (a read timeout in seconds) the open reply is handed back instead of its bytes:
+        (status, headers, (connection, reply)) - the connection is closed by ``Stream.close``."""
         if self._tls:
             conn = http.client.HTTPSConnection(self._host, self._port, timeout=self.timeout,
                                                context=_ssl_context(self._self_signed or bool(self._pin)))
@@ -362,6 +387,11 @@ class Transport:
                         raise TransportError("integration.err.certificate", "certificate does not match the pinned one")
                 conn.request(method, path, body=payload, headers=heads)
                 resp = conn.getresponse()
+                if stream:
+                    if conn.sock is not None:
+                        conn.sock.settimeout(stream)
+                    handed, conn = (conn, resp), None
+                    return resp.status, resp.getheaders(), handed
                 data = resp.read(self.max_bytes + 1)
                 return resp.status, resp.getheaders(), data
             except http.client.HTTPException:
@@ -369,7 +399,8 @@ class Transport:
             except OSError as exc:
                 raise TransportError("integration.err.unreachable", type(exc).__name__) from None
         finally:
-            conn.close()
+            if conn is not None:
+                conn.close()
 
     def json(self, method: str, path: str, body=None, **kw):
         status, _, data = self.request(method, path, body, **kw)
@@ -377,3 +408,37 @@ class Transport:
             return status, (json.loads(data.decode("utf-8")) if data else None)
         except ValueError:
             raise TransportError("integration.err.protocol", "reply is not JSON") from None
+
+
+class Stream:
+    """The open reply of ``Transport.stream``: ``status``, ``headers``, ``read(n)`` (b"" at the end, raises
+    ``TransportError`` when the device stops answering) and ``close()``."""
+
+    def __init__(self, status: int, headers, handed):
+        self.status, self.headers = status, headers
+        self._conn, self._resp = handed
+
+    def read(self, n: int = 65536) -> bytes:
+        if self._resp is None:
+            return b""
+        try:
+            return self._resp.read1(max(1, min(int(n), 1 << 20)))
+        except http.client.HTTPException:
+            raise TransportError("integration.err.protocol", "malformed HTTP reply") from None
+        except OSError as exc:
+            raise TransportError("integration.err.unreachable", type(exc).__name__) from None
+
+    def close(self) -> None:
+        conn, self._conn, self._resp = self._conn, None, None
+        if conn is not None:
+            try:
+                conn.close()
+            except OSError:
+                pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False

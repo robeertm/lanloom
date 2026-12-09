@@ -90,7 +90,9 @@ def test_demo_names_netflow_as_a_source(client):
         time.sleep(0.1)
     assert d["source"]["kind"] == "both" and d["source"]["netflow"]["exporters"] == ["192.168.50.1"]
     assert _put(client, {"netflow_enabled": False}).status_code == 200
-    assert client.get("/api/paths").json()["source"]["kind"] == "host"
+    # without NetFlow the sample home router's packet capture (ticked in the demo) is the source of the whole network
+    src = client.get("/api/paths").json()["source"]
+    assert src["kind"] == "router" and src["whole"] is True and [s["kind"] for s in src["sources"]][:2] == ["host", "capture"]
 
 
 def _v5(records):

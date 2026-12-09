@@ -583,7 +583,44 @@
     const src = (d && d.source) || {}, nf = src.netflow, ex = nf && nf.exporters && nf.exporters.length ? nf.exporters.join(', ') : '';
     if (src.kind === 'netflow') return t('paths.attr.source_netflow', { exporter: ex || '–' });
     if (src.kind === 'both') return t('paths.attr.source_both', { exporter: ex || '–' });
+    if (src.kind === 'router') return t('paths.attr.source_router', { name: (src.router && src.router.name) || '–' });
     return t('paths.attr.source');
+  }
+  /* Every source with what it can honestly say: the whole network or not, per device or only in total, destinations or not. */
+  const SRC_OK = { running: 'ok', ok: 'ok', waiting: 'muted', starting: 'muted', stopped: 'muted' };
+  function srcFact(label, value) {
+    const cls = value === 'yes' ? 'ok' : value === 'self' ? 'warn' : 'muted';
+    return h('li', { class: 'pw-src__fact pw-src__fact--' + cls }, h('span', { class: 'pw-src__label' }, t('paths.src.' + label)),
+      h('b', {}, t('paths.src.value.' + value)));
+  }
+  function sourceName(s) {
+    if (s.kind === 'agents') return t('paths.src.kind.agents', { n: s.count || 0 });
+    return t('paths.src.kind.' + s.kind) + (s.name ? ' · ' + s.name : '');
+  }
+  function sourcesCard(d) {
+    const list = ((d && d.source) || {}).sources || [];
+    if (!list.length) return null;
+    const rows = list.map(s => {
+      const state = SRC_OK[s.state] || (s.state ? 'warn' : 'muted');
+      const extra = s.kind === 'counter' && (s.down_bps != null || s.up_bps != null)
+        ? h('p', { class: 'pw-src__now muted' }, t('paths.src.now', { down: LL.fmtRate(s.down_bps || 0), up: LL.fmtRate(s.up_bps || 0) }))
+        : s.kind === 'capture' && s.state !== 'running' ? h('p', { class: 'pw-src__now muted' }, t('paths.src.fix.' + s.state)) : null;
+      return h('li', { class: 'pw-src__row' },
+        h('div', { class: 'pw-src__top' }, h('span', { class: 'pw-src__name' }, sourceName(s)),
+          h('span', { class: 'chip chip--' + state }, t('paths.src.state.' + (s.state || 'ok')))),
+        h('ul', { class: 'pw-src__facts' }, srcFact('whole', s.whole ? 'yes' : 'no'),
+          srcFact('per_device', s.per_device === 'self' ? 'self' : s.per_device ? 'yes' : 'no'), srcFact('destinations', s.destinations ? 'yes' : 'no')),
+        extra);
+    });
+    return h('section', { class: 'card pw-card pw-src', id: 'pw-sources' }, h('header', { class: 'pw-card__head' }, h('h2', {}, t('paths.src.title')),
+      h('span', { class: 'muted pw-card__hint' }, t('paths.src.hint'))), h('ul', { class: 'pw-src__list' }, rows));
+  }
+  /* Only this host's own connections reach the map: say so plainly, with the ways to see the whole network. */
+  function onlyHostNote(d) {
+    const src = (d && d.source) || {};
+    if (src.whole || !(src.sources || []).some(s => s.kind === 'host')) return null;
+    return h('div', { class: 'msg msg--info pw-only-host', role: 'note' }, h('p', {}, h('b', {}, t('paths.src.only_host.title')), ' ', t('paths.src.only_host.text')),
+      LL.can('admin') ? h('p', {}, h('a', { href: '#/settings', class: 'pw-only-host__link' }, t('paths.src.only_host.action'))) : null);
   }
   function netflowNote(d) {
     const src = (d && d.source) || {};
@@ -614,6 +651,7 @@
     }
     const kids = [head, intro];
     if (!d.geo.loaded) kids.push(h('p', { class: 'msg msg--info' }, t(d.geo.error ? 'paths.geo.broken' : 'paths.geo.loading')));
+    kids.push(onlyHostNote(d));
     kids.push(kpis(d));
     const n = note(d);
     if (n) kids.push(n);
@@ -634,6 +672,7 @@
     kids.push(h('div', { class: 'pw-grid' }, countriesCard(d), devicesCard(d)));
     const rc = LL.pathsRoutes ? LL.pathsRoutes.card(Object.assign({ home_cc: home() }, d), { cls: 'pw', h: 'h2', title: 'routes.title_all', id: 'pw-routes', max: 10 }) : null;
     if (rc) kids.push(rc);
+    kids.push(sourcesCard(d));
     kids.push(attribution(d));
     page.replaceChildren(...kids.filter(Boolean));
     rescale(built.svg);

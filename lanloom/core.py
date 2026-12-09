@@ -158,6 +158,7 @@ class Core:
         self.topo_obs: dict = {}           # source key -> {"integ": id, "ev": latest topology event}
         self._adapter_t = 0.0              # last time the adapters' devices were booked into the inventory
         self.live_cfg: dict = {}           # integration id -> latest neutral configuration of a family read half
+        self.router_capture: dict = {}     # integration id -> state of a router's packet capture (data paths of the whole network)
         self.portwatch = portfront.PortWatch(store)      # link drops, error episodes and rates per switch port (S4)
         self.roamwatch = portfront.RoamWatch()           # wireless clients per access point and the moves between them
         self.hitlog = fw_insight.HitLog(store)           # firewall hit counters over time: blocked today, hits of the last hour (S6)
@@ -425,14 +426,74 @@ class Core:
             out = dict(out, **self.demo.netflow_stats(s)) if hasattr(self.demo, "netflow_stats") else out
         return out
 
+    def _book_router_flows(self, integ_id: Optional[int], ev: dict, now: float) -> None:
+        """A router's packet capture (``router_flows``): the flows of the whole network, booked like NetFlow (device,
+        country, bytes; this host's own address is skipped, the host source books it exactly)."""
+        info = ev.get("capture") if isinstance(ev.get("capture"), dict) else {}
+        flows = [f for f in (ev.get("flows") or []) if isinstance(f, (tuple, list)) and len(f) == 3
+                 and isinstance(f[0], (ipaddress.IPv4Address, ipaddress.IPv6Address))
+                 and isinstance(f[1], (ipaddress.IPv4Address, ipaddress.IPv6Address)) and isinstance(f[2], int)]
+        skip = self._netflow_skip()
+        if skip:
+            flows = [f for f in flows if str(f[0]) not in skip and str(f[1]) not in skip]
+        prev = self.router_capture.get(integ_id) or {}
+        booked = prev.get("booked_bytes", 0)
+        if flows and not self.demo:
+            try:
+                booked += self.netflow.book_flows(flows, now)["bytes"]
+            except Exception:
+                log.exception("booking the router's capture failed")
+        state = str(info.get("state") or "starting")
+        self.router_capture[integ_id] = {
+            "state": state if state in ("starting", "running", "login_failed", "no_right", "blocked", "unreachable",
+                                        "no_capture", "stopped") else "starting",
+            "since": info.get("since"), "until": info.get("until"), "packets": int(info.get("packets") or 0),
+            "booked_bytes": booked, "last_flow": now if flows else prev.get("last_flow"), "t": now,
+            "family": ev.get("family")}
+
     def paths_source(self) -> dict:
-        """Where the data paths come from: this host's connections, NetFlow from the allowed exporters, or both."""
+        """Where the data paths come from, and what each source can say: the whole network or only some devices, per
+        device or only in total, with destinations or without. ``kind`` stays host | netflow | both | router (the
+        attribution line); ``sources`` lists every source with its honest reach (the sources card)."""
         nf = self.netflow_status()
+        now = time.time()
         out = {"kind": "host", "unbooked": self.paths.unbooked}
+        names = {i["id"]: i["name"] for i in self.integrations()}
+        sources = [] if self.remote else [{"kind": "host", "whole": False, "per_device": "self", "destinations": True, "state": "ok"}]
         if nf["enabled"]:
             out["kind"] = "both"
             out["netflow"] = {"exporters": sorted(nf.get("exporters") or {}), "listening": nf["listening"],
                               "last_flow": nf.get("last_flow"), "error": nf.get("error")}
+            st = "error" if nf.get("error") or not nf["listening"] else "running" if nf.get("last_flow") else "waiting"
+            sources.append({"kind": "netflow", "whole": True, "per_device": True, "destinations": True, "state": st,
+                            "name": ", ".join(out["netflow"]["exporters"][:3])})
+        for integ_id, cap in sorted(self.router_capture.items(), key=lambda kv: str(kv[0])):
+            if integ_id not in names or now - cap["t"] > 120:
+                continue                       # the connection is gone or stopped sending
+            sources.append({"kind": "capture", "whole": True, "per_device": True, "destinations": True, "state": cap["state"],
+                            "name": names[integ_id], "since": cap.get("since"), "until": cap.get("until"),
+                            "last_flow": cap.get("last_flow")})
+            if cap["state"] == "running":
+                out["router"] = {"name": names[integ_id], "last_flow": cap.get("last_flow")}
+                out["kind"] = "router" if out["kind"] == "host" else out["kind"]
+        try:
+            agents = self.agents
+            n_agents = sum(1 for a in list(agents.live) if agents._online(a, now))
+        except Exception:
+            n_agents = 0
+        if n_agents:
+            sources.append({"kind": "agents", "whole": False, "per_device": True, "destinations": True, "state": "running",
+                            "count": n_agents})
+        for entry in self.live_configs():
+            wans = [w for w in ((entry.get("state") or {}).get("wans") or []) if isinstance(w, dict)
+                    and (isinstance(w.get("rx_bps"), (int, float)) or isinstance(w.get("tx_bps"), (int, float)))]
+            if not wans:
+                continue                       # a router that tells its internet throughput: the whole network, in total only
+            sources.append({"kind": "counter", "whole": True, "per_device": False, "destinations": False, "state": "running",
+                            "name": entry.get("name") or "", "down_bps": sum(int(w.get("rx_bps") or 0) for w in wans),
+                            "up_bps": sum(int(w.get("tx_bps") or 0) for w in wans), "age_s": entry.get("age_s")})
+        out["sources"] = sources[:12]
+        out["whole"] = any(s["whole"] and s["destinations"] and s["state"] == "running" for s in sources)
         return out
 
     # ------------------------------------------------------------------ lifecycle
@@ -1415,6 +1476,9 @@ class Core:
             out.append({"id": row["id"], "kind": row["kind"], "name": row["name"], "config": cfg, "secrets": secrets_set,
                         "enabled": bool(row["enabled"]), "status": st,
                         "grade": self._source_grade("int:%d" % row["id"])})
+            cap = self.router_capture.get(row["id"])
+            if cap and cfg.get("capture") and time.time() - cap["t"] <= 120:
+                out[-1]["capture"] = {k: cap.get(k) for k in ("state", "since", "until", "last_flow")}   # the packet capture's state
         return out
 
     @staticmethod
@@ -2048,6 +2112,9 @@ class Core:
         elif etype == "config":
             cad.tick(now)
             self._book_config(integ_id, ev, now)
+        elif etype == "router_flows":
+            cad.tick(now)
+            self._book_router_flows(integ_id, ev, now)
         elif etype == "dns":
             cad.tick(now)
             self._book_dns(integ_id, ev, now)

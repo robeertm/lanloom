@@ -96,6 +96,22 @@ def parse_security_port(out) -> dict:
     return {"port": int(port)} if isinstance(port, (int, float)) and 0 < port < 65536 else None
 
 
+def _reach_of(detail) -> str:
+    """``closed`` (the port refused: the interface is off, or this host is outside the box's home network), ``silent``
+    (no answer at all: a firewall or another network in between) or ``unreachable``."""
+    d = str(detail or "").lower()
+    if "refused" in d or "reset" in d:
+        return "closed"
+    if "timeout" in d:
+        return "silent"
+    return "unreachable"
+
+
+SILENT_REASONS = {"closed": "setup.reason.probe_closed", "silent": "setup.reason.probe_silent",
+                  "no_description": "setup.reason.probe_no_description"}
+MESH_WORDS = ("repeater", "powerline")         # a mesh device of the family: the main box's mesh list already holds it
+
+
 def _short(ip) -> str:
     return "http://[%s]:%d" % (ip, PORT) if ":" in str(ip) else "http://%s:%d" % (ip, PORT)
 
@@ -109,17 +125,23 @@ def probe(ip, timeout: float = 4.0) -> dict:
     if not allowed_target(ip):
         return out
     t = Transport(_short(ip), ALLOW, timeout=timeout)
-    docs = {}
+    docs, reach = {}, None
     for path in DESCRIPTIONS:
         try:
             status, _, data = t.request("GET", path, headers={"Accept": "text/xml, application/xml"})
-        except (Forbidden, TransportError):
+        except Forbidden:
+            continue
+        except TransportError as exc:
+            reach = reach or _reach_of(exc.detail)
             continue
         parsed = parse_description(data) if status == 200 else None
         if parsed:
             docs[path] = parsed
+        else:
+            reach = reach or "no_description"
     tr, igd = docs.get("/tr64desc.xml"), docs.get("/igddesc.xml")
     if not tr and not igd:
+        out["reach"] = reach or "no_description"       # why the box said nothing (the assistant tells what to check)
         return out
     out["seen"] = True
     both = [d for d in (tr, igd) if d]
@@ -148,26 +170,43 @@ SAMPLE = {"seen": True, "model": "Sample Home Router HR-1", "os": "7.57", "tr064
           "upnp_status": True}                  # the sample home router of the demo network (no network traffic in the demo)
 
 
+def is_mesh_device(model_name) -> bool:
+    m = str(model_name or "").lower()
+    return any(w in m for w in MESH_WORDS)
+
+
 def reasons_of(res) -> list:
-    """The assistant's lines for one probe result (translation keys ``setup.reason.probe_*``); no lines for a box that stayed silent."""
-    if not res or not res.get("seen"):
+    """The assistant's lines for one probe result (translation keys ``setup.reason.probe_*``): what the box said, and what
+    is missing with the place to switch it on. A box that stayed silent gets one line why (port closed, no answer)."""
+    if not res:
         return []
+    if not res.get("seen"):
+        key = SILENT_REASONS.get(res.get("reach"))
+        return [{"key": key, "params": {}}] if key else []
     out = []
     if res.get("model") and res.get("os"):
         out.append({"key": "setup.reason.probe_box", "params": {"model": res["model"], "os": res["os"]}})
     elif res.get("model"):
         out.append({"key": "setup.reason.probe_box_model", "params": {"model": res["model"]}})
+    if is_mesh_device(res.get("model")):
+        out.append({"key": "setup.reason.probe_mesh_device", "params": {}})
     out.append({"key": "setup.reason.probe_remote_on" if res.get("tr064") else "setup.reason.probe_remote_off", "params": {}})
     if res.get("upnp_status"):
         out.append({"key": "setup.reason.probe_upnp", "params": {}})
+    elif res.get("igd"):
+        out.append({"key": "setup.reason.probe_upnp_off", "params": {}})
+    if res.get("security_port"):
+        out.append({"key": "setup.reason.probe_tls", "params": {"port": res["security_port"]}})
     return out
 
 
 def assistant_probe(ip, demo: bool = False) -> dict:
     """The setup assistant's hook (manifest ``probe``): ``{"seen", "reasons", "facts"}`` for the box at ``ip``."""
     res = dict(SAMPLE) if demo else probe(ip)
-    return {"seen": bool(res.get("seen")), "reasons": reasons_of(res),
-            "facts": {k: res.get(k) for k in ("model", "os", "tr064", "upnp_status") if res.get(k) is not None}}
+    facts = {k: res.get(k) for k in ("model", "os", "tr064", "upnp_status", "reach") if res.get(k) is not None}
+    if res.get("seen") and is_mesh_device(res.get("model")):
+        facts["role"] = "mesh_device"
+    return {"seen": bool(res.get("seen")), "reasons": reasons_of(res), "facts": facts}
 
 
 # ---------------------------------------------------------------------------- stage 0: counters without an account

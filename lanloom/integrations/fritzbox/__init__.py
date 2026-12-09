@@ -20,6 +20,9 @@ Without an account (stage 0, user name and password left empty) it reads only wh
 in the home network when the box was told to transmit status information over UPnP: link properties and the two byte
 counters. That is a separate, plainly named kind of reading (``anon.READING``); the external address is not asked.
 ``anon.probe`` is the setup assistant's look at a recognised box (model, FRITZ!OS, TR-064 on or off) - never a sign-in.
+
+Data paths of the whole network (``capture``, off by default, needs an explicit tick and the right for the box settings):
+the box's own packet capture, read header by header in memory (see ``capture.py``) - per device and per destination.
 """
 from .. import IntegrationManifest
 
@@ -41,6 +44,8 @@ FORM = (
     {"k": "username", "ph": "lanloom"},                  # both empty = the reading without an account (UPnP gateway counters only)
     {"k": "password", "secret": True, "type": "password"},
     {"k": "allow_self_signed", "type": "checkbox"},
+    # data paths of the whole network: the box's packet capture, only after an explicit tick (and a confirmation)
+    {"k": "capture", "type": "checkbox", "confirm": True},
 )
 
 MANIFEST = IntegrationManifest(
@@ -49,12 +54,15 @@ MANIFEST = IntegrationManifest(
     capabilities=CAPABILITIES,
     read="lanloom.integrations.fritzbox.read:FritzboxReader",
     docs="docs/integrations/fritzbox.md",
-    config_fields=("url", "username", "allow_self_signed"),
+    config_fields=("url", "username", "allow_self_signed", "capture"),
     secret_fields=("password",),
     form=FORM,
     report="lanloom.integrations.fritzbox.report:night_section",
     # identifiers: the web page title and the SSDP server/product string of the box
-    detect=({"title": "fritz!box"}, {"ssdp": "fritz!box"}),
+    # identifiers: the web page title, the SSDP server/product string, the name the box gives itself in its own name
+    # service, and the manufacturer of its network card; the gateway is asked anonymously once per scan as well
+    detect=({"title": "fritz!box"}, {"ssdp": "fritz!box"}, {"ssdp": "avm fritz"}, {"name": "fritz.box"}, {"vendor": "avm"}),
+    probe_gateway=True,
     prefill_scheme="http",
     guide="tr064",
     probe="lanloom.integrations.fritzbox.anon:assistant_probe",

@@ -673,6 +673,24 @@ class Collector:
 
     # -- booking
     def _book(self, flows: list, now: float, exporter: Optional[str] = None) -> int:
+        n = self.book_flows(flows, now)
+        with self._lock:
+            self._c["booked"] += n["booked"]
+            self._c["bytes"] += n["bytes"]
+            self._c["skipped_local"] += n["local"]
+            self._c["skipped_self"] += n["own"]
+            self._c["lan_pairs"] += n["pairs"]
+            ex = self._ex.get(exporter)
+            if ex is not None:
+                ex["booked"] += n["booked"]
+                ex["bytes"] += n["bytes"]
+        return n["booked"]
+
+    def book_flows(self, flows: list, now: float) -> dict:
+        """Books ``[(source address, destination address, bytes)]`` (``ipaddress`` objects) into the data paths with the
+        same rules as received flows: a LAN device to the outside is a data path, LAN to LAN a conversation between two
+        known devices, everything else is skipped. Also used for other sources of whole-network flows (a router's packet
+        capture). Returns the counts; the receiver's own counters are not touched."""
         try:
             nets = [n if not isinstance(n, str) else ipaddress.ip_network(n, strict=False) for n in self._lan_networks()]
         except Exception:
@@ -711,17 +729,7 @@ class Collector:
             if ok:
                 booked += 1
                 nbytes += size
-        with self._lock:
-            self._c["booked"] += booked
-            self._c["bytes"] += nbytes
-            self._c["skipped_local"] += local
-            self._c["skipped_self"] += own
-            self._c["lan_pairs"] += pairs
-            ex = self._ex.get(exporter)
-            if ex is not None:
-                ex["booked"] += booked
-                ex["bytes"] += nbytes
-        return booked
+        return {"booked": booked, "bytes": nbytes, "local": local, "own": own, "pairs": pairs}
 
     def _kind(self, ip, nets: list, memo: dict):
         """('lan', device id) | ('out', None) | (None, None) for one address."""
