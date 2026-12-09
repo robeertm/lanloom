@@ -114,10 +114,17 @@ Hints are calm and never change anything. Lanloom never creates a firewall rule 
 
 ## Sources
 
-The footer of the view names the source of the numbers.
+The card **Where the numbers come from** below the lists names every source and what it can honestly tell, in three plain facts: *whole network* yes or no, *per device* yes, no or *only this computer*, *destinations* yes or no. The footer names the main source in one line. As long as no source of the whole network runs, a note above the figures says **Only this computer** and names the ways to see every device.
 
-- **Connections of this host** (always on): the TCP connections of the Lanloom host itself, read from the kernel's socket diagnostics with host networking.
-- **NetFlow / IPFIX from your router** (off by default): your firewall or router reports the traffic of every device on the network, and Lanloom books it into the same buckets, per device. The footer then says *connections of this host and NetFlow from* the exporter address.
+| source | whole network | per device | destinations |
+|---|---|---|---|
+| **Connections of this computer** (always on): the TCP connections of the Lanloom host itself, read from the kernel's socket diagnostics with host networking | no | only this computer | yes |
+| **NetFlow / IPFIX from your router** (off by default): your firewall or router reports the traffic of every device; see below | yes | yes | yes |
+| **Packet capture of a home router** (off by default, a tick in its connection): the router records the packets between the home network and itself, Lanloom reads only sender, receiver and size in memory; see the home router family in [INTEGRATIONS.md](INTEGRATIONS.md) | yes | yes | yes |
+| **Host agents** on single computers ([HOST-AGENT.md](HOST-AGENT.md)) | no | yes, for those computers | yes |
+| **Internet counter of a router** (any router connection that tells its internet throughput) | yes | no | no - shown as the throughput now, never spread over devices or countries |
+
+A source that is set up but does not run (a receiver that gets no flows, a capture whose user lacks the right) says so in the same card, with what to do.
 
 ### Setting up NetFlow / IPFIX
 

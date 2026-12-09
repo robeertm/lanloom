@@ -332,6 +332,11 @@ def seed_segplan(core) -> None:
         segplan.set_targets(core.store, SAMPLE_SEGPLAN)
 
 
+def core_started(core, now: float) -> float:
+    """When the demo started recording (its first minute)."""
+    return getattr(core.demo, "started", None) or now - 3600
+
+
 def book_paths_minute(core, now: float, rng) -> None:
     """One minute of synthetic data paths (the demo keeps growing while it runs)."""
     ids = {int(ip.rsplit(".", 1)[1]): dev for ip, dev in core.ip_to_device.items() if ip.startswith("192.168.50.")}
@@ -599,7 +604,7 @@ class Demo:
                                (home, PHONE_SYSTEM, _json.dumps({"url": "http://192.168.50.6", "username": "lanloom"}), time.time()))
         if home:                          # a home router family reading hosts and mesh topology over TR-064-style calls (read only)
             core.store.execute("INSERT INTO integrations(kind, name, config, enabled, created) VALUES(?,?,?,1,?)",
-                               (home, "Sample home router", _json.dumps({"url": "http://192.168.178.1", "username": "lanloom"}),
+                               (home, "Sample home router", _json.dumps({"url": "http://192.168.178.1", "username": "lanloom", "capture": True}),
                                 time.time()))
         ros = _demo_ros()
         if ros:                           # a switching router family reading ports, bridge VLANs, clients, forwards and filter rules (read only)
@@ -997,6 +1002,12 @@ class Demo:
                     core.on_event("int:%d" % ids[home], ids[home], {"type": "config", "source": "family", "family": home, "t": now,
                                                                    "state": home_sample(home, changed=True),
                                                                    "capabilities": home_capabilities(home)})
+                    # the sample home router records for the data paths (its packet capture is ticked in the demo); the
+                    # synthetic data paths are booked above, so the event carries only the state of the recording
+                    core.on_event("int:%d" % ids[home], ids[home], {"type": "router_flows", "source": "family", "family": home,
+                                                                   "t": now, "flows": [],
+                                                                   "capture": {"state": "running", "since": core_started(core, now),
+                                                                               "packets": int((now - core_started(core, now)) * 180)}})
                     for row in core.store.query("SELECT id FROM integrations WHERE kind=? AND name=?", (home, PHONE_SYSTEM)):
                         core.on_event("int:%d" % row["id"], row["id"], {"type": "config", "source": "family", "family": home, "t": now,
                                                                        "state": home_client_sample(home),

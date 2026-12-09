@@ -64,7 +64,7 @@
   {
    "site": "lanloom/integrations/transport.py::Transport._once::http",
    "category": "configured-source",
-   "purpose": "adapters of device families: read half in the app, write half only in the executor; address entered by an administrator. Also the setup assistant's anonymous look at a device the scan recognised (the two public device descriptions and two calls that answer without a sign-in, from a fixed positive list, private addresses only, each device at most once per scan; no credential is ever sent)"
+   "purpose": "adapters of device families: read half in the app, write half only in the executor; address entered by an administrator. Also the setup assistant's anonymous look at a device the scan recognised (the two public device descriptions and two calls that answer without a sign-in, from a fixed positive list, private addresses only, each device at most once per scan; no credential is ever sent). With the packet capture of a home router ticked by an administrator (off by default): the router's web interface sign-in, the live recording of its home network interface and the sign-out, from a fixed positive list on the address of that connection"
   },
   {
    "site": "lanloom/mqtt_out.py::Publisher.connect::socket",

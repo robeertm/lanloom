@@ -63,6 +63,7 @@ import threading
 import time
 
 from . import CAPABILITIES, anon, model
+from . import capture as boxcapture
 from .. import capabilities
 from ..credentials import Secret
 from ..transport import Forbidden, Transport, TransportError, read_allowlist
@@ -75,6 +76,7 @@ USER_RE = re.compile(r"\A[^\x00-\x1f\"\\]{1,64}\Z")
 DEFAULT_PORTS = {"http": 49000, "https": 49443}
 LIGHT_S = 60.0
 FULL_S = 300.0
+CAPTURE_EVERY_S = 15.0                      # the recording hands its sums to the data paths this often
 LOGINS_PER_HOUR = 60
 PAUSE_AFTER_REFUSAL_S = 900.0
 BRAKE_STEPS_S = (60.0, 300.0, 900.0)        # pause after the 1st, 2nd, 3rd and every further 503 in a row
@@ -178,7 +180,7 @@ class FritzboxReader:
     name = SOURCE
 
     def __init__(self, url=None, username=None, password=None, allow_self_signed=False, interval=LIGHT_S,
-                 full_interval=FULL_S, timeout=15.0):
+                 full_interval=FULL_S, timeout=15.0, capture=False):
         m = URL_RE.match(str(url or "").strip())
         if not m:
             raise SourceError("source.family.config", "address missing or invalid")
@@ -218,6 +220,11 @@ class FritzboxReader:
         self.last_areas = ()
         self._fiber_path = None             # control path of the optical service (from the box's description)
         self._counters = None               # last reading of the byte counters {t, sent, recv, uptime_s}
+        # data paths of the whole network: the box's packet capture, only when the administrator ticked it (needs an account)
+        self._capture = None
+        if capture is True and not self._upnp_only:
+            self._capture = boxcapture.Capture(boxcapture.web_base(scheme, self._host, port), self._user, self._secret,
+                                               allow_self_signed=bool(allow_self_signed))
 
     def __repr__(self):
         return "FritzboxReader(%s)" % self._host
@@ -597,7 +604,35 @@ class FritzboxReader:
         return events
 
     # ------------------------------------------------------------------ source contract
+    @property
+    def captures(self) -> bool:
+        return self._capture is not None
+
+    def capture_event(self) -> dict:
+        """What the recording added up since the last call: ``router_flows`` with ``[(source, destination, bytes)]`` and
+        the recording's state (the core books the bytes like NetFlow: device, country, bytes)."""
+        flows, info = self._capture.take()
+        return {"type": "router_flows", "source": SOURCE, "family": self.family, "t": now(), "flows": flows,
+                "capture": {k: info.get(k) for k in ("state", "since", "packets", "bytes", "error", "until", "dropped")}}
+
+    async def _capture_loop(self, emit) -> None:
+        self._capture.start()
+        while True:
+            await asyncio.sleep(CAPTURE_EVERY_S)
+            await emit_event(emit, self.capture_event())
+
     async def run(self, emit):
+        if self._capture is None:
+            return await self._run(emit)
+        task = asyncio.create_task(self._capture_loop(emit))
+        try:
+            await self._run(emit)
+        finally:
+            task.cancel()
+            await asyncio.to_thread(self._capture.stop)
+            await emit_event(emit, self.capture_event())         # the last bytes and the stopped state
+
+    async def _run(self, emit):
         async def one_session(emit_, status: StatusTracker):
             last_full = None                  # the first poll is always a full one (monotonic time may start near 0)
             while True:

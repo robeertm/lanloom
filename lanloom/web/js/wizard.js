@@ -68,6 +68,15 @@
   // shows as plain words instead of the raw key; yes/no and lists read as words, not as true/false or a,b.
   function detailLabel(k) { const key = 'integ.detail.' + k, s = t(key); return s === key ? String(k).replace(/_/g, ' ') : s; }
   // blanks of a status text: a list of area ids ("areas") is shown in words
+  // result key -> what the person should look at (the same rule as setup_assist.error_category on the server)
+  const REJECTED = ['auth_failed', 'forbidden', 'key_refused', 'token_refused', 'subscribe_denied'], UNREACHABLE = ['unreachable', 'refused', 'timeout', 'closed'];
+  LL.errorCategory = function (key) {
+    const tail = String(key || '').split('.').pop();
+    if (tail === 'ok') return 'ok';
+    if (REJECTED.includes(tail)) return 'rejected';
+    if (tail === 'tls') return 'certificate';
+    return UNREACHABLE.includes(tail) ? 'unreachable' : 'other';
+  };
   function statusVars(p) {
     const out = Object.assign({}, p || {});
     if (typeof out.areas === 'string') out.areas = out.areas.split(',').filter(Boolean).map(a => t('source.family.area.' + a)).join(', ');
@@ -342,9 +351,29 @@
     const pre = (opts && opts.prefill) || {};
     const fam = family(kind);
     const fields = FORMS[kind] || (fam ? fam.form : []);
-    // texts per kind of family (a hypervisor reads guests), never per product: 'integ.hint.hv.<field>' before 'integ.hint.family.<field>'
+    // what to do about a failed test or connection: the family guide's own words for this result first (with the clicks
+    // in the device), then the general hint of its category
+    function fixText(key, category) {
+      const tail = String(key || '').split('.').pop();
+      const own = fam && fam.guide ? 'setup.fix.' + fam.guide + '.' + tail : '';
+      if (own && t(own) !== own) return t(own);
+      return t('setup.fix.' + (category || LL.errorCategory(key)));
+    }
+    // texts per way of reading (the family's guide, e.g. a home router's standard interface) and per kind of family (a hypervisor
+    // reads guests), never per product: 'integ.hint.<guide>.<field>', then 'integ.hint.hv.<field>', then 'integ.hint.family.<field>'
     const famKind = fam && ((fam.capabilities || {}).read || []).includes('guests') ? 'hv' : 'family';
-    const hintKey = k => fam ? (t('integ.hint.' + famKind + '.' + k) !== 'integ.hint.' + famKind + '.' + k ? 'integ.hint.' + famKind + '.' + k : 'integ.hint.family.' + k) : 'integ.hint.' + kind + '.' + k;
+    const has = key => t(key) !== key;
+    const hintKey = k => {
+      if (!fam) return 'integ.hint.' + kind + '.' + k;
+      const own = fam.guide ? 'integ.hint.' + fam.guide + '.' + k : '';
+      if (own && has(own)) return own;
+      return has('integ.hint.' + famKind + '.' + k) ? 'integ.hint.' + famKind + '.' + k : 'integ.hint.family.' + k;
+    };
+    const famDesc = () => {
+      const own = fam.guide ? 'integ.family.desc.' + fam.guide : '';
+      if (own && has(own)) return t(own);
+      return famKind === 'hv' ? t('integ.family.desc.hv') : t('integ.family.desc');
+    };
     const body = h('div', { class: 'integ__form', hidden: !!existing });
     const msg = h('div', { class: 'msg' });
     const name = h('input', { type: 'text', value: existing ? existing.name : ((opts && opts.name) || LL.integTitle(kind)), maxlength: '48' });
@@ -354,7 +383,11 @@
       if (f.type === 'checkbox') {
         el = h('input', { type: 'checkbox', checked: existing ? !!existing.config[f.k] : !!pre[f.k] });
         inputs[f.k] = el;
-        rows.push(h('label', { class: 'check', dataset: { k: f.k } }, el, h('span', {}, t('integ.field.' + f.k))));
+        // a tick that starts something on the device (the router's packet capture) asks once more, with the plain consequences
+        if (f.confirm) el.addEventListener('change', () => { if (el.checked && !confirm(t('integ.confirm.' + f.k))) el.checked = false; });
+        const hint = t(hintKey(f.k)) === hintKey(f.k) ? null : h('span', { class: 'check__hint muted' }, t(hintKey(f.k)));
+        rows.push(h('label', { class: 'check' + (hint ? ' check--hint' : ''), dataset: { k: f.k } }, el,
+          hint ? h('span', { class: 'check__text' }, h('span', {}, t('integ.field.' + f.k)), hint) : h('span', {}, t('integ.field.' + f.k))));
         continue;
       }
       if (f.type === 'select') {
@@ -397,7 +430,7 @@
         const r = await api('/api/integrations/test', { method: 'POST', body: collect() });
         const det = detailsShown(r.details);
         const extra = Object.keys(det).length ? ' — ' + Object.entries(det).filter(([, v]) => v != null && v !== '').map(([k, v]) => detailLabel(k) + ': ' + detailValue(v)).join(', ') : '';
-        const fix = !r.ok && r.category ? ' ' + t('setup.fix.' + r.category) : '';
+        const fix = !r.ok ? ' ' + fixText(r.key, r.category) : '';
         LL.msg(msg, (r.ok ? t('integ.test_ok') : t(r.key || 'integ.test_failed')) + (r.ok ? extra : fix), r.ok ? 'ok' : 'error');
       } catch (e) { LL.msg(msg, LL.errText(e), 'error'); }
       testBtn.disabled = false;
@@ -420,14 +453,21 @@
       existing.status && existing.status.key ? t(limited ? 'source.family.ok' : existing.status.key) : t('integ.saved_state')) : null;
     // a limited account: the chip stays short (warning colour), the sentence with the missing areas goes under the description
     const limitedNote = limited ? h('p', { class: 'integ__fine muted', role: 'status' }, t(existing.status.key, statusVars(existing.status.params))) : null;
+    // a connection that fails: what to switch on or check, with the clicks in the device where the family has a guide
+    const failNote = existing && existing.status && existing.status.ok === false && existing.status.key
+      ? h('p', { class: 'integ__fine muted', role: 'status' }, fixText(existing.status.key, null)) : null;
+    // the router's packet capture (data paths of the whole network): its state, and what to do when it does not run
+    const cap = existing && existing.capture;
+    const capNote = cap && cap.state ? h('p', { class: 'integ__fine muted', role: 'status' },
+      t('integ.capture.state', { state: t('paths.src.state.' + cap.state) }) + (cap.state !== 'running' ? ' ' + t('paths.src.fix.' + cap.state) : '')) : null;
     const toggle = h('button', { class: 'btn btn--ghost btn--sm', type: 'button', 'aria-expanded': existing ? 'false' : 'true', onclick: () => {
       body.hidden = !body.hidden; toggle.setAttribute('aria-expanded', String(!body.hidden)); toggle.textContent = body.hidden ? t('integ.edit') : t('integ.close');
     } }, existing ? t('integ.edit') : t('integ.close'));
     return h('article', { class: 'integ card card--flat' },
       h('header', { class: 'integ__head' }, LL.kindIcon({ hub: 'hub', mqtt: 'broker', snmp: 'router', controller: 'switch', nut: 'server' }[kind] || 'router'),
         h('div', { class: 'integ__titles' }, h('h3', {}, existing ? existing.name : LL.integTitle(kind)),
-          h('p', { class: 'muted' }, fam ? (famKind === 'hv' ? t('integ.family.desc.hv') : t('integ.family.desc')) : t('integ.' + kind + '.desc')),
-          limitedNote,
+          h('p', { class: 'muted' }, fam ? famDesc() : t('integ.' + kind + '.desc')),
+          limitedNote, failNote, capNote,
           fam && fam.docs ? h('p', { class: 'integ__fine muted' }, t('integ.family.notice')) : null),
         statusChip, toggle),
       body);

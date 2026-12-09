@@ -213,10 +213,23 @@ def _sign_matches(sign: dict, dev: dict) -> bool:
     if "ssdp" in sign and not any(sign["ssdp"] in " ".join(str(v) for v in s.values()).lower()
                                   for s in dev.get("ssdp") or [] if isinstance(s, dict)):
         return False
+    if "name" in sign and not any(_name_is(str(n).lower().rstrip("."), sign["name"]) for n in dev.get("hostnames") or []):
+        return False
+    if "vendor" in sign and not re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(sign["vendor"]), str(dev.get("vendor") or "").lower()):
+        return False
     return True
 
 
+def _name_is(name: str, want: str) -> bool:
+    """A host name that is the sign's name or ends with it (``box.example`` matches ``example`` only as a whole label)."""
+    return name == want or name.endswith("." + want)
+
+
 def _sign_reason(sign: dict) -> dict:
+    if "name" in sign:
+        return {"key": "setup.reason.name", "params": {"name": sign["name"]}}
+    if "vendor" in sign:
+        return {"key": "setup.reason.vendor", "params": {}}
     if "mdns" in sign:
         return {"key": "setup.reason.mdns", "params": {}}
     if "ssdp" in sign:
@@ -307,8 +320,8 @@ def probe_boxes(core, families=None) -> int:
             if core.demo:
                 if not dev.get("is_gateway"):
                     continue
-            elif not _recognised(fam, dev):
-                continue
+            elif not _recognised(fam, dev) and not (fam.probe_gateway and dev.get("is_gateway")):
+                continue                 # a gateway may hide its title and announcements: such a family looks at it anyway
             result = _load_probe(fam)(dev["ip"], demo=bool(core.demo))
             asked += 1
             with _PROBE_LOCK:
@@ -356,6 +369,11 @@ def suggestions(core, families=None) -> list:
                 sug["reasons"] = sug["reasons"] + list(probed.get("reasons") or [])
                 sug["facts"] = dict(probed.get("facts") or {})
                 sug["certainty"] = "sure"
+                if hits == [] and dev.get("is_gateway"):
+                    sug["reasons"] = [{"key": "setup.reason.gateway", "params": {}}] + sug["reasons"]
+            elif probed.get("reasons"):     # recognised, but the anonymous look got no answer: say what is missing
+                sug["reasons"] = sug["reasons"] + list(probed["reasons"])
+                sug["facts"] = dict(probed.get("facts") or {})
             out.append(sug)
         # SNMP at the gateway and at switches: by role, plus the answer to the optional "public" question
         role = dev.get("is_gateway") or dev.get("kind") in ("router", "switch")

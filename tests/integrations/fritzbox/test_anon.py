@@ -78,8 +78,8 @@ def test_probe_variants(monkeypatch, tr064, igd):
         keys = [r["key"] for r in anon.reasons_of(res)]
         if tr064 or igd:
             assert ("setup.reason.probe_remote_on" in keys) is tr064
-        else:
-            assert keys == []
+        else:                       # a box that hands out no description: one line what to switch on, never silence
+            assert keys == ["setup.reason.probe_no_description"] and res["reach"] == "no_description"
     finally:
         b.stop()
 

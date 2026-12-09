@@ -29,9 +29,9 @@ from . import capabilities as caps_mod
 INTEGRATION_API = 1           # contract level of the adapter halves; app and executor show a mismatch
 FAMILY_RE = re.compile(r"\A[a-z][a-z0-9_]{1,31}\Z")
 _EXECUTOR = {"on": False}     # set by lanloom.executor.main() only
-FORM_KEYS = {"k", "type", "ph", "req", "secret", "min", "max"}
+FORM_KEYS = {"k", "type", "ph", "req", "secret", "min", "max", "confirm"}
 FORM_TYPES = ("text", "url", "password", "checkbox", "number")
-DETECT_KEYS = {"port", "title", "mdns", "ssdp"}
+DETECT_KEYS = {"port", "title", "mdns", "ssdp", "name", "vendor"}
 
 
 class ManifestError(ValueError):
@@ -56,7 +56,9 @@ class IntegrationManifest:
     report: str = ""                             # night report contribution: lanloom.integrations.<family>.report:<function>
     # gentle signs that a scanned device runs this family's API, for the setup assistant's suggestions. One dict per
     # sign; a sign matches when all of its keys match: "port" (open TCP port), "title" (lower-case part of a web page
-    # title), "mdns" (announced DNS-SD type), "ssdp" (lower-case part of an SSDP server/type). Never a sign-in.
+    # title), "mdns" (announced DNS-SD type), "ssdp" (lower-case part of an SSDP server/type), "name" (a host name of
+    # the device ends with it), "vendor" (lower-case word of the manufacturer from the hardware address; a weak sign,
+    # the probe confirms it). Never a sign-in.
     detect: tuple = ()
     # the class of the connection catalog this family belongs to (``catalog.json``); empty = controller/hypervisor rules
     catalog: str = ""
@@ -68,6 +70,9 @@ class IntegrationManifest:
     # ``function(ip, demo=False)`` -> {"seen": bool, "reasons": [{"key", "params"}]}. Never a sign-in; the assistant
     # asks only addresses it recognised by ``detect``, each at most once per scan.
     probe: str = ""
+    # the probe may also ask the default gateway of a scanned network that showed none of the signs (one anonymous look
+    # per scan): devices of this family are usually the gateway, and a gateway may hide its title and announcements
+    probe_gateway: bool = False
 
     def validate(self) -> "IntegrationManifest":
         if not FAMILY_RE.match(self.family or ""):
@@ -83,6 +88,8 @@ class IntegrationManifest:
             mod, _, cls = spec.partition(":")
             if not mod.startswith(prefix) or not cls.isidentifier() or mod.rsplit(".", 1)[-1] != half:
                 raise ManifestError("%s half must be %s%s:<Class>" % (half, prefix, half))
+        if self.probe_gateway and not self.probe:
+            raise ManifestError("probe_gateway needs a probe")
         if self.probe:
             mod, _, fn = self.probe.partition(":")
             if mod != prefix + "anon" or not fn.isidentifier():
@@ -102,6 +109,8 @@ class IntegrationManifest:
                     or bool(f.get("secret")) != (f.get("k") in self.secret_fields) \
                     or f.get("type", "text") not in FORM_TYPES:
                 raise ManifestError("form field %r" % (f.get("k") if isinstance(f, dict) else f))
+            if "confirm" in f and (f.get("type") != "checkbox" or f["confirm"] is not True):
+                raise ManifestError("form field %r confirm" % f.get("k"))     # only a tick can ask for a confirmation
             bounds = [f[b] for b in ("min", "max") if b in f]       # only a number field has bounds, and they are numbers
             if bounds and (f.get("type") != "number" or any(isinstance(b, bool) or not isinstance(b, (int, float)) for b in bounds)
                            or ("min" in f and "max" in f and f["min"] > f["max"])):
@@ -113,7 +122,7 @@ class IntegrationManifest:
                 raise ManifestError("detect sign %r" % (d,))
             if "port" in d and (isinstance(d["port"], bool) or not isinstance(d["port"], int) or not 0 < d["port"] < 65536):
                 raise ManifestError("detect port")
-            for k in ("title", "mdns", "ssdp"):
+            for k in ("title", "mdns", "ssdp", "name", "vendor"):
                 if k in d and (not isinstance(d[k], str) or not 2 <= len(d[k]) <= 48 or d[k] != d[k].lower()):
                     raise ManifestError("detect %s" % k)
         return self
@@ -122,7 +131,7 @@ class IntegrationManifest:
         return {"family": self.family, "label": self.label, "api_level": self.api_level, "docs": self.docs or None,
                 "read_half": bool(self.read), "write_half": bool(self.write),
                 "config_fields": list(self.config_fields), "secret_fields": list(self.secret_fields),
-                "form": [dict(f) for f in self.form], "detect": [dict(d) for d in self.detect],
+                "form": [dict(f) for f in self.form], "detect": [dict(d) for d in self.detect], "guide": self.guide or None,
                 "catalog": self.catalog or None, "capabilities": caps_mod.public(caps_mod.validate(self.capabilities, self.family))}
 
 

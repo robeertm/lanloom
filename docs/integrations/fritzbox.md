@@ -28,6 +28,30 @@ Never kept: the serial number, the device log (the reply that carries it is read
 
 When the scan recognises a FRITZ!Box, the setup assistant asks it - **without any user or password** - for the two device descriptions every box hands out (`/tr64desc.xml` and `/igddesc.xml` on port 49000) and for one call that answers without a sign-in (`GetSecurityPort`). The suggestion then reads, for example, *Home router <model>, system version 7.57 · Remote-control interface (TR-064) is on – create a user for Lanloom*. When TR-064 is off it says to switch on **Allow access for applications** first. Rules: only addresses the scan recognised as such a box, only private addresses, each box at most once per scan, from a fixed positive list (`lanloom/integrations/fritzbox/anon.py`, `ALLOW`), and never a sign-in attempt - there is no credential in that code path at all. The field names are those of the AVM descriptions (`modelName`, the `systemVersion`/`Display` extension, the service list; `IGD_v1.pdf` for the gateway services).
 
+### When the box is not suggested, or the suggestion says something is missing
+
+A box can hide from the scan: a web interface that answers only over `https`, status over UPnP switched off (no announcements), a box in IP-client mode behind another router, a provider version with a title of its own. Lanloom therefore recognises it in more than one way and asks the box itself before it suggests anything:
+
+| sign | where it comes from | how sure |
+|---|---|---|
+| web page title | the box's login page on port 80 or 443 | probable, the anonymous look confirms it |
+| SSDP announcement | the box announces itself when status over UPnP is on | probable, confirmed by the look |
+| the name the box gives itself | its own name service answers the address with `fritz.box` | probable, confirmed by the look |
+| the maker of its network card | the first half of the hardware address | weak, confirmed by the look |
+| the default gateway | every scanned network's gateway is looked at once per scan, even without any sign (the box is usually the gateway) | only when the box answers the look |
+
+A gateway of another maker that does not answer the look gets no suggestion. When a recognised box does not answer, the suggestion says why instead of staying silent:
+
+| the suggestion says | what to do |
+|---|---|
+| the interface port 49000 refused | in the box: **Home Network › Network › Network Settings › Allow access for applications** - or Lanloom is outside the box's home network (guest network, behind another router) |
+| no answer on the interface port 49000 | a firewall or another router is in between; Lanloom has to be in the box's home network |
+| the box answers, but hands out no interface description | switch on *Allow access for applications* |
+| this is a mesh device (repeater or powerline adapter) | connect the main box instead; its mesh list holds the repeaters |
+| status information over UPnP is off | only needed for reading without a user (see below) |
+
+A failed connection test (and a connection whose status turns red) shows the matching step with the clicks in the box: wrong user or password, a missing right, port 49000 closed or not answering, the certificate over `https`, status over UPnP off, the pause after a refused sign-in, an answer that is not the box.
+
 ## Reading without an account (UPnP gateway)
 
 If you switched on **Transmit status information over UPnP** you can add the connection with **user name and password left empty**. Lanloom then reads only what the box's UPnP gateway hands out to anyone in the home network: the link (up or down, the maximum rates) and the two byte counters of the internet connection (`WANCommonIFC1`: `GetCommonLinkProperties`, `GetTotalBytesSent`, `GetTotalBytesReceived`). This is a separate, smaller kind of reading, shown as *Connected without an account*: no devices, no mesh, no model. The counters are 32 bit and wrap (and restart with a new dial-in); Lanloom counts a wrap once and a restart as nothing. The external address is never asked. If the box does not offer status information over UPnP the connection says so and asks you to switch it on or to create a user.
@@ -152,6 +176,21 @@ The mesh list (a JSON document the box hands out, one of nine schema versions fr
 
 The field names follow the vendor's published mesh topology schema (v8.7) and interface descriptions; they have been checked against those documents and a stand-in box, not yet against a running box.
 
+## Data paths of the whole network (packet capture, off by default)
+
+The box has no NetFlow / IPFIX, no SNMP and no byte counter per device (checked against the published interface descriptions: the host list carries no bytes, the online monitor and the byte counters of the internet connection are totals). Without another source the data paths therefore show only the traffic of the computer Lanloom runs on. What the box does have is the packet capture its web interface offers for support cases. Lanloom can use it - **only when you tick *Data paths of the whole network: use the box's packet capture*** in this connection and confirm the question that follows.
+
+Then Lanloom
+
+1. signs in to the box's web interface with the same user (session id as in the maker's paper *Session ID*: PBKDF2 challenge and answer, MD5 for releases before 7.24 - the password itself never travels) on port 80, or 443 when the address is `https` (the certificate rule of the connection applies);
+2. checks that the user holds the right for the box settings - the capture needs it; otherwise the connection says *Right missing* and Lanloom signs out again;
+3. asks for a live recording of the box's interface to the home network (`/cgi-bin/capture_notimeout`, interface `1-lan`, snap length 128 bytes) and reads the stream it sends;
+4. reads only the IP header of each packet - sender, receiver, length - and adds the bytes up in memory. A packet is never written anywhere. Every 15 seconds the sums go into the data paths with the same rules as NetFlow (a device to the internet is a data path of that device, device to device a conversation on the map, this host's own traffic is skipped because the host source counts it exactly). Stored are, as always, device, country and bytes.
+
+The recording runs while the tick is set; removing it (or the connection) closes the stream, which ends the recording on the box, and Lanloom signs out. The connection card and the sources card of the data paths show its state: *Running*, *Starting*, *Sign-in refused* (Lanloom tries again after 15 minutes), *Right missing*, *Sign-in locked* (the box's own lock after wrong tries, or more than 6 sign-ins in an hour), *Not reachable* (web interface), *Not offered* (the box answered with a page instead of a recording - some provider versions hide the capture).
+
+Limits, honestly: the box records what passes its own processor - every packet between a device and the internet, and between devices on different parts of the home network (cable and radio, box and repeater). Traffic that a switch inside the box forwards from one LAN port to another may not pass it. On very fast lines the box can get slower while it records. The interface name `1-lan` is the one current releases use; checked against a stand-in so far, not yet against a running box.
+
 ## Settings
 
 | field | meaning |
@@ -160,6 +199,7 @@ The field names follow the vendor's published mesh topology schema (v8.7) and in
 | User name | the user from step 2 |
 | Password | its password; stored encrypted, never shown again |
 | Accept a self-signed certificate | needed for `https` (the box uses its own certificate); plain `http` inside the home network needs nothing |
+| Data paths of the whole network: use the box's packet capture | off by default; see *Data paths of the whole network* above. Needs a user with the right for the box settings; asks once more before it is set |
 
 ## What Lanloom sends
 
@@ -173,6 +213,8 @@ Exactly one code path sends requests, through an allow-list that is checked befo
 The box asks for HTTP digest authentication on the calls; Lanloom answers the challenge and reuses it. The box delays sign-ins after wrong passwords, so a refused sign-in pauses every further attempt for **15 minutes**, and sign-ins answered from a fresh challenge are capped at 60 an hour.
 
 **When the box says "service unavailable" (HTTP 503)** it asks the client to slow down (AVM's description: it may answer 503 instead of 401 when one client sends too many unauthenticated requests). Lanloom then pauses **1 minute, then 5, then 15** (every further 503 in a row stays at 15; one answer starts the steps over). A 503 is never counted as a refused sign-in, so it never starts the 15-minute password pause. While paused Lanloom sends nothing. **A box that answers but not with anything usable** (UPnP error `714` entry not found, `820` internal error, or a request for a second factor, `866` to `868`) leaves the area out and the poll goes on; nothing is aborted for it.
+
+With the packet capture ticked, a third list applies (`capture.py`, `ALLOW`): `GET /login_sid.lua?version=2` (the sign-in challenge), `POST` of exactly the two fields `username` and `response` to the same page, `GET /cgi-bin/capture_notimeout?ifaceorminor=<interface>&snaplen=<n>&capture=Start&sid=<session>` and `GET /login_sid.lua?version=2&logout=1&sid=<session>` - each with a strict pattern. No other page of the web interface is ever asked.
 
 The anonymous half has its own, shorter list (`anon.py`, `ALLOW`): `GET /tr64desc.xml`, `GET /igddesc.xml`, `GetSecurityPort` (DeviceInfo) and the three gateway actions above. `GetExternalIPAddress` is not in it.
 
@@ -207,6 +249,10 @@ An area a release does not have, or an action the account may not call (see *Sma
 | Not reachable | check the address; the TR-064 port is `49000` (`49443` for `https`) and the box answers it only inside the home network |
 | TLS / certificate problem | `https` uses the box's own certificate: tick *Accept a self-signed certificate*, or use `http` inside the home network |
 | Sign-in paused for a while | a refused sign-in: fix the password, Lanloom tries again after the pause |
+| The suggestion says the port refused or did not answer | see *When the box is not suggested* above |
+| Packet capture: Right missing | the user needs the right for the box settings: System › Users, open the user, tick it |
+| Packet capture: Not offered | the box returned a page instead of a recording; the data paths keep their other sources |
+| Data paths say *Only this computer* | no source of the whole network runs: tick the packet capture in this connection, or use NetFlow / IPFIX of a router that sends it |
 | Devices do not hang below their repeater | the release has no mesh list, or the account may not read it, or the repeater is not part of the mesh; the host list alone cannot tell |
 
 The box's own error codes behind these statuses (the connection log shows the reason, never the reply):

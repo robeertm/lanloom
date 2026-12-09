@@ -17,6 +17,23 @@
 .pw-board .pw-note--netflow { margin: 0; color: var(--ll-text-3); }
 .pw-board .pw-note--warn { color: var(--ll-warn-text); }
 
+/* where the numbers come from: one row per source, three plain facts (whole network, per device, destinations) */
+.pw-only-host p { margin: 0; }
+.pw-only-host p + p { margin-top: 6px; }
+.pw-only-host__link { display: inline-flex; align-items: center; min-height: 44px; font-weight: var(--ll-fw-semibold); }
+.pw-src__list { list-style: none; margin: 0; padding: 0; }
+.pw-src__row { padding: 10px 0; border-top: 1px solid var(--ll-border); }
+.pw-src__row:first-child { border-top: 0; padding-top: 4px; }
+.pw-src__top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pw-src__name { font-weight: var(--ll-fw-semibold); min-width: 0; overflow-wrap: anywhere; }
+.pw-src__facts { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: var(--ll-fs-sm); }
+.pw-src__fact { display: inline-flex; gap: 6px; align-items: baseline; color: var(--ll-text-2); }
+.pw-src__fact b { font-weight: var(--ll-fw-semibold); }
+.pw-src__fact--ok b { color: var(--ll-ok-text); }
+.pw-src__fact--warn b { color: var(--ll-warn-text); }
+.pw-src__fact--muted b { color: var(--ll-text-3); }
+.pw-src__now { margin: 6px 0 0; font-size: var(--ll-fs-sm); }
+
 /* settings: NetFlow / IPFIX receiver status */
 .nf-status .facts { margin-top: 4px; }
 .nf-ok { color: var(--ll-ok-text); font-weight: var(--ll-fw-semibold); }
