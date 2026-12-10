@@ -1,13 +1,13 @@
 /* Lanloom — the "My phone" page of the cellular map (XM1). One small page of its own: it is the only document whose permissions policy lets the browser
    ask for the place of the device. Colours from the tokens only. */
-html, body { margin: 0; background: var(--ll-bg, #F3F5F2); color: var(--ll-text); font-family: system-ui, "Segoe UI", sans-serif; font-size: 16px; line-height: 1.45; }
+html, body { margin: 0; background: var(--ll-bg); color: var(--ll-text); font-family: system-ui, "Segoe UI", sans-serif; font-size: 16px; line-height: 1.45; }
 .cp { max-width: 640px; margin: 0 auto; padding: 16px max(16px, env(safe-area-inset-left)) 32px; display: flex; flex-direction: column; gap: 14px; box-sizing: border-box; }
 .cp h1 { margin: 0; font-size: 1.25rem; }
 .cp h2 { margin: 0; font-size: 1rem; color: var(--ll-text-2); }
 .cp p { margin: 0; overflow-wrap: anywhere; }
 .cp-muted { color: var(--ll-text-2); font-size: .9rem; }
 .cp-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--ll-border); border-radius: 10px; background: var(--ll-surface); color: var(--ll-text); font: inherit; cursor: pointer; text-decoration: none; }
-.cp-btn--primary { background: var(--ll-accent); border-color: var(--ll-accent); color: #fff; }
+.cp-btn--primary { background: var(--ll-accent); border-color: var(--ll-accent); color: var(--ll-on-accent); }
 .cp-btn[disabled] { opacity: .6; cursor: default; }
 .cp-field { display: flex; flex-direction: column; gap: 4px; }
 .cp-field input { min-height: 44px; padding: 0 10px; border: 1px solid var(--ll-border); border-radius: 8px; background: var(--ll-surface); color: var(--ll-text); font: inherit; box-sizing: border-box; width: 100%; }

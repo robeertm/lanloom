@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- "My phone" page: no colour literals of its own any more; background and button text come from the design tokens (the palette check was red).
+
 ## [1.79.0] – 2026-12-10
 
 ### Added
