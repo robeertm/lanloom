@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.79.0] – 2026-12-10
+
 ### Added
 - Mobile map: **sectors of every mast** as wedges (direction, opening, reach) estimated from the local cell list and labelled confirmed / estimated / set by hand; the serving sector is drawn stronger, and when a bearing is entered the part says whether the router lies inside, at the edge of or outside it. Administrators can overrule a mast position or a sector direction by hand (never overwritten by an import; the audit line names no position).
 - Mobile map: the **carriers of carrier aggregation and the 5G anchor are assigned to masts and sectors** by physical cell id (sure / likely / possible), with a dotted line to the mast of a carrier that is on another mast.
