@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.80.1] – 2026-12-10
+
+1.80.0 below was not released on its own; it is part of this release.
+
 ### Fixed
 - Update stages and phone styles: the stage marks take their colour from the design tokens only, and the phone-wide tap-area rule sits after the phone block of the main stylesheet again (two tests of the release train failed on it).
 
