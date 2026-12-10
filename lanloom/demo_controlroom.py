@@ -45,7 +45,7 @@ def cell_record(now: float) -> dict:
            "signal": {"rsrp": round(-96 + 3 * wave), "rsrq": round(-12 + wave), "sinr": round(11 + 3 * wave), "rssi": round(-68 + 2 * wave), "cqi": 11},
            "carriers": [{"role": "PCC", "band": "B20", "earfcn": 6400, "pci": 312, "rsrp": round(-96 + 3 * wave), "rsrq": -12, "sinr": round(11 + 3 * wave), "bw_dl_mhz": 10},
                         {"role": "SCC", "band": "B1", "earfcn": 300, "pci": 312, "rsrp": round(-101 + 2 * wave), "rsrq": -14, "sinr": round(6 + 2 * wave), "bw_dl_mhz": 20},
-                        {"role": "SCC", "band": "B3", "earfcn": 1650, "pci": 312, "rsrp": round(-108 + 2 * wave), "rsrq": -17, "sinr": round(-1 + 2 * wave), "bw_dl_mhz": 15}],
+                        {"role": "SCC", "band": "B3", "earfcn": 1650, "pci": 205, "rsrp": round(-108 + 2 * wave), "rsrq": -17, "sinr": round(-1 + 2 * wave), "bw_dl_mhz": 15}],
            "nr": {"band": "n78", "earfcn": 632628, "pci": 77, "rsrp": round(-98 + 2 * wave), "rsrq": -11, "sinr": round(9 + 2 * wave), "bw_dl_mhz": 90},
            "traffic": {"rx_bytes": 38_400_000_000, "tx_bytes": 3_100_000_000, "rx_bps": 0, "tx_bps": 0, "uptime_s": 9 * 86400},
            "device": {"model": "Sample 5G router", "firmware": "1.0"}}
@@ -93,8 +93,10 @@ async def synthetic_probe() -> dict:
 def seed(core, now: float) -> None:
     """History of a week and the declared backup chains; only when the control room is empty."""
     cr = core.controlroom
-    cr.cells.seed(CELL_ID, [(t, _rsrp_at(t), round(-12 + 2.0 * math.sin(t / 900.0) - (3 if t < _T0 - 2 * 3600 else 0), 1),
-                             round(11 + 3.0 * math.sin(t / 1100.0) - (6 if t < _T0 - 2 * 3600 else 0), 1))
+    before = _T0 - 2 * 3600                       # the sample modem was on the far mast until two hours ago, then on the near one
+    cr.cells.seed(CELL_ID, [(t, _rsrp_at(t), round(-12 + 2.0 * math.sin(t / 900.0) - (3 if t < before else 0), 1),
+                             round(11 + 3.0 * math.sin(t / 1100.0) - (6 if t < before else 0), 1),
+                             "enb:%d" % (ENB_BEFORE if t < before else ENB_NOW), None, 52.0 if t < before else 38.0)
                             for t in [now - 6 * 3600 + 60 * i for i in range(6 * 60 - 1)]])     # six hours of invented signal, a weaker stretch before the cell change
     core.store.set_setting("cellular_masts", MASTS)
     _seed_line(core, now)

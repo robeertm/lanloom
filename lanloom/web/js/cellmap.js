@@ -13,7 +13,7 @@
   'use strict';
   const LL = window.Lanloom;
   const { h, t, api } = LL;
-  const ui = { open: {}, setup: {}, token: '', mcc: {} };
+  const ui = { open: {}, setup: {}, token: '', mcc: {}, fix: {} };
   const maps = new Map();            // card id -> { map, el, kind }
   let libPromise = null;
 
@@ -78,25 +78,51 @@
     return [((l2 / r + 540) % 360) - 180, p2 / r];
   }
   const circle = (lat, lon, m) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [Array.from({ length: 49 }, (_, i) => dest(lat, lon, i * 7.5, m))] } });
+  const MAX_WEDGE_MASTS = 8;         // wedges of the nearest masts only: more is a thicket, not a picture
+  function wedgePolygon(site, w, reach) {
+    const half = w.opening / 2, steps = Math.max(3, Math.ceil(w.opening / 6)), pts = [[site.lon, site.lat]];
+    for (let i = 0; i <= steps; i++) pts.push(dest(site.lat, site.lon, w.azimuth - half + (w.opening * i) / steps, reach));
+    pts.push([site.lon, site.lat]);
+    return pts;
+  }
+  const isServingWedge = (view, site, w) => !!(site.serving && view.serving && view.serving.sector != null && w.id === view.serving.sector);
   function overlayData(view) {
     const sites = (view.sites || []).map(s => ({ type: 'Feature', properties: { serving: !!s.serving, label: s.serving ? t('cmap.legend.serving') : '' }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } }));
     const extra = [];
     if (view.router) extra.push({ type: 'Feature', properties: { label: t('cmap.legend.router') }, geometry: { type: 'Point', coordinates: [view.router.lon, view.router.lat] } });
     const link = view.router && view.serving ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[view.router.lon, view.router.lat], [view.serving.lon, view.serving.lat]] } }] : [];
     const range = view.serving && view.serving.range_m ? [circle(view.serving.lat, view.serving.lon, Math.max(200, view.serving.range_m))] : [];
-    return { sites, router: extra, link, range };
+    const wedges = [];
+    (view.sites || []).filter(s => s.wedges && s.wedges.length).slice(0, MAX_WEDGE_MASTS).forEach(s => s.wedges.forEach(w => {
+      const on = isServingWedge(view, s, w);
+      wedges.push({ type: 'Feature', properties: { active: on, quality: w.quality, serving: !!s.serving },
+        geometry: { type: 'Polygon', coordinates: [wedgePolygon(s, w, on || s.serving ? w.reach_m : Math.min(w.reach_m, 1500))] } });
+    }));
+    const bySite = {};
+    (view.sites || []).forEach(s => { bySite[s.key] = s; });
+    const from = view.router || view.serving;
+    const cars = [];
+    (view.carriers || []).filter(c => c.kind === 'other' && bySite[c.site] && from).forEach(c => cars.push({ type: 'Feature', properties: { label: c.band || '' },
+      geometry: { type: 'LineString', coordinates: [[from.lon, from.lat], [bySite[c.site].lon, bySite[c.site].lat]] } }));
+    return { sites, router: extra, link, range, wedges, cars };
   }
   function addOverlay(map, view) {
     const d = overlayData(view), fc = features => ({ type: 'FeatureCollection', features });
     const accent = cssVar('--ll-accent'), mute = cssVar('--ll-text-2'), surface = cssVar('--ll-surface'), text = cssVar('--ll-text');
     const font = ['Noto Sans Medium'];
-    [['cm-range', d.range], ['cm-link', d.link], ['cm-sites', d.sites], ['cm-router', d.router]].forEach(([id, f]) => {
+    [['cm-range', d.range], ['cm-wedges', d.wedges], ['cm-link', d.link], ['cm-cars', d.cars], ['cm-sites', d.sites], ['cm-router', d.router]].forEach(([id, f]) => {
       if (map.getSource(id)) map.getSource(id).setData(fc(f)); else map.addSource(id, { type: 'geojson', data: fc(f) });
     });
     const add = layer => { if (!map.getLayer(layer.id)) map.addLayer(layer); };
-    add({ id: 'cm-range-fill', type: 'fill', source: 'cm-range', paint: { 'fill-color': accent, 'fill-opacity': 0.1 } });
-    add({ id: 'cm-range-line', type: 'line', source: 'cm-range', paint: { 'line-color': accent, 'line-width': 1.4, 'line-dasharray': [3, 2] } });
+    add({ id: 'cm-range-fill', type: 'fill', source: 'cm-range', paint: { 'fill-color': accent, 'fill-opacity': 0.06 } });
+    add({ id: 'cm-range-line', type: 'line', source: 'cm-range', paint: { 'line-color': accent, 'line-width': 1.2, 'line-dasharray': [3, 2] } });
+    add({ id: 'cm-wedge-fill', type: 'fill', source: 'cm-wedges', paint: { 'fill-color': ['case', ['get', 'active'], accent, mute], 'fill-opacity': ['case', ['get', 'active'], 0.34, ['get', 'serving'], 0.14, 0.07] } });
+    const wedgeLine = (id, filter, dash) => add({ id, type: 'line', source: 'cm-wedges', filter, paint: Object.assign({ 'line-color': ['case', ['get', 'active'], accent, mute],
+      'line-width': ['case', ['get', 'active'], 2.2, 1.1] }, dash ? { 'line-dasharray': [2, 2] } : {}) });          // line-dasharray cannot depend on the data: two layers
+    wedgeLine('cm-wedge-line', ['!=', ['get', 'quality'], 'estimated'], false);
+    wedgeLine('cm-wedge-line-est', ['==', ['get', 'quality'], 'estimated'], true);
     add({ id: 'cm-link-line', type: 'line', source: 'cm-link', paint: { 'line-color': text, 'line-width': 1.6, 'line-dasharray': [2, 2] } });
+    add({ id: 'cm-car-line', type: 'line', source: 'cm-cars', paint: { 'line-color': text, 'line-width': 1.3, 'line-dasharray': [1, 3] } });
     add({ id: 'cm-sites-dot', type: 'circle', source: 'cm-sites', paint: {
       'circle-radius': ['case', ['get', 'serving'], 8, 5.5], 'circle-color': ['case', ['get', 'serving'], accent, mute],
       'circle-stroke-color': surface, 'circle-stroke-width': 2 } });
@@ -104,6 +130,8 @@
     [['cm-sites-label', 'cm-sites'], ['cm-router-label', 'cm-router']].forEach(([id, src]) => add({ id, type: 'symbol', source: src,
       layout: { 'text-field': ['get', 'label'], 'text-font': font, 'text-size': 12, 'text-offset': [0, 1.3], 'text-anchor': 'top', 'text-optional': true },
       paint: { 'text-color': text, 'text-halo-color': surface, 'text-halo-width': 1.6 } }));
+    add({ id: 'cm-car-label', type: 'symbol', source: 'cm-cars', layout: { 'symbol-placement': 'line-center', 'text-field': ['get', 'label'], 'text-font': font, 'text-size': 11, 'text-optional': true },
+      paint: { 'text-color': text, 'text-halo-color': surface, 'text-halo-width': 1.6 } });
   }
   function frame(map, view) {
     const pts = [];
@@ -120,26 +148,79 @@
     if (m) { try { m.ro && m.ro.disconnect(); m.map.remove(); } catch (e) { /* the page is gone */ } maps.delete(id); }
   }
 
+  // ------------------------------------------------------------------ the same picture as a sketch (no map library, no WebGL 2)
+  const SVGNS = 'http:' + '//www.w3.org/2000/svg';        // an XML namespace name, never fetched
+  const svg = (tag, attrs, ...kids) => {
+    const el = document.createElementNS(SVGNS, tag);
+    Object.entries(attrs || {}).forEach(([k, v]) => { if (v != null) el.setAttribute(k, String(v)); });
+    kids.forEach(k => { if (k != null) el.append(k); });
+    return el;
+  };
+  function mapSketch(view) {
+    const S = 320, c = S / 2, R = 140, MLAT = 111320;
+    const centre = view.center || (view.sites && view.sites[0]);
+    if (!centre) return null;
+    const kx = Math.cos(centre.lat * Math.PI / 180) * MLAT;
+    const raw = p => [(p.lon - centre.lon) * kx, -(p.lat - centre.lat) * MLAT];
+    const pts = (view.sites || []).map(raw).concat(view.router ? [raw(view.router)] : []);
+    const far = Math.max(1000, ...pts.map(([x, y]) => Math.hypot(x, y)));
+    const scale = R / (far * 1.1);
+    const at = p => { const [x, y] = raw(p); return [c + x * scale, c + y * scale]; };
+    const fx = v => String(Math.round(v * 10) / 10);
+    const kids = [svg('circle', { cx: c, cy: c, r: R, class: 'cm-sk-ring' }), svg('circle', { cx: c, cy: c, r: R / 2, class: 'cm-sk-ring' })];
+    (view.sites || []).filter(s => s.wedges && s.wedges.length).slice(0, MAX_WEDGE_MASTS).forEach(s => s.wedges.forEach(w => {
+      const on = isServingWedge(view, s, w), [px, py] = at(s), reach = (on || s.serving ? w.reach_m : Math.min(w.reach_m, 1500)) * scale;
+      const a0 = (w.azimuth - w.opening / 2) * Math.PI / 180, a1 = (w.azimuth + w.opening / 2) * Math.PI / 180;
+      const d = 'M' + fx(px) + ' ' + fx(py) + ' L' + fx(px + reach * Math.sin(a0)) + ' ' + fx(py - reach * Math.cos(a0)) + ' A' + fx(reach) + ' ' + fx(reach) + ' 0 ' + (w.opening > 180 ? 1 : 0) + ' 1 ' + fx(px + reach * Math.sin(a1)) + ' ' + fx(py - reach * Math.cos(a1)) + ' Z';
+      kids.push(svg('path', { d, class: 'cm-sk-wedge cm-sk-wedge--' + w.quality + (on ? ' is-active' : s.serving ? ' is-serving' : '') }));
+    }));
+    const bySite = {};
+    (view.sites || []).forEach(s => { bySite[s.key] = s; });
+    const from = view.router || view.serving;
+    (view.carriers || []).filter(x => x.kind === 'other' && bySite[x.site] && from).forEach(x => {
+      const [x1, y1] = at(from), [x2, y2] = at(bySite[x.site]);
+      kids.push(svg('line', { x1: fx(x1), y1: fx(y1), x2: fx(x2), y2: fx(y2), class: 'cm-sk-car' }));
+    });
+    if (view.router && view.serving) { const [x1, y1] = at(view.router), [x2, y2] = at(view.serving); kids.push(svg('line', { x1: fx(x1), y1: fx(y1), x2: fx(x2), y2: fx(y2), class: 'cm-sk-link' })); }
+    (view.sites || []).slice().sort((a, b) => (a.serving ? 1 : 0) - (b.serving ? 1 : 0)).forEach(s => { const [px, py] = at(s); kids.push(svg('circle', { cx: fx(px), cy: fx(py), r: s.serving ? 6 : 4, class: 'cm-sk-mast' + (s.serving ? ' is-serving' : '') })); });
+    if (view.router) { const [px, py] = at(view.router); kids.push(svg('rect', { x: fx(px - 4.5), y: fx(py - 4.5), width: 9, height: 9, rx: 2, class: 'cm-sk-router' })); }
+    [['n', c, 12], ['e', S - 8, c + 4], ['s', c, S - 4], ['w', 8, c + 4]].forEach(([k, px, py]) => kids.push(Object.assign(svg('text', { x: px, y: py, 'text-anchor': 'middle', class: 'cm-sk-compass' }), { textContent: t('cell.compass.' + k) })));
+    return h('div', { class: 'cm-sketch', dataset: { cmap: 'sketch' } }, svg('svg', { viewBox: '0 0 ' + S + ' ' + S, role: 'img', class: 'cm-sk', 'aria-label': t('cmap.aria', { n: (view.sites || []).length }) }, ...kids));
+  }
+
+  const TILE_ERR = /tile|pmtiles|range|fetch|load failed|network|404|416/i;
   async function draw(box, card, state, view) {
     destroy(card.id);
     const host = h('div', { class: 'cm-map', role: 'img', 'aria-label': t('cmap.aria', { n: (view.sites || []).length }), dataset: { cmap: 'map' } });
-    box.replaceChildren(host);
+    const hint = h('p', { class: 'cm-hint', role: 'status', hidden: true, dataset: { cmap: 'hint' } }, t('cmap.tiles_missing'));
+    const loading = h('p', { class: 'cm-loading muted', role: 'status', dataset: { cmap: 'loading' } }, t('cmap.loading'));       // the library's first load takes seconds on a phone
+    host.append(loading);
+    box.replaceChildren(hint, host);
+    const fallback = (why) => { destroy(card.id); const sk = mapSketch(view); box.replaceChildren(...[h('p', { class: 'cm-hint', role: 'status' }, why), sk].filter(Boolean)); };
     let M;
-    try { M = await library(); } catch (e) { box.replaceChildren(h('p', { class: 'cl-empty muted' }, t('cmap.err.lib'))); return; }
+    try { M = await library(); } catch (e) { fallback(t('cmap.sketch_lib')); return; }
     const dark = LL.effectiveTheme() === 'dark', tiles = !!(state.tiles && state.tiles.present);
     let style;
-    try { style = await baseStyle(tiles, dark); } catch (e) { style = await baseStyle(false, dark); }
+    try { style = await baseStyle(tiles, dark); } catch (e) { hint.hidden = !tiles; style = await baseStyle(false, dark); }
     if (!document.body.contains(host)) return;
-    const map = new M.Map({ container: host, style, center: view.center ? [view.center.lon, view.center.lat] : [0, 0], zoom: view.center ? 10 : 1, minZoom: 0, maxZoom: Math.min(18, (state.tiles && state.tiles.maxzoom) || 18),
-      attributionControl: false, dragRotate: false, maxPitch: 0, fadeDuration: 0, cooperativeGestures: true,
-      locale: { 'NavigationControl.ZoomIn': t('cmap.ui.zoom_in'), 'NavigationControl.ZoomOut': t('cmap.ui.zoom_out'),
-        'CooperativeGesturesHandler.WindowsHelpText': t('cmap.ui.gesture_win'), 'CooperativeGesturesHandler.MacHelpText': t('cmap.ui.gesture_mac'),
-        'CooperativeGesturesHandler.MobileHelpText': t('cmap.ui.gesture_touch') } });
+    loading.remove();
+    let map;
+    try {
+      map = new M.Map({ container: host, style, center: view.center ? [view.center.lon, view.center.lat] : [0, 0], zoom: view.center ? 10 : 1, minZoom: 0, maxZoom: Math.min(18, (state.tiles && state.tiles.maxzoom) || 18),
+        attributionControl: false, dragRotate: false, maxPitch: 0, fadeDuration: 0, cooperativeGestures: true,
+        locale: { 'NavigationControl.ZoomIn': t('cmap.ui.zoom_in'), 'NavigationControl.ZoomOut': t('cmap.ui.zoom_out'),
+          'CooperativeGesturesHandler.WindowsHelpText': t('cmap.ui.gesture_win'), 'CooperativeGesturesHandler.MacHelpText': t('cmap.ui.gesture_mac'),
+          'CooperativeGesturesHandler.MobileHelpText': t('cmap.ui.gesture_touch') } });
+    } catch (e) { fallback(t('cmap.nowebgl')); return; }          // the browser has WebGL 2 but cannot start the map: the same data as a sketch
     map.touchZoomRotate.disableRotation();
     map.addControl(new M.NavigationControl({ showCompass: false }), 'top-right');
     const entry = { map, el: host, dark, tiles };
     maps.set(card.id, entry);
-    map.on('error', ev => { host.dataset.error = String((ev && ev.error && ev.error.message) || 'error').slice(0, 160); });      // a missing tile or glyph shows as a hole in the picture, never as an error page
+    map.on('error', ev => {                                                   // a missing tile or glyph never shows as an error page or a silent hole: a note above the map, masts and sectors stay
+      const msg = String((ev && ev.error && ev.error.message) || 'error');
+      host.dataset.error = msg.slice(0, 160);
+      if (tiles && (ev && (ev.tile || ev.sourceId) || TILE_ERR.test(msg))) hint.hidden = false;
+    });
     map.once('load', () => { addOverlay(map, view); frame(map, view); host.dataset.ready = '1'; });
     entry.ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => map.resize()) : null;
     if (entry.ro) entry.ro.observe(host);
@@ -232,8 +313,85 @@
   }
   function legend(view) {
     const item = (cls, text) => h('li', {}, h('i', { class: 'cm-key ' + cls, 'aria-hidden': 'true' }), text);
+    const hasWedges = (view.sites || []).some(s => s.wedges && s.wedges.length);
     return h('ul', { class: 'cm-legend' }, item('cm-key--serving', t('cmap.legend.serving')), item('cm-key--mast', t('cmap.legend.mast')),
-      view.router ? item('cm-key--router', t('cmap.legend.router_est')) : null, view.serving && view.serving.range_m ? item('cm-key--range', t('cmap.legend.range')) : null);
+      view.router ? item('cm-key--router', t('cmap.legend.router_est')) : null, view.serving && view.serving.range_m ? item('cm-key--range', t('cmap.legend.range')) : null,
+      hasWedges ? item('cm-key--wedge-on', t('cmap.legend.wedge_serving')) : null, hasWedges ? item('cm-key--wedge', t('cmap.legend.wedge')) : null,
+      (view.carriers || []).some(c => c.kind === 'other') ? item('cm-key--car', t('cmap.legend.carrier')) : null);
+  }
+  const q = quality => h('span', { class: 'chip cm-q cm-q--' + quality }, t('cmap.q.' + quality));
+  const dist = m => (m >= 1000 ? LL.fmtNum(m / 1000, m >= 10000 ? 0 : 1) + ' km' : LL.fmtNum(m, 0) + ' m');
+  function facts(view) {
+    const out = [];
+    const site = (view.sites || []).find(s => s.serving);
+    if (site && site.wedges && site.wedges.length) {
+      out.push(h('div', { class: 'cm-fact', dataset: { cmap: 'sectors' } }, h('h5', {}, t('cmap.sectors.title', { mast: site.enb })),
+        h('ul', { class: 'cm-rows' }, site.wedges.map(w => h('li', { class: 'cm-row' + (view.serving && w.id === view.serving.sector ? ' is-active' : '') },
+          h('strong', {}, t('cmap.wedge.label', { n: w.id })), h('span', { class: 'muted mono' }, t('cmap.wedge.facts', { az: LL.fmtNum(w.azimuth, 0), open: LL.fmtNum(w.opening, 0), reach: dist(w.reach_m) })),
+          q(w.quality), view.serving && w.id === view.serving.sector ? h('span', { class: 'chip chip--accent' }, t('cmap.wedge.serving')) : null))),
+        h('p', { class: 'cl-hint muted' }, t('cmap.sectors.note', { pos: t('cmap.q.' + site.pos_quality) }))));
+    }
+    if (view.router_wedge) {
+      const rw = view.router_wedge;
+      out.push(h('p', { class: 'cm-fact cm-rw cm-rw--' + rw.state, role: 'status', dataset: { cmap: 'router-wedge' } }, t('cmap.rw.' + rw.state, { dev: LL.fmtNum(rw.deviation, 0) }), ' ', h('span', { class: 'muted' }, t('cmap.rw.note'))));
+    }
+    const cars = view.carriers || [];
+    if (cars.length) {
+      const bySite = {};
+      (view.sites || []).forEach(s => { bySite[s.key] = s; });
+      out.push(h('div', { class: 'cm-fact', dataset: { cmap: 'carriers' } }, h('h5', {}, t('cmap.car.title')),
+        h('ul', { class: 'cm-rows' }, cars.map(c => {
+          let where;
+          if (c.kind === 'same') where = t('cmap.car.same') + (c.sector != null ? ' · ' + t('cmap.wedge.label', { n: c.sector }) : '');
+          else if (c.kind === 'other') where = t('cmap.car.other', { mast: bySite[c.site] && bySite[c.site].enb != null ? bySite[c.site].enb : t('cmap.car.site') }) + (c.sector != null ? ' · ' + t('cmap.wedge.label', { n: c.sector }) : '') + (c.distance_m != null ? ' · ' + dist(c.distance_m) : '');
+          else where = t('cmap.car.unknown');
+          return h('li', { class: 'cm-row' }, h('strong', {}, (c.role ? t('cell.role.' + c.role) + ' ' : '') + (c.band || '')), h('span', { class: 'muted' }, where),
+            c.quality ? h('span', { class: 'chip chip--muted cm-q cm-cq--' + c.quality }, t('cmap.car.q.' + c.quality)) : null);
+        }))));
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ corrections (administrators) and the phone switch
+  function corrections(card, state, view, refresh) {
+    const id = card.id, msg = h('div', { class: 'msg', role: 'alert' });
+    const fail = e => LL.msg(msg, e && e.key && /^cmap\./.test(e.key) ? t(e.key) : LL.errText(e), 'error');
+    const serving = view.serving && view.serving.key && /^enb:/.test(view.serving.key) ? view.serving.key.slice(4) : '';
+    const draft = ui.fix[id] = ui.fix[id] || { enb: serving };
+    const num = (key, label, attrs) => {
+      const inp = h('input', Object.assign({ class: 'input', type: 'number', inputmode: 'decimal', step: 'any', value: draft[key] || '', 'aria-label': label }, attrs));
+      inp.addEventListener('input', () => { draft[key] = inp.value; });
+      return LL.field(label, inp);
+    };
+    const send = async body => {
+      try { await api('/api/cellmap/override', { method: 'PUT', body }); ui.fix[id] = { enb: draft.enb }; LL.msg(msg, t('cmap.ov.saved'), 'ok'); refresh(); } catch (e) { fail(e); }
+    };
+    const pos = h('div', { class: 'cm-grid3' }, num('enb', t('cmap.ov.mast'), { min: '0', step: '1' }), num('lat', t('cmap.ov.lat'), { min: '-90', max: '90' }), num('lon', t('cmap.ov.lon'), { min: '-180', max: '180' }));
+    const sec = h('div', { class: 'cm-grid3' }, num('sector', t('cmap.ov.sector'), { min: '0', max: '255', step: '1' }), num('azimuth', t('cmap.ov.azimuth'), { min: '0', max: '360' }), num('opening', t('cmap.ov.opening'), { min: '10', max: '180' }));
+    const list = (view.overrides || []).map(o => h('li', { class: 'cm-row' }, h('strong', {}, t('cmap.ov.mast_n', { n: o.enb })),
+      h('span', { class: 'muted' }, [o.position ? t('cmap.ov.pos_set') : '', ...o.sectors.map(n => t('cmap.ov.sec_set', { n }))].filter(Boolean).join(' · ')),
+      h('button', { type: 'button', class: 'btn btn--ghost btn--sm', 'aria-label': t('cmap.ov.remove_one', { n: o.enb }),
+        onclick: async () => { try { await api('/api/cellmap/override/' + o.enb, { method: 'DELETE' }); refresh(); } catch (e) { fail(e); } } }, t('cmap.ov.remove'))));
+    const phoneSwitch = h('label', { class: 'cm-check' }, h('input', { type: 'checkbox', checked: !!view.phone, onchange: async ev => {
+      try { await api('/api/cellmap/phone', { method: 'PUT', body: { on: ev.target.checked } }); refresh(); } catch (e) { fail(e); } } }), h('span', {}, t('cmap.phone.switch')));
+    return h('details', { class: 'cl-sub cm-setup cm-fix', open: !!ui.setup[id + ':fix'], ontoggle: ev => { ui.setup[id + ':fix'] = ev.target.open; } },
+      h('summary', {}, t('cmap.ov.title')), h('div', { class: 'cl-form__body' },
+        h('div', { class: 'cm-set' }, h('p', { class: 'cl-hint muted' }, t('cmap.ov.hint')),
+          h('h5', {}, t('cmap.ov.pos_title')), pos, h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn btn--sm', onclick: () => {
+            if (String(draft.enb || '') === '' || String(draft.lat || '') === '' || String(draft.lon || '') === '') { LL.msg(msg, t('cmap.err.coords'), 'error'); return; }
+            send({ enb: Number(draft.enb), lat: Number(draft.lat), lon: Number(draft.lon) }); } }, t('cmap.ov.save'))),
+          h('h5', {}, t('cmap.ov.sec_title')), sec, h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn btn--sm', onclick: () => {
+            if (String(draft.enb || '') === '' || String(draft.sector || '') === '' || String(draft.azimuth || '') === '') { LL.msg(msg, t('cmap.err.azimuth'), 'error'); return; }
+            send({ enb: Number(draft.enb), sector: Number(draft.sector), azimuth: Number(draft.azimuth), opening: String(draft.opening || '') === '' ? null : Number(draft.opening) }); } }, t('cmap.ov.save'))),
+          list.length ? h('ul', { class: 'cm-rows' }, list) : null),
+        h('div', { class: 'cm-set' }, h('h5', {}, t('cmap.phone.title')), h('p', { class: 'cl-hint muted' }, t('cmap.phone.hint')), phoneSwitch), msg));
+  }
+  function phoneLink(card, view) {
+    if (!view.phone) return null;
+    const secure = window.isSecureContext;
+    return h('div', { class: 'cm-phone', dataset: { cmap: 'phone' } },
+      secure ? h('a', { class: 'btn btn--sm cm-phonebtn', href: LL.url('/cellphone.html') + '?id=' + encodeURIComponent(card.id) }, t('cmap.phone.open'))
+        : h('p', { class: 'cl-hint muted' }, t('cmap.phone.insecure')));
   }
 
   // ------------------------------------------------------------------ the part
@@ -264,10 +422,16 @@
       const cellsHere = !!(state.cells && state.cells.present);
       const head = [h('p', { class: 'cl-hint' }, t('cmap.note')), setup(card, state, load)];
       const hasMap = (state.tiles && state.tiles.present) || (view.sites && view.sites.length);
+      const fix = cellsHere ? corrections(card, state, view, load) : null;
       const note = view.found === false && cellsHere ? h('p', { class: 'cl-hint muted' }, t('cmap.nocell')) : null;
       if (!hasMap) { destroy(id); body.replaceChildren(...head, h('p', { class: 'cl-empty muted' }, note ? t('cmap.nocell') : t('cmap.empty'))); return; }
-      if (!webgl2()) { destroy(id); body.replaceChildren(...head, h('p', { class: 'cl-empty muted' }, t('cmap.nowebgl'))); return; }
-      body.replaceChildren(...[...head, mapFrame, note, legend(view), attribution(state, view)].filter(Boolean));
+      const rest = [note, legend(view), ...facts(view), phoneLink(card, view), fix, attribution(state, view)].filter(Boolean);
+      if (!webgl2()) {                                          // no WebGL 2: the same masts, sectors and carriers as a sketch, never an empty box
+        destroy(id);
+        body.replaceChildren(...[...head, h('p', { class: 'cm-hint', role: 'status' }, t('cmap.nowebgl')), mapSketch(view), ...rest].filter(Boolean));
+        return;
+      }
+      body.replaceChildren(...[...head, mapFrame, ...rest]);
       draw(mapFrame, card, state, view);
     }
     if (part.open) load();

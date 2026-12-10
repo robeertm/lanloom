@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Mobile map: **sectors of every mast** as wedges (direction, opening, reach) estimated from the local cell list and labelled confirmed / estimated / set by hand; the serving sector is drawn stronger, and when a bearing is entered the part says whether the router lies inside, at the edge of or outside it. Administrators can overrule a mast position or a sector direction by hand (never overwritten by an import; the audit line names no position).
+- Mobile map: the **carriers of carrier aggregation and the 5G anchor are assigned to masts and sectors** by physical cell id (sure / likely / possible), with a dotted line to the mast of a carrier that is on another mast.
+- Cellular card: **masts over time** (a strip per mast, one line style per mast in the signal plot) and a **best mast** (median SINR, median ping and throughput under load) once two masts have 30 minutes of measuring time each; memory only.
+- Mobile map: never a silent empty area - a loading text while the library loads, a note above the map when tiles cannot be loaded (masts and sectors stay), and the same data as a sketch without WebGL 2 or when the library cannot start.
+- Mobile map, optional **My phone** (off by default, a switch in the map's corrections): a button for administrators on a secure page asks the browser for the place once and sends it to a route that computes the masts around and the probable sector as an estimate; nothing is stored or logged, the answer is `no-store`, and only this page's permissions policy allows geolocation.
+- Cell lists now keep the physical cell id; a list imported before needs a new import to assign carriers.
+
 ## [1.78.2] – 2026-12-10
 
 ### Fixed

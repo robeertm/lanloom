@@ -197,6 +197,7 @@ def _extras(card: dict, base: dict, core, now: float, admin: bool, book) -> None
     card["history"] = book.history(card["id"], now)
     if admin and detail:
         card["polar"] = book.polar(detail)
+        card["masts"] = dict(book.mast_stats(card["id"], now), strips=book.strips(card["id"], now))
 
 
 def detail_of(core, card_id: str) -> Optional[dict]:

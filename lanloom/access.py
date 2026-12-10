@@ -190,6 +190,10 @@ RULES = {
     ("DELETE", "/api/cellular/mast/{key}"): R(A, "cellular.mast"),
     ("GET", "/api/cellmap"): R(A),
     ("GET", "/api/cellmap/view"): R(A),
+    ("PUT", "/api/cellmap/override"): R(A, "cellmap.override"),
+    ("DELETE", "/api/cellmap/override/{enb}"): R(A, "cellmap.override"),
+    ("PUT", "/api/cellmap/phone"): R(A, "cellmap.phone"),
+    ("POST", "/api/cellmap/phone"): R(A),                       # no audit line on purpose: the place of a phone is never recorded
     ("GET", "/api/cellmap/tiles.pmtiles"): R(A),
     ("PUT", "/api/cellmap/tiles"): R(A, "cellmap.tiles"),
     ("DELETE", "/api/cellmap/tiles"): R(A, "cellmap.tiles"),

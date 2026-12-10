@@ -68,6 +68,7 @@
     const m = ui.measure;
     const mi = 1 + MEASURES.indexOf(m);
     const pts = (hist.points || []).filter(p => p[mi] != null);
+    let prevVal = null;
     const seg = h('div', { class: 'sn-seg cl-seg', role: 'tablist', 'aria-label': t('cell.plot.measure') },
       MEASURES.map(k => h('button', { type: 'button', role: 'tab', class: 'sn-seg__btn' + (k === m ? ' is-active' : ''), 'aria-selected': k === m ? 'true' : 'false',
         onclick: () => { ui.measure = k; redraw(card.id); } }, t('cr.ui.sig.' + k))));
@@ -88,9 +89,16 @@
     const ticks = [lim[1], lim[3]].filter(v => v > lo && v < hi).map(v => svg('g', {},
       svg('line', { x1: L, x2: L + pw, y1: fx(y(v)), y2: fx(y(v)), class: 'cl-grid' }),
       Object.assign(svg('text', { x: L - 4, y: fx(y(v) + 3), 'text-anchor': 'end', class: 'cl-tick' }), { textContent: String(v) })));
-    let d = '';
-    let prev = null;
-    pts.forEach(p => { d += (prev == null || p[0] - prev > GAP_S ? ' M' : ' L') + fx(x(p[0])) + ' ' + fx(y(p[mi])); prev = p[0]; });
+    const strips = card.masts && card.masts.strips && card.masts.strips.masts.length > 1 ? card.masts.strips : null;      // two masts or more: one line style per mast
+    const paths = [];
+    let prev = null, prevIdx = null;
+    pts.forEach(p => {
+      const idx = strips ? mastIndexAt(strips, p[0]) : -1;
+      let cur = paths[paths.length - 1];
+      if (!cur || prev == null || p[0] - prev > GAP_S || idx !== prevIdx) { cur = { idx, d: '' }; paths.push(cur); if (prev != null && p[0] - prev <= GAP_S && cur.idx !== prevIdx) cur.d = ' M' + fx(x(prev)) + ' ' + fx(y(prevVal)); }
+      cur.d += (cur.d ? ' L' : ' M') + fx(x(p[0])) + ' ' + fx(y(p[mi]));
+      prev = p[0]; prevIdx = idx; prevVal = p[mi];
+    });
     const marks = (card.cell && card.cell.changes || []).filter(c => c.t >= t0 && c.t <= t1 && c.kind !== 'state').map(c =>
       svg('g', { class: 'cl-chg' }, svg('line', { x1: fx(x(c.t)), x2: fx(x(c.t)), y1: T, y2: T + ph }),
         svg('path', { d: 'M' + fx(x(c.t) - 3.5) + ' ' + T + ' L' + fx(x(c.t) + 3.5) + ' ' + T + ' L' + fx(x(c.t)) + ' ' + (T + 6) + ' Z' })));
@@ -98,7 +106,7 @@
     const lastLv = lvOf(gradeOf(m, last[mi]));
     const sv = svg('svg', { class: 'cl-plot', viewBox: '0 0 ' + W + ' ' + H, role: 'img', preserveAspectRatio: 'xMidYMid meet',
       'aria-label': t('cell.plot.aria', { name: t('cr.ui.sig.' + m), now: unitText(m, last[mi]), min: unitText(m, Math.min(...vals)), max: unitText(m, Math.max(...vals)) }) },
-    ...bands, ...ticks, svg('path', { d: d.trim(), class: 'cl-line' }), ...marks,
+    ...bands, ...ticks, ...paths.map(q => svg('path', { d: q.d.trim(), class: 'cl-line' + (q.idx >= 0 ? ' cl-line--m' + (q.idx % 4) : '') })), ...marks,
     svg('circle', { cx: fx(x(last[0])), cy: fx(y(last[mi])), r: 3.4, class: 'cl-dot cl-dot--' + lastLv }),
     Object.assign(svg('text', { x: L, y: H - 6, class: 'cl-tick' }), { textContent: t('cell.plot.ago', { h: Math.round((t1 - t0) / 3600) }) }),
     Object.assign(svg('text', { x: L + pw, y: H - 6, 'text-anchor': 'end', class: 'cl-tick' }), { textContent: t('cell.plot.now') }));
@@ -107,8 +115,44 @@
       h('li', {}, h('span', { class: 'muted' }, t('cell.plot.min')), h('strong', { class: 'mono' }, unitText(m, Math.min(...vals)))),
       h('li', {}, h('span', { class: 'muted' }, t('cell.plot.max')), h('strong', { class: 'mono' }, unitText(m, Math.max(...vals)))),
       marks.length ? h('li', {}, h('span', { class: 'muted' }, t('cell.plot.changes')), h('strong', { class: 'mono' }, String(marks.length))) : null);
-    return h('div', { class: 'cl-part', dataset: { part: 'plot' } }, head, h('div', { class: 'cl-plotbox' }, sv), sum,
+    const mastKey = strips ? h('ul', { class: 'cl-mastkey' }, strips.masts.map((k, i) => h('li', {}, h('i', { class: 'cl-swatch cl-swatch--m' + (i % 4), 'aria-hidden': 'true' }), mastName(k)))) : null;
+    return h('div', { class: 'cl-part', dataset: { part: 'plot' } }, head, h('div', { class: 'cl-plotbox' }, sv), mastKey, sum,
       marks.length ? h('p', { class: 'cl-legend muted' }, h('i', { class: 'cl-legend__mark', 'aria-hidden': 'true' }), t('cell.plot.legend')) : null);
+  }
+
+  // ------------------------------------------------------------------ masts over time (administrators): a strip per mast, medians, the best mast
+  function mastName(key) {
+    const m = /^enb:(\d+)$/.exec(key || ''), p = /^pci:(\d+):(.*)$/.exec(key || '');
+    if (m) return t('cell.fact.enb') + ' ' + m[1];
+    if (p) return t('cell.fact.pci') + ' ' + p[1] + (p[2] && p[2] !== '-' ? ' ' + p[2] : '');
+    return t('cell.polar.mast');
+  }
+  function mastIndexAt(strips, tt) {
+    for (const r of strips.runs) if (tt >= r[1] - 1 && tt <= r[2] + 1) return r[0];
+    return -1;
+  }
+  function mastStrips(card) {
+    const m = card.masts;
+    if (!m || !m.strips || !m.strips.masts.length) return null;
+    const st = m.strips, W = 360, span = Math.max(1, st.t1 - st.t0);
+    const stat = key => m.masts.find(x => x.key === key) || {};
+    const rows = st.masts.map((key, i) => {
+      const s = stat(key), best = m.best === key;
+      const bar = svg('svg', { class: 'cl-strip', viewBox: '0 0 ' + W + ' 14', preserveAspectRatio: 'none', role: 'img', 'aria-label': t('cell.masts.strip_aria', { name: mastName(key), min: Math.round((s.seconds || 0) / 60) }) },
+        svg('rect', { x: 0, y: 0, width: W, height: 14, class: 'cl-strip__bg' }),
+        ...st.runs.filter(r => r[0] === i).map(r => svg('rect', { x: fx(((r[1] - st.t0) / span) * W), y: 1, width: fx(Math.max(1.5, ((r[2] - r[1]) / span) * W)), height: 12, class: 'cl-strip__run cl-strip__run--m' + (i % 4) })));
+      const facts = [t('cell.masts.time', { m: Math.round((s.seconds || 0) / 60) }),
+        s.sinr != null ? t('cell.masts.sinr', { v: num(s.sinr, 1) }) : '', s.ping != null ? t('cell.masts.ping', { v: num(s.ping, 0) }) : '',
+        s.bps != null ? t('cell.masts.bps', { v: LL.fmtBytes(s.bps / 8) + '/s' }) : ''].filter(Boolean).join(' · ');
+      return h('li', { class: 'cl-mastline' + (best ? ' is-best' : '') },
+        h('span', { class: 'cl-mastline__name' }, h('i', { class: 'cl-swatch cl-swatch--m' + (i % 4), 'aria-hidden': 'true' }), h('strong', {}, mastName(key)), best ? h('span', { class: 'chip chip--ok' }, t('cell.masts.best')) : null),
+        bar, h('span', { class: 'muted cl-mastline__facts' }, facts));
+    });
+    const enough = m.masts.filter(x => x.enough).length;
+    return h('div', { class: 'cl-part', dataset: { part: 'masts' } }, h('h4', {}, t('cell.masts.title')), h('ul', { class: 'cl-mastlines' }, rows),
+      m.best ? h('p', { class: 'cl-hint' }, t('cell.masts.best_is', { name: mastName(m.best) }))
+        : h('p', { class: 'cl-hint muted' }, enough < 2 ? t('cell.masts.need', { min: Math.round(m.min_s / 60) }) : t('cell.masts.none')),
+      h('p', { class: 'cl-foot muted' }, t('cell.tl.memory')));
   }
 
   // ------------------------------------------------------------------ timeline of cell changes
@@ -228,7 +272,7 @@
   LL.cellularBlocks = function (card, onChanged) {
     const box = h('div', { class: 'cl-blocks', dataset: { cell: card.id } });
     function draw() {
-      const parts = [carriers(card), plot(card), timeline(card), polar(card, onChanged), card.polar && LL.cellmapPart ? LL.cellmapPart(card) : null].filter(Boolean);
+      const parts = [carriers(card), plot(card), mastStrips(card), timeline(card), polar(card, onChanged), card.polar && LL.cellmapPart ? LL.cellmapPart(card) : null].filter(Boolean);
       box.replaceChildren(...parts);
     }
     registry.set(card.id, draw);

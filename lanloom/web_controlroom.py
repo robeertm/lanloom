@@ -13,6 +13,11 @@ probe targets (the only traffic the control room makes by itself).
 * ``DELETE /api/cellular/mast/{key}``            take a mast out of the sketch (admin)
 * ``GET /api/cellmap``                           state of the opt-in map: tile file, cell list, whether a token is stored (never the token), job (admin)
 * ``GET /api/cellmap/view?id=<card>``            masts around the modem's serving cell from the user's own cell list, the router's estimated place (admin)
+* ``PUT /api/cellmap/override {enb, lat?, lon?, sector?, azimuth?, opening?}`` / ``DELETE /api/cellmap/override/{enb}[?what=position|sector&sector=n]``
+                                                  overrule a mast position or a sector direction by hand (admin; the audit line names no position)
+* ``PUT /api/cellmap/phone {on}``                 switch the optional "My phone" part on or off (admin, default off)
+* ``POST /api/cellmap/phone {id, lat, lon, enb?, eci?}``  masts around a place and the probable sector as an estimate; computed from the request
+                                                  and dropped: no audit line, nothing stored or logged, answer ``no-store``, body at most 2 KB (admin)
 * ``GET /api/cellmap/tiles.pmtiles``             the user's tile file with HTTP range requests (admin)
 * ``PUT /api/cellmap/tiles`` / ``DELETE``        upload (raw body, checked, size capped) or remove the tile file (admin)
 * ``PUT /api/cellmap/token {token}`` / ``DELETE``  store or forget the user's own token of the cell database provider (admin, encrypted at rest)
@@ -32,6 +37,7 @@ probe targets (the only traffic the control room makes by itself).
                                                  total, never comes back by itself) or used again; a declared chain is deleted instead
 """
 import asyncio
+import json
 import os
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -41,7 +47,9 @@ from fastapi import FastAPI, Request
 from . import access
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from .controlroom import cellbook, cellmap, cellular
+from .controlroom import cellbook, cellmap, cellsector, cellular
+
+PHONE_BODY_MAX = 2048
 
 
 @dataclass
@@ -121,6 +129,49 @@ def register(app: FastAPI, c: Ctx) -> None:
             return c.err("cell.err.no_cell", 404)
         masts = core.controlroom.cells.masts()
         return await asyncio.to_thread(cmap().view, detail, masts, cellbook.cell_key(detail))
+
+    @app.put("/api/cellmap/override")
+    async def cellmap_override_put(request: Request):
+        data = await c.body(request)
+        c.note(request, target="cellmap.override", detail={"kind": "sector" if data.get("sector") not in (None, "") else "position"})      # never a position
+        try:
+            return {"ok": True, **cmap().set_override(data)}
+        except cellsector.OverrideError as exc:
+            return c.err(str(exc))
+
+    @app.delete("/api/cellmap/override/{enb}")
+    async def cellmap_override_delete(enb: int, request: Request, what: str = "all", sector: int = -1):
+        c.note(request, target="cellmap.override", detail={"kind": what if what in ("position", "sector") else "all"})
+        if what not in ("all", "position", "sector"):
+            return c.err("cmap.err.override")
+        if not cmap().clear_override(enb, what, sector if sector >= 0 else None):
+            return c.err("cell.err.missing", 404)
+        return {"ok": True}
+
+    @app.put("/api/cellmap/phone")
+    async def cellmap_phone_switch(request: Request):
+        data = await c.body(request)
+        c.note(request, target="cellmap.phone", detail={"on": bool(data.get("on"))})
+        cmap().set_phone_enabled(bool(data.get("on")))
+        return {"ok": True, "phone": cmap().phone_enabled()}
+
+    @app.post("/api/cellmap/phone")
+    async def cellmap_phone(request: Request):
+        """No ``c.note``, no log line, no store: the place of a phone is read, used once and dropped. The answer is never cached."""
+        raw = await request.body()
+        if len(raw) > PHONE_BODY_MAX:
+            return JSONResponse({"error": "cmap.phone.place"}, status_code=413, headers={"Cache-Control": "no-store"})
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            data = None
+        if not isinstance(data, dict):
+            return JSONResponse({"error": "cmap.phone.place"}, status_code=400, headers={"Cache-Control": "no-store"})
+        detail = cellular.detail_of(c.state.core, str(data.get("id") or "")[:80]) if not cmap().demo else {}
+        if detail is None:
+            return JSONResponse({"error": "cell.err.no_cell"}, status_code=404, headers={"Cache-Control": "no-store"})
+        out, status = await asyncio.to_thread(cmap().phone, detail, data)
+        return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/cellmap/tiles.pmtiles")
     async def cellmap_tiles(request: Request):

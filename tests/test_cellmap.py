@@ -195,7 +195,7 @@ def test_the_routers_place_needs_a_distance_and_is_not_kept(tmp_path):
 def test_the_demo_places_masts_in_open_water_and_matches_the_sketch():
     m = make_map(Path("/nonexistent"), demo=True)
     v = m.view(DETAIL, {"enb:48151": {"bearing": 62.0, "distance_m": 3200}}, "enb:48151")
-    assert v["demo"] and v["found"] and len(v["sites"]) == 7
+    assert v["demo"] and v["found"] and len(v["sites"]) == 8                    # seven LTE masts and one 5G site
     assert (v["serving"]["lat"], v["serving"]["lon"]) == (0.0, 0.0)
     assert v["router"]["lat"] < 0 and v["router"]["lon"] < 0                    # 62 degrees from the router to the mast: the router is south-west of it
     before = next(s for s in v["sites"] if s["enb"] == cellmap.DEMO_ENB_BEFORE)
@@ -357,14 +357,18 @@ def go(c, method, path, role="admin", **kw):
 
 ROUTES = [("GET", "/api/cellmap"), ("GET", "/api/cellmap/view?id=x"), ("GET", "/api/cellmap/tiles.pmtiles"), ("PUT", "/api/cellmap/tiles"),
           ("DELETE", "/api/cellmap/tiles"), ("PUT", "/api/cellmap/token"), ("DELETE", "/api/cellmap/token"), ("POST", "/api/cellmap/cells/import"),
-          ("POST", "/api/cellmap/cells/download"), ("DELETE", "/api/cellmap/cells")]
+          ("POST", "/api/cellmap/cells/download"), ("DELETE", "/api/cellmap/cells"), ("PUT", "/api/cellmap/override"), ("DELETE", "/api/cellmap/override/1"),
+          ("PUT", "/api/cellmap/phone"), ("POST", "/api/cellmap/phone")]
+RULE_OF = {"/api/cellmap/override/1": "/api/cellmap/override/{enb}"}
 
 
 def test_every_route_is_for_administrators_only_and_the_changes_are_audited():
     for method, path in ROUTES:
-        rule = access.RULES[(method, path.split("?")[0])]
+        rule = access.RULES[(method, RULE_OF.get(path, path.split("?")[0]))]
         assert rule.role == "admin", (method, path)
-        if method != "GET":
+        if (method, path) == ("POST", "/api/cellmap/phone"):
+            assert rule.audit is None                                  # the place of a phone is never recorded, not even as an action
+        elif method != "GET":
             assert rule.audit and rule.audit.startswith("cellmap."), (method, path)
 
 
@@ -380,7 +384,7 @@ def test_the_sample_network_shows_invented_positions_to_an_admin(client):
     s = go(client, "GET", "/api/cellmap").json()
     assert s["demo"] and s["cells"]["demo"] and s["tiles"] == {"present": False} and s["token"] is False
     v = go(client, "GET", "/api/cellmap/view?id=" + client.card).json()
-    assert v["found"] and v["demo"] and len(v["sites"]) == 7 and v["router"] and v["licence"] == "CC BY-SA 4.0"
+    assert v["found"] and v["demo"] and len(v["sites"]) == 8 and v["router"] and v["licence"] == "CC BY-SA 4.0"
     assert go(client, "GET", "/api/cellmap/view?id=nope").status_code == 404
 
 
@@ -438,8 +442,8 @@ def test_download_and_import_are_refused_before_any_work_when_not_ready(client):
 # ------------------------------------------------------------------------------------------------------ the shipped files
 def test_every_error_key_the_backend_can_answer_has_a_text_in_every_language():
     keys = set()
-    for f in (ROOT / "lanloom" / "controlroom" / "cellmap.py", ROOT / "lanloom" / "web_controlroom.py"):
-        keys |= set(__import__("re").findall(r'"(cmap\.err\.[a-z_]+)"', f.read_text()))
+    for f in (ROOT / "lanloom" / "controlroom" / "cellmap.py", ROOT / "lanloom" / "controlroom" / "cellsector.py", ROOT / "lanloom" / "web_controlroom.py"):
+        keys |= set(__import__("re").findall(r'"(cmap\.(?:err|phone)\.[a-z_]+)"', f.read_text()))
     assert keys
     for lang in ("en", "de", "fr", "es", "it", "nl"):
         d = json.loads((ROOT / "lanloom" / "i18n" / (lang + ".json")).read_text())
@@ -497,3 +501,84 @@ def test_the_documentation_states_the_opt_in_rules():
     assert "## The map (optional)" in doc
     for needle in ("no map data and no cell data", "your own token", "only connection", "CC BY-SA 4.0", "never stored", "invented place"):
         assert needle in doc, needle
+
+
+# ------------------------------------------------------------------------------------------------------ XM1: sectors, corrections, "My phone"
+def test_the_view_of_the_sample_network_has_sectors_carriers_and_the_router_in_the_wedge(client):
+    v = go(client, "GET", "/api/cellmap/view?id=" + client.card).json()
+    serving = next(s for s in v["sites"] if s["serving"])
+    assert len(serving["wedges"]) == 3 and {w["quality"] for w in serving["wedges"]} <= {"confirmed", "estimated", "manual"}
+    assert v["serving"]["sector"] == 2 and v["router_wedge"]["state"] == "inside"
+    kinds = {c["band"]: c["kind"] for c in v["carriers"]}
+    assert kinds == {"B20": "same", "B1": "same", "B3": "other", "n78": "other"}
+    assert not any("members" in s for s in v["sites"]) and v["phone"] is False
+
+
+def test_corrections_are_kept_audited_without_a_position_and_never_shown_to_others(client):
+    r = go(client, "PUT", "/api/cellmap/override", json={"enb": 48151, "sector": 2, "azimuth": 200, "opening": 70})
+    assert r.status_code == 200
+    first = go(client, "GET", "/api/cellmap/view?id=" + client.card).json()
+    assert next(w for s in first["sites"] if s["serving"] for w in s["wedges"] if 2 in w["numbers"])["azimuth"] == 200.0
+    assert go(client, "PUT", "/api/cellmap/override", json={"enb": 48151, "lat": 0.02468, "lon": 0.01357}).status_code == 200
+    assert go(client, "PUT", "/api/cellmap/override", json={"enb": 48151, "lat": 95, "lon": 0}).json()["error"] == "cmap.err.coords"
+    assert go(client, "PUT", "/api/cellmap/override", json={"enb": 48151}).json()["error"] == "cmap.err.override"
+    v = go(client, "GET", "/api/cellmap/view?id=" + client.card).json()
+    w = next(w for s in v["sites"] if s["serving"] for w in s["wedges"] if 2 in w["numbers"])
+    assert w["opening"] == 70.0 and w["quality"] == "manual" and v["overrides"][0]["position"] is True
+    assert next(s for s in v["sites"] if s["serving"])["pos_quality"] == "manual"
+    audit = json.dumps(client.st.audit.query({}, 100))
+    assert "cellmap.override" in audit and "0.02468" not in audit and "0.01357" not in audit
+    assert go(client, "DELETE", "/api/cellmap/override/48151?what=sector&sector=2").status_code == 200
+    assert go(client, "DELETE", "/api/cellmap/override/48151?what=bogus").json()["error"] == "cmap.err.override"
+    assert go(client, "DELETE", "/api/cellmap/override/48151?what=position").status_code == 200
+    assert go(client, "DELETE", "/api/cellmap/override/48151").status_code == 404
+    assert go(client, "GET", "/api/cellmap/view?id=" + client.card).json()["overrides"] == []
+
+
+def test_the_phone_answers_only_after_the_switch_and_keeps_nothing(client, caplog):
+    place = {"id": client.card, "lat": 0.01234, "lon": -0.00567}
+    off = go(client, "POST", "/api/cellmap/phone", json=place)
+    assert off.status_code == 403 and off.json()["error"] == "cmap.phone.off" and off.headers["cache-control"] == "no-store"
+    assert go(client, "PUT", "/api/cellmap/phone", json={"on": True}).json()["phone"] is True
+    assert go(client, "GET", "/api/cellmap/view?id=" + client.card).json()["phone"] is True
+    caplog.set_level("DEBUG")
+    r = go(client, "POST", "/api/cellmap/phone", json=dict(place, eci=48151 * 256 + 2))
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    d = r.json()
+    assert d["estimate"] is True and d["masts"] and d["likely"]["sector"] is not None and d["from_input"]["known"] is True
+    assert "0.01234" not in r.text and "0.00567" not in r.text                                   # the place is not echoed
+    assert "0.01234" not in json.dumps(client.st.audit.query({}, 200)) and "0.00567" not in json.dumps(client.st.audit.query({}, 200))
+    assert not any("0.01234" in rec.getMessage() or "0.00567" in rec.getMessage() for rec in caplog.records)
+    for p in client.tmp.rglob("*"):
+        if p.is_file() and p.stat().st_size < 50_000_000:
+            assert b"0.01234" not in p.read_bytes(), p
+    assert go(client, "POST", "/api/cellmap/phone", json=dict(place, lat=200)).json()["error"] == "cmap.phone.place"
+    assert go(client, "POST", "/api/cellmap/phone", json=dict(place, id="nope")).status_code in (200, 404)
+    big = go(client, "POST", "/api/cellmap/phone", content=b"{" + b'"x":"' + b"a" * 3000 + b'"}', headers={"Content-Type": "application/json"})
+    assert big.status_code == 413 and big.headers["cache-control"] == "no-store"
+    assert go(client, "POST", "/api/cellmap/phone", content=b"not json").status_code == 400
+    assert go(client, "PUT", "/api/cellmap/phone", json={"on": False}).json()["phone"] is False
+    assert go(client, "POST", "/api/cellmap/phone", json=place).status_code == 403
+
+
+def test_only_the_phone_page_may_ask_for_the_place_of_the_device(client):
+    page = client.get("/cellphone.html")
+    assert page.status_code == 200 and "geolocation=(self)" in page.headers["permissions-policy"]
+    for path in ("/", "/js/cellmap.js", "/api/health", "/js/cellphone.js"):
+        pol = client.get(path).headers["permissions-policy"]
+        assert "geolocation=()" in pol and "geolocation=(self)" not in pol, path
+    html = (WEB / "cellphone.html").read_text()
+    assert "<script src=\"js/cellphone.js\">" in html and "<script>" not in html
+    js = (WEB / "js" / "cellphone.js").read_text()
+    assert "getCurrentPosition" in js and "watchPosition" not in js and "localStorage.setItem" not in js and "sessionStorage" not in js
+    assert "http://" not in js and "https://" not in js
+    assert "geolocation" not in (WEB / "js" / "cellmap.js").read_text()                          # the map page itself never asks
+
+
+def test_the_map_script_shows_a_note_for_missing_tiles_a_loading_text_and_a_sketch_fallback():
+    js = (WEB / "js" / "cellmap.js").read_text()
+    assert "cmap.loading" in js and "cmap.tiles_missing" in js and "mapSketch" in js and "cmap.sketch_lib" in js
+    for lang in ("en", "de", "fr", "es", "it", "nl"):
+        d = json.loads((ROOT / "lanloom" / "i18n" / (lang + ".json")).read_text())
+        assert d["cmap.loading"].endswith("…") and d["cmap.tiles_missing"]
+    assert json.loads((ROOT / "lanloom" / "i18n" / "en.json").read_text())["cmap.loading"] == "Map is loading …"

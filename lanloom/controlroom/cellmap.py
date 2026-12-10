@@ -17,6 +17,12 @@ the empty-state help. The router's own position is never stored: when a mast has
 (``cellbook``), the map draws the router at that bearing and distance from the mast's position **in the browser's answer only**.
 
 Positions are location data: every route here is for administrators only.
+
+On top of the cell list the map draws an **estimate of every mast's sectors** (``cellsector``: wedges with direction, opening and reach, each
+labelled confirmed / estimated / manual), assigns the carriers of the link (carrier aggregation, 5G anchor) to masts and sectors, and answers
+the optional "My phone" calculation. Administrators may overrule a mast position or a sector direction; the override is kept in the
+setting ``cellmap_overrides`` and is never overwritten by a new import. A phone's place is only ever read from the request, computed on and
+dropped: it is not stored, not logged, not part of an audit line.
 """
 from __future__ import annotations
 
@@ -37,6 +43,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Callable, Iterator, Optional
+
+from . import cellsector
 
 HEADER_LEN = 127
 MAGIC = b"PMTiles"
@@ -144,7 +152,7 @@ def byte_range(header: Optional[str], size: int):
 
 
 # ------------------------------------------------------------------ cell list
-TABLE = "CREATE TABLE cells(radio TEXT, mcc INTEGER, mnc INTEGER, area INTEGER, cell INTEGER, lat REAL, lon REAL, range INTEGER, samples INTEGER)"
+TABLE = "CREATE TABLE cells(radio TEXT, mcc INTEGER, mnc INTEGER, area INTEGER, cell INTEGER, lat REAL, lon REAL, range INTEGER, samples INTEGER, pci INTEGER)"
 INDEXES = "CREATE INDEX cells_id ON cells(mcc, mnc, radio, cell);\nCREATE INDEX cells_pos ON cells(lat, lon);"
 
 
@@ -158,7 +166,8 @@ def _open_text(path: Path) -> io.TextIOBase:
 
 
 def rows_of(path: Path) -> Iterator[tuple]:
-    """Rows of one cell-list CSV (columns radio, mcc, net, area, cell, unit, lon, lat, range, samples, ...); bad rows are skipped."""
+    """Rows of one cell-list CSV (columns radio, mcc, net, area, cell, unit, lon, lat, range, samples, ...); bad rows are skipped.
+    ``unit`` (the physical cell id) is kept when it is a plausible one, else None."""
     with _open_text(path) as fh:
         for rec in csv.reader(fh):
             if len(rec) < 9 or rec[0].strip().lower() == "radio":
@@ -177,7 +186,13 @@ def rows_of(path: Path) -> Iterator[tuple]:
                 continue
             if not (0 <= mcc <= 999 and 0 <= mnc <= 999 and cell >= 0):
                 continue
-            yield radio, mcc, mnc, area, cell, round(lat, 6), round(lon, 6), max(0, min(rng, 100000)), max(0, samples)
+            try:
+                pci = int(float(rec[5])) if rec[5].strip() != "" else None
+            except ValueError:
+                pci = None
+            if pci is not None and not (0 <= pci <= 1007):
+                pci = None
+            yield radio, mcc, mnc, area, cell, round(lat, 6), round(lon, 6), max(0, min(rng, 100000)), max(0, samples), pci
 
 
 def plmn_of(detail: dict) -> Optional[tuple]:
@@ -379,13 +394,13 @@ class CellMap:
                 for row in rows_of(path):
                     batch.append(row)
                     if len(batch) >= 5000:
-                        con.executemany("INSERT INTO cells VALUES (?,?,?,?,?,?,?,?,?)", batch)
+                        con.executemany("INSERT INTO cells VALUES (?,?,?,?,?,?,?,?,?,?)", batch)
                         n += len(batch)
                         batch = []
                         if progress:
                             progress(n)
             if batch:
-                con.executemany("INSERT INTO cells VALUES (?,?,?,?,?,?,?,?,?)", batch)
+                con.executemany("INSERT INTO cells VALUES (?,?,?,?,?,?,?,?,?,?)", batch)
                 n += len(batch)
             if n == 0:
                 raise MapError("cmap.err.empty")
@@ -409,22 +424,79 @@ class CellMap:
                 if x.is_file() and x.name.endswith((".csv", ".csv.gz", ".part")):
                     x.unlink()
 
+    # ------------------------------------------------------------------ overrides and the phone switch (settings of the map)
+    def _store(self):
+        return getattr(self.core, "store", None)
+
+    def overrides(self) -> dict:
+        st = self._store()
+        data = st.get_setting(cellsector.OVERRIDE_SETTING, {}) if st else {}
+        return data if isinstance(data, dict) else {}
+
+    def set_override(self, data: dict) -> dict:
+        """Remember a hand-set mast position and/or sector direction (administrators). Raises ``cellsector.OverrideError``."""
+        entry = cellsector.parse_override(data)
+        book = cellsector.store_override(self.overrides(), entry)
+        st = self._store()
+        if st is None:
+            raise cellsector.OverrideError("cmap.err.override")
+        st.set_setting(cellsector.OVERRIDE_SETTING, book)
+        return {"enb": entry["enb"]}
+
+    def clear_override(self, enb: int, what: str = "all", sector: Optional[int] = None) -> bool:
+        book, changed = cellsector.drop_override(self.overrides(), "enb:%d" % int(enb), what, sector)
+        if changed and self._store() is not None:
+            self._store().set_setting(cellsector.OVERRIDE_SETTING, book)
+        return changed
+
+    def phone_enabled(self) -> bool:
+        st = self._store()
+        return bool(st.get_setting(PHONE_SETTING, False)) if st else False
+
+    def set_phone_enabled(self, on: bool) -> None:
+        if self._store() is not None:
+            self._store().set_setting(PHONE_SETTING, bool(on))
+
     # ------------------------------------------------------------------ the picture for one modem
     def view(self, detail: dict, masts: dict, cell_key: Optional[str]) -> dict:
-        """Masts around the serving cell: ``{"found", "center", "serving", "router", "sites": [...]}`` (administrators only)."""
+        """Masts around the serving cell: ``{"found", "center", "serving", "router", "sites": [...], "carriers": [...], "router_wedge"}``
+        (administrators only). Every LTE mast carries its estimated ``wedges``; the carriers of the link are assigned to masts."""
         placed = masts.get(cell_key) if cell_key and isinstance(masts, dict) else None
+        over = self.overrides()
+        cell = (detail or {}).get("cell") or {}
         if self.demo:
-            sites, serving = demo_sites(placed)
+            sites, serving = demo_sites(placed, over)
         else:
-            sites, serving = self._sites_around(detail)
+            sites, serving = self._sites_around(detail, over)
         router = None
         if serving and isinstance(placed, dict) and placed.get("bearing") is not None and placed.get("distance_m"):
             router = dict(zip(("lat", "lon"), destination(serving["lat"], serving["lon"], (float(placed["bearing"]) + 180.0) % 360.0, float(placed["distance_m"]))))
         center = serving or (sites[0] if sites else None)
+        carriers, router_wedge = [], None
+        if serving:
+            ref = (router["lat"], router["lon"]) if router else (serving["lat"], serving["lon"])
+            serving_site = next((s for s in sites if s["key"] == serving.get("key")), None)
+            for c in list(((detail or {}).get("carriers") or [])) + ([dict(detail["nr"], role="NR")] if (detail or {}).get("nr") else []):
+                m = cellsector.match_carrier(c, sites, serving.get("key"), ref)
+                carriers.append(dict(m, role=c.get("role"), band=c.get("band"), pci=c.get("pci")))
+            if router and serving_site and serving_site.get("wedges"):
+                w = cellsector.wedge_of_cell(serving_site["wedges"], cell.get("sector"), cell.get("pci"))
+                if w:
+                    direction = cellsector.bearing(serving["lat"], serving["lon"], router["lat"], router["lon"])
+                    state, dev = cellsector.state_in_wedge(w, direction)
+                    router_wedge = {"state": state, "deviation": dev, "sector": w["id"], "quality": w["quality"]}
+            if serving_site and serving_site.get("wedges"):
+                w = cellsector.wedge_of_cell(serving_site["wedges"], cell.get("sector"), cell.get("pci"))
+                serving["sector"] = w["id"] if w else None
+        for s in sites:
+            s.pop("members", None)
+            for w in s.get("wedges") or []:
+                w["pcis"] = sorted({c["pci"] for c in w.pop("cells", []) if c.get("pci") is not None})
         return {"found": bool(serving), "serving": serving, "router": router, "center": {"lat": center["lat"], "lon": center["lon"]} if center else None,
-                "sites": sites, "demo": self.demo, "licence": LICENCE}
+                "sites": sites, "carriers": carriers, "router_wedge": router_wedge, "demo": self.demo, "licence": LICENCE,
+                "phone": self.phone_enabled(), "overrides": _override_list(over)}
 
-    def _sites_around(self, detail: dict) -> tuple:
+    def _sites_around(self, detail: dict, over: Optional[dict] = None) -> tuple:
         db, plmn = self.cells_db, plmn_of(detail)
         cell = (detail or {}).get("cell") or {}
         if not db or not db.is_file() or plmn is None:
@@ -449,31 +521,115 @@ class CellMap:
             if here is None:
                 return [], None
             lat, lon = here[0], here[1]
-            dlat = VIEW_RADIUS_M / 111320.0
-            dlon = dlat / max(0.2, math.cos(math.radians(lat)))
-            near = con.execute("SELECT radio, cell, lat, lon, range, samples FROM cells WHERE mcc=? AND mnc=? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? LIMIT 20000",
-                               (mcc, mnc, lat - dlat, lat + dlat, lon - dlon, lon + dlon)).fetchall()
+            near = self._near(con, mcc, mnc, lat, lon, VIEW_RADIUS_M)
         except sqlite3.Error:
             return [], None
         finally:
             con.close()
-        sites = group_sites(near, enb)
+        sites = finish_sites(group_sites(near, enb), over or {})
         serving = {"lat": round(here[0], 6), "lon": round(here[1], 6), "range_m": here[2], "key": "enb:%d" % enb if enb is not None else None}
+        mine = next((s for s in sites if s.get("serving")), None)
+        if mine is not None:                                   # a hand-set position of the serving mast is the one the picture is drawn from
+            serving["lat"], serving["lon"] = mine["lat"], mine["lon"]
+            lat, lon = mine["lat"], mine["lon"]
         sites.sort(key=lambda s: distance_m(lat, lon, s["lat"], s["lon"]))
         return sites[:MAX_SITES], serving
 
+    @staticmethod
+    def _near(con, mcc: int, mnc: int, lat: float, lon: float, radius_m: float, limit: int = 20000) -> list:
+        """Cells of one operator in a box around a place: (radio, cell, lat, lon, range, samples, pci)."""
+        dlat = radius_m / 111320.0
+        dlon = dlat / max(0.2, math.cos(math.radians(lat)))
+        has_pci = any(r[1] == "pci" for r in con.execute("PRAGMA table_info(cells)"))              # a list built before the sectors existed has none
+        cols = "radio, cell, lat, lon, range, samples, " + ("pci" if has_pci else "NULL")
+        return con.execute("SELECT %s FROM cells WHERE mcc=? AND mnc=? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? LIMIT ?" % cols,
+                           (mcc, mnc, lat - dlat, lat + dlat, lon - dlon, lon + dlon, limit)).fetchall()
+
+    # ------------------------------------------------------------------ "My phone": one calculation, nothing kept
+    def phone(self, detail: Optional[dict], data: dict) -> tuple:
+        """Masts around a place and the probable sector as an estimate. ``data``: ``lat``, ``lon``, optional ``enb``/``eci`` from the phone's own
+        field test, ``radius_m``. Returns (answer, status). Nothing of the place is stored or written anywhere."""
+        if not self.phone_enabled():
+            return {"error": "cmap.phone.off"}, 403
+        try:
+            lat, lon = data.get("lat"), data.get("lon")
+            if any(isinstance(x, bool) or not isinstance(x, (int, float)) or x != x for x in (lat, lon)) or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                return {"error": "cmap.phone.place"}, 400
+            enb = eci = None
+            for name in ("enb", "eci"):
+                v = data.get(name)
+                if v is None or v == "":
+                    continue
+                if isinstance(v, bool) or not isinstance(v, int) or not (0 <= v < (1 << 28)):
+                    return {"error": "cmap.phone.cell"}, 400
+                if name == "eci":
+                    eci = v
+                else:
+                    enb = v
+            if eci is not None:
+                enb = eci >> 8
+            radius = data.get("radius_m", PHONE_RADIUS_M)
+            if isinstance(radius, bool) or not isinstance(radius, (int, float)):
+                return {"error": "cmap.phone.place"}, 400
+            radius = float(max(500.0, min(PHONE_RADIUS_M, radius)))
+        except (TypeError, ValueError):
+            return {"error": "cmap.phone.place"}, 400
+        if self.demo:
+            sites, _ = demo_sites(None, self.overrides())
+            near_sites = [s for s in sites if distance_m(lat, lon, s["lat"], s["lon"]) <= radius]
+        else:
+            db, plmn = self.cells_db, plmn_of(detail)
+            if not db or not db.is_file() or plmn is None:
+                return {"error": "cmap.phone.nocells"}, 409
+            try:
+                con = sqlite3.connect("file:%s?mode=ro" % db, uri=True)
+                try:
+                    near = self._near(con, plmn[0], plmn[1], lat, lon, radius)
+                finally:
+                    con.close()
+            except sqlite3.Error:
+                return {"error": "cmap.phone.nocells"}, 409
+            near_sites = finish_sites(group_sites(near, None), self.overrides())
+        sector = (eci & 255) if eci is not None else None
+        out = cellsector.phone_check(near_sites, float(lat), float(lon), enb, sector)
+        out["radius_m"] = int(radius)
+        for m in out["masts"]:
+            m.pop("faces", None)
+        return out, 200
+
+
+PHONE_SETTING = "cellmap_phone"
+PHONE_RADIUS_M = 6000.0
+
+
+def _override_list(over: dict) -> list:
+    """What the browser lists of the overrides: mast number, whether the position was set by hand, the sectors set by hand (no coordinates)."""
+    out = []
+    for key, v in sorted((over or {}).items()):
+        try:
+            enb = int(key.split(":", 1)[1])
+        except (IndexError, ValueError):
+            continue
+        out.append({"enb": enb, "position": v.get("lat") is not None, "sectors": sorted(int(k) for k in (v.get("sectors") or {}) if str(k).isdigit())})
+    return out
+
 
 def group_sites(rows: list, serving_enb) -> list:
-    """Cells of one base station (LTE: same cell number above the lowest eight bits) make one site, others one site each."""
+    """Cells of one base station (LTE: same cell number above the lowest eight bits) make one site, others one site each.
+    ``rows`` are (radio, cell, lat, lon, range, samples[, pci]); a site keeps its cells as ``members`` until the view is finished."""
     groups: dict = {}
-    for radio, cell, lat, lon, rng, samples in rows:
+    for row in rows:
+        radio, cell, lat, lon, rng, samples = row[:6]
+        pci = row[6] if len(row) > 6 else None
         key = ("enb", cell >> 8) if radio == "LTE" else (radio, round(lat, 4), round(lon, 4))
-        g = groups.setdefault(key, {"radio": radio, "n": 0, "lat": 0.0, "lon": 0.0, "range_m": 0, "samples": 0, "enb": key[1] if key[0] == "enb" else None})
+        g = groups.setdefault(key, {"radio": radio, "n": 0, "lat": 0.0, "lon": 0.0, "range_m": 0, "samples": 0, "enb": key[1] if key[0] == "enb" else None,
+                                    "key": "enb:%d" % key[1] if key[0] == "enb" else "%s:%.4f:%.4f" % key, "members": []})
         g["n"] += 1
         g["lat"] += lat
         g["lon"] += lon
         g["range_m"] = max(g["range_m"], rng)
         g["samples"] += samples
+        g["members"].append({"cell": cell, "lat": lat, "lon": lon, "range": rng, "samples": samples, "pci": pci})
     out = []
     for g in groups.values():
         n = g.pop("n")
@@ -482,6 +638,19 @@ def group_sites(rows: list, serving_enb) -> list:
         g["serving"] = serving_enb is not None and g["enb"] == serving_enb
         out.append(g)
     return out
+
+
+def finish_sites(sites: list, over: dict) -> list:
+    """Put the estimated wedges on every LTE mast and apply the administrator's hand-set position. A mast keeps the position it was
+    estimated from for its wedges unless an override moves it (then the wedges are worked out again from the new place)."""
+    for s in sites:
+        ov = (over or {}).get(s["key"]) or {}
+        if ov.get("lat") is not None:
+            s["lat"], s["lon"] = ov["lat"], ov["lon"]
+        s["pos_quality"] = "manual" if ov.get("lat") is not None else "estimated"
+        if s["radio"] == "LTE":
+            s["wedges"] = cellsector.build_wedges(s, s["members"], ov)
+    return sites
 
 
 # ------------------------------------------------------------------ download helper
@@ -517,18 +686,41 @@ def _fetch(url: str, dest: Path, max_bytes: int, progress: Optional[Callable[[in
 DEMO_BASE = (0.0, 0.0)                      # open water in the Gulf of Guinea, no coast within reach
 DEMO_OTHERS = ((90.0, 2600), (205.0, 3000), (262.0, 4700), (318.0, 3600), (35.0, 5200))     # (bearing, metres) from the serving mast
 DEMO_ENB_NOW, DEMO_ENB_BEFORE = 48151, 48152                                                # the numbers the sample modem reports
+DEMO_PCI_FAR = 205                                                                          # the physical cell id of the sample's B3 carrier: a mast 3 km away
+DEMO_NR_PCI = 77                                                                            # the 5G anchor of the sample: a pure 5G site in the west
 
 
-def demo_sites(placed: Optional[dict]) -> tuple:
+def _demo_cells(enb: int, lat: float, lon: float, first_az: float, pci0: int, pci_override: Optional[dict] = None, thin: bool = False) -> list:
+    """Six cells of an invented mast: three sectors (120 degrees apart), each with a second band (+10 on the sector number), the cells
+    placed 450 m from the mast in the sector's direction."""
+    out = []
+    for k in range(3):
+        az = (first_az + 120.0 * k) % 360.0
+        cl, co = destination(lat, lon, az, 450)
+        for number in (k + 1, k + 11):
+            pci = (pci_override or {}).get(number, pci0 + k)
+            out.append({"cell": enb * 256 + number, "lat": cl, "lon": co, "range": 3000 + 100 * k, "samples": 3 if thin else 30 + 5 * k, "pci": pci})
+    return out
+
+
+def demo_sites(placed: Optional[dict], over: Optional[dict] = None) -> tuple:
     """Invented positions for the sample network: the serving mast sits at the point (0, 0), the earlier one where the sketch puts it
-    (seen from the router), the others around."""
-    def site(enb, lat, lon, i, serving=False):
-        return {"radio": "LTE", "enb": enb, "lat": lat, "lon": lon, "range_m": 3000 + 450 * i, "samples": 40 + 7 * i, "cells": 3, "serving": serving}
-    sites = [site(DEMO_ENB_NOW, DEMO_BASE[0], DEMO_BASE[1], 0, True)]
+    (seen from the router), the others around; every LTE mast has three invented sectors, one 5G site stands alone."""
+    def site(enb, lat, lon, i, first_az, pci0, serving=False, pci_override=None):
+        members = _demo_cells(enb, lat, lon, first_az, pci0, pci_override, thin=i == 2)          # one mast with few measurements: its sectors stay "estimated"
+        return {"radio": "LTE", "enb": enb, "key": "enb:%d" % enb, "lat": lat, "lon": lon, "range_m": 3000 + 450 * i, "samples": 40 + 7 * i,
+                "cells": len(members), "serving": serving, "members": members}
+    sites = [site(DEMO_ENB_NOW, DEMO_BASE[0], DEMO_BASE[1], 0, 115.0, 310, True)]          # sector 2 (PCI 311... see below) points to the south-west
+    sites[0]["members"] = _demo_cells(DEMO_ENB_NOW, DEMO_BASE[0], DEMO_BASE[1], 115.0, 310, {2: 312, 12: 312, 1: 310, 11: 310, 3: 314, 13: 314})
     rl, ro = destination(DEMO_BASE[0], DEMO_BASE[1], 242.0, 3200)                    # the router of the sample (mast placed at 62 degrees, 3.2 km)
     bl, bo = destination(rl, ro, 138.0, 5400)
-    sites.append(site(DEMO_ENB_BEFORE, bl, bo, 1))
+    sites.append(site(DEMO_ENB_BEFORE, bl, bo, 1, 20.0, 118))
     for i, (bearing, dist) in enumerate(DEMO_OTHERS, 2):
         lat, lon = destination(DEMO_BASE[0], DEMO_BASE[1], bearing, dist)
-        sites.append(site(DEMO_ENB_NOW + 100 + i, lat, lon, i))
-    return sites, {"lat": DEMO_BASE[0], "lon": DEMO_BASE[1], "range_m": 3000, "key": "enb:%d" % DEMO_ENB_NOW}
+        far = i == 3
+        sites.append(site(DEMO_ENB_NOW + 100 + i, lat, lon, i, (bearing + 60.0) % 360.0, 100 + 10 * i, pci_override={1: DEMO_PCI_FAR, 11: DEMO_PCI_FAR} if far else None))
+    nl, no = destination(DEMO_BASE[0], DEMO_BASE[1], 262.0, 4650)
+    sites.append({"radio": "NR", "enb": None, "key": "NR:%.4f:%.4f" % (nl, no), "lat": nl, "lon": no, "range_m": 1200, "samples": 25, "cells": 1, "serving": False,
+                  "members": [{"cell": 70001, "lat": nl, "lon": no, "range": 1200, "samples": 25, "pci": DEMO_NR_PCI}]})
+    finish_sites(sites, over or {})
+    return sites, {"lat": sites[0]["lat"], "lon": sites[0]["lon"], "range_m": 3000, "key": "enb:%d" % DEMO_ENB_NOW}

@@ -79,6 +79,8 @@ def test_every_rule_is_well_formed():
             if rule.role == "public" and key[1] in ("/api/passkey/login/options", "/api/invite/check", "/api/ai/pair/hello",
                                                     "/api/ai/pair/status"):
                 continue
+            if key == ("POST", "/api/cellmap/phone"):
+                continue        # a pure calculation on a place that is never recorded: no audit line on purpose (tests/test_cellmap.py checks that)
             if key in (("POST", "/api/account/stepup/options"), ("POST", "/api/passkey/register/options"),
                        ("POST", "/api/account/totp/setup")):
                 continue        # only hand out a challenge or a not yet active secret; the confirming call is logged

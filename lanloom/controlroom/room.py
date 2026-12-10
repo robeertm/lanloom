@@ -52,7 +52,8 @@ class ControlRoom:
                 self.inet.sample(self.clock())
                 self.backups.chains()           # keeps the run tracker current (progress, learned duration)
                 now = self.clock()
-                self.cells.sample(cellular.cards(self.core, now, False), now)       # the signal line of every mobile modem (memory only)
+                pings = {ln["id"]: ln.get("latency_ms") for ln in self.wan.view(now)["lines"]}
+                self.cells.sample(cellular.cards(self.core, now, True), now, pings)  # the signal line of every mobile modem (memory only; the mast key stays in memory)
                 energy = getattr(self.core, "energy", None)
                 if energy is not None:
                     energy.step(self.clock())
