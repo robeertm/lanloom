@@ -76,6 +76,11 @@ USER_RE = re.compile(r"\A[^\x00-\x1f\"\\]{1,64}\Z")
 DEFAULT_PORTS = {"http": 49000, "https": 49443}
 LIGHT_S = 60.0
 FULL_S = 300.0
+CAPTURE_TEST_KEYS = {"no_right": "source.family.capture_no_right", "login_failed": "source.family.capture_login_failed",
+                     "blocked": "source.family.capture_blocked", "unreachable": "source.family.capture_unreachable",
+                     "not_offered": "source.family.capture_not_offered"}      # what the connection test says when the recording cannot start
+CAPTURE_FIRST_S = 2.0                       # the first hand-over comes soon, and the next ones while the recording is still starting:
+CAPTURE_QUICK = 12                          # the reason (right missing, sign-in refused) shows within seconds, not after a quarter minute
 CAPTURE_EVERY_S = 15.0                      # the recording hands its sums to the data paths this often
 LOGINS_PER_HOUR = 60
 PAUSE_AFTER_REFUSAL_S = 900.0
@@ -617,9 +622,15 @@ class FritzboxReader:
 
     async def _capture_loop(self, emit) -> None:
         self._capture.start()
+        quick = CAPTURE_QUICK
         while True:
-            await asyncio.sleep(CAPTURE_EVERY_S)
-            await emit_event(emit, self.capture_event())
+            await asyncio.sleep(CAPTURE_FIRST_S if quick > 0 else CAPTURE_EVERY_S)
+            ev = self.capture_event()
+            await emit_event(emit, ev)
+            if ev["capture"].get("state") in ("running", "stopped"):
+                quick = 0
+            else:
+                quick -= 1
 
     async def run(self, emit):
         if self._capture is None:
@@ -668,6 +679,10 @@ class FritzboxReader:
                 out["upstream"] = ctl["upstream_ip"]
             if self.denied_areas:
                 out["denied"] = list(self.denied_areas)
+            if self._capture is not None:        # the recording is ticked: the right and the offer are part of "works"
+                why = await asyncio.to_thread(self._capture.check)
+                if why:
+                    raise SourceError(CAPTURE_TEST_KEYS.get(why, "source.family.capture_not_offered"), "the packet capture cannot start: " + why)
             return out
 
         return await short_test(MODULE, probe(), self._t.timeout * 12 + 10)

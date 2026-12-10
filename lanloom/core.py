@@ -444,10 +444,13 @@ class Core:
             except Exception:
                 log.exception("booking the router's capture failed")
         state = str(info.get("state") or "starting")
+        if state == "stopped":
+            return              # a reader that was replaced or switched off says its goodbye late: it must not overwrite the new one
         self.router_capture[integ_id] = {
             "state": state if state in ("starting", "running", "login_failed", "no_right", "blocked", "unreachable",
                                         "no_capture", "stopped") else "starting",
-            "since": info.get("since"), "until": info.get("until"), "packets": int(info.get("packets") or 0),
+            "since": info.get("since"), "until": info.get("until"), "error": str(info.get("error") or "")[:24] or None,
+            "packets": int(info.get("packets") or 0),
             "booked_bytes": booked, "last_flow": now if flows else prev.get("last_flow"), "t": now,
             "family": ev.get("family")}
 
@@ -472,7 +475,7 @@ class Core:
                 continue                       # the connection is gone or stopped sending
             sources.append({"kind": "capture", "whole": True, "per_device": True, "destinations": True, "state": cap["state"],
                             "name": names[integ_id], "since": cap.get("since"), "until": cap.get("until"),
-                            "last_flow": cap.get("last_flow")})
+                            "error": cap.get("error"), "last_flow": cap.get("last_flow")})
             if cap["state"] == "running":
                 out["router"] = {"name": names[integ_id], "last_flow": cap.get("last_flow")}
                 out["kind"] = "router" if out["kind"] == "host" else out["kind"]
@@ -1478,7 +1481,7 @@ class Core:
                         "grade": self._source_grade("int:%d" % row["id"])})
             cap = self.router_capture.get(row["id"])
             if cap and cfg.get("capture") and time.time() - cap["t"] <= 120:
-                out[-1]["capture"] = {k: cap.get(k) for k in ("state", "since", "until", "last_flow")}   # the packet capture's state
+                out[-1]["capture"] = {k: cap.get(k) for k in ("state", "since", "until", "error", "last_flow")}   # the packet capture's state
         return out
 
     @staticmethod
@@ -1620,6 +1623,10 @@ class Core:
             for field, value in sec.items():
                 self.vault.put("int:%d:%s" % (integ_id, field), value)
         self._stop_source("int:%d" % integ_id)
+        self.router_capture.pop(integ_id, None)         # the state of the old reader says nothing about the new one
+        if cfg.get("capture") and not self.demo:
+            self.router_capture[integ_id] = {"state": "starting", "since": time.time(), "until": None, "error": None, "packets": 0,
+                                             "booked_bytes": 0, "last_flow": None, "t": time.time(), "family": kind}
         integ = [i for i in self.integrations() if i["id"] == integ_id][0]
         if not self.demo and not self.cfg.probe:
             self._start_integration(integ)

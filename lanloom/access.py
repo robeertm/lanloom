@@ -139,6 +139,8 @@ RULES = {
     ("GET", "/api/setup/discover"): R(V),
     ("GET", "/api/setup/suggestions"): R(A),
     ("GET", "/api/setup/timing"): R(V),
+    ("GET", "/api/setup/progress"): R(A),
+    ("PUT", "/api/setup/progress"): R(A, "@"),         # where the assistant stands: a note for the next browser session, nothing to audit
     ("POST", "/api/setup/demo"): R(V, "setup.demo"),
     ("GET", "/api/scan"): R(V),
     ("POST", "/api/scan"): R(O, "scan.start"),

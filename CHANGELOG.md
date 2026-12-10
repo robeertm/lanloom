@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Setup assistant: the step and the agreement to scan are kept on the server (admin only, `GET`/`PUT /api/setup/progress`), so a new browser session carries on where the last one stopped. The agreement counts only for exactly the networks it was given for (a changed choice asks again), nothing starts a scan by itself, and the note is deleted when the assistant is finished.
+- Update dialog: the release notes are shown as headings, paragraphs and lists instead of raw markup (drawn from text nodes only, nothing from the notes is ever treated as HTML), and a running update shows its stages with ticks: signature, download, self-test, trial start, backup, switch, health check and the renewal of the updater. The updater records the last stage it entered, so a failed run says where it stopped.
+
+### Changed
+- A connection of the home router family with the packet capture ticked is tested for the capture, too: the test signs in to the web interface, checks the right for the box settings and looks at the first bytes of the answer to the start request (closed at once, nothing read on or kept). A missing right, a refused web sign-in, a locked box or a box that offers a web page instead of a recording fails the test with the clicks to fix it, not only the status line later.
+- Phone: the whole row of a switch or a choice in the settings, the rows of the countries and devices on the data paths, the update button and the logo link in the header are at least 44 px high; the two long select texts in the settings no longer end in the middle of a word (shorter option texts and a hint).
+
+### Fixed
+- Setup assistant: a gateway that neither announces itself nor answers the anonymous look now gets a card "Router not recognised" with what the look found out (port refused, no answer, no interface description) and a button to the other sources, instead of nothing. A mesh repeater is shown apart ("Mesh devices"), without the "sure" mark and with a quiet "Set up anyway" button; a title that is only the address is shown once; the addresses on the cards no longer show a gap before the last digit ("172.29.77.2 2": tabular digits); the "unknown" mark in the review is "not sorted yet"; with an odd number of devices the last review card takes the whole row.
+- Packet capture state: after the connection is changed or saved again the old state ("Stopped") is dropped at once and the new reader shows "Being checked"; its first state follows within seconds (it was sent only every 15 s), so the real reason ("right missing", "not offered") is no longer hidden for minutes. Lanloom's own limit of six sign-ins an hour now says so and names the time of the next try instead of blaming the box.
+- Data paths: the country and the device card end at the same edge whatever the length of their lists.
+- Settings no longer asks for the connections list with a role that may not read it (a 403 in the console), and the sample network no longer sends the browser time zone (a 409).
+
 ## [1.79.1] – 2026-12-10
 
 1.79.0 below was not released on its own; it is part of this release.

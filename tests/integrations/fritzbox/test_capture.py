@@ -332,3 +332,112 @@ def test_capture_event_carries_flows_and_state():
     assert ev["type"] == "router_flows" and ev["flows"] == [(ipaddress.ip_address("192.168.178.20"), ipaddress.ip_address("203.0.113.5"), 10)]
     assert ev["capture"]["state"] == "starting" and set(ev["capture"]) >= {"state", "packets", "bytes"}
     assert "password" not in repr(ev) and "pw" not in str(ev["capture"])
+
+
+# ---------------------------------------------------------------------------- B3: the connection test looks at the recording too
+def check_of(web, password=PASSWORD):
+    return cap.Capture(web.url, "lanloom", Secret(password)).check()
+
+
+def test_check_passes_when_the_box_offers_a_recording_and_keeps_nothing():
+    web = FakeWeb(pcap(NET))
+    try:
+        c = cap.Capture(web.url, "lanloom", Secret(PASSWORD))
+        assert c.check() == ""
+        flows, info = c.take()
+    finally:
+        web.stop()
+    assert not flows and info["packets"] == 0                            # nothing is read on, counted or kept
+    assert web.logged_out == [SID]                                       # signed out again
+    starts = [r[1] for r in web.requests if r[1].startswith("/cgi-bin/capture_notimeout")]
+    assert len(starts) == 1                                              # one look, no recording keeps running
+
+
+def test_check_names_a_missing_right_without_asking_for_the_recording():
+    web = FakeWeb(pcap(NET), rights=(("Dial", 2), ("BoxAdmin", 0)))
+    try:
+        assert check_of(web) == "no_right"
+    finally:
+        web.stop()
+    assert not any(r[1].startswith("/cgi-bin/") for r in web.requests if len(r) > 1)
+    assert web.logged_out == [SID]
+
+
+def test_check_names_a_page_instead_of_a_recording():
+    web = FakeWeb(b"", capture_page=b"<!DOCTYPE html><html><title>x</title></html>")
+    try:
+        assert check_of(web) == "not_offered"
+    finally:
+        web.stop()
+    assert web.logged_out == [SID]
+
+
+def test_check_names_a_refused_sign_in_and_an_unreachable_interface():
+    web = FakeWeb(pcap(NET))
+    try:
+        assert check_of(web, password="wrong") == "login_failed"
+    finally:
+        web.stop()
+    assert cap.Capture("http://127.0.0.1:9", "lanloom", Secret(PASSWORD)).check() == "unreachable"
+
+
+def test_the_reader_test_fails_with_the_clicks_when_the_recording_cannot_start():
+    import asyncio
+    from tests.integrations.fritzbox.fake_box import FakeBox
+    from tests.integrations.fritzbox import fixtures as fx
+    box = FakeBox()
+    try:
+        for web, key in ((FakeWeb(pcap(NET)), "source.family.ok"),
+                         (FakeWeb(pcap(NET), rights=(("BoxAdmin", 0),)), "source.family.capture_no_right"),
+                         (FakeWeb(b"", capture_page=b"<html></html>"), "source.family.capture_not_offered")):
+            try:
+                r = read.FritzboxReader(url=box.url, username=fx.USER, password=fx.PASSWORD, capture=True)
+                r._capture = cap.Capture(web.url, "lanloom", Secret(PASSWORD))       # the stand-in of the web interface
+                ok, got, _ = asyncio.run(r.test())
+                assert got == key and ok == (key == "source.family.ok")
+            finally:
+                web.stop()
+    finally:
+        box.stop()
+    # a connection without the tick tests the interface only: no web sign-in at all
+    web = FakeWeb(pcap(NET))
+    try:
+        box2 = FakeBox()
+        try:
+            ok, got, _ = asyncio.run(read.FritzboxReader(url=box2.url, username=fx.USER, password=fx.PASSWORD).test())
+            assert ok and got == "source.family.ok" and not web.requests
+        finally:
+            box2.stop()
+    finally:
+        web.stop()
+
+
+# ---------------------------------------------------------------------------- B2/B4: the state shown after a change, Lanloom's own limit
+def test_own_sign_in_limit_is_told_apart_from_the_box_locking_sign_ins():
+    web = FakeWeb(pcap(NET))
+    try:
+        c = cap.Capture(web.url, "lanloom", Secret("wrong"))
+        for _ in range(cap.LOGINS_PER_HOUR):
+            c.run_once()
+        c.run_once()
+        info = c.take()[1]
+    finally:
+        web.stop()
+    assert info["state"] == "blocked" and info["error"] == "logins" and info["until"]
+
+
+def test_the_core_forgets_the_old_reader_and_shows_the_new_one_as_starting():
+    from types import SimpleNamespace
+    from lanloom.core import Core
+    from lanloom.store import Store
+    c = Core(SimpleNamespace(data_dir=None, demo=False, probe=True), Store(":memory:"), None)
+    integ = c.save_integration("fritzbox", "Box", {"url": "http://192.0.2.1", "username": "u", "capture": True}, {"password": "pw-pw-pw-pw"})
+    st = c.router_capture[integ["id"]]
+    assert st["state"] == "starting"
+    # the old reader says goodbye late: that must not turn the new one into "Stopped"
+    c.on_event("int:%d" % integ["id"], integ["id"], {"type": "router_flows", "capture": {"state": "stopped"}, "flows": []})
+    assert c.router_capture[integ["id"]]["state"] == "starting"
+    assert [i for i in c.integrations() if i["id"] == integ["id"]][0]["capture"]["state"] == "starting"
+    # unticking the recording removes its state at once
+    c.save_integration("fritzbox", "Box", {"url": "http://192.0.2.1", "username": "u"}, {"password": "pw-pw-pw-pw"}, existing_id=integ["id"])
+    assert integ["id"] not in c.router_capture

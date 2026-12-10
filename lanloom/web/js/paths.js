@@ -604,7 +604,7 @@
       const state = SRC_OK[s.state] || (s.state ? 'warn' : 'muted');
       const extra = s.kind === 'counter' && (s.down_bps != null || s.up_bps != null)
         ? h('p', { class: 'pw-src__now muted' }, t('paths.src.now', { down: LL.fmtRate(s.down_bps || 0), up: LL.fmtRate(s.up_bps || 0) }))
-        : s.kind === 'capture' && s.state !== 'running' ? h('p', { class: 'pw-src__now muted' }, t('paths.src.fix.' + s.state)) : null;
+        : s.kind === 'capture' && s.state !== 'running' ? h('p', { class: 'pw-src__now muted' }, LL.captureFix(s)) : null;
       return h('li', { class: 'pw-src__row' },
         h('div', { class: 'pw-src__top' }, h('span', { class: 'pw-src__name' }, sourceName(s)),
           h('span', { class: 'chip chip--' + state }, t('paths.src.state.' + (s.state || 'ok')))),

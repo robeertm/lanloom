@@ -135,7 +135,7 @@
   async function integrateCard(admin) {
     const body = h('div', { class: 'stack' });
     async function render() {
-      try { await LL.loadIntegrations(); } catch (e) { /* the list only decides the "connected" marks */ }
+      if (LL.can('operate')) { try { await LL.loadIntegrations(); } catch (e) { /* the list only decides the "connected" marks */ } }      // the list of connections is for operators: a viewer never asks (it would be refused with 403)
       const data = await api('/api/integrate');
       const groups = [['available', it => it.status === 'available' && !it.configured], ['connected', it => it.configured], ['planned', it => it.status === 'planned' && !it.configured]];
       const out = [];
@@ -207,7 +207,7 @@
     api('/api/devices/' + encodeURIComponent(dev.id) + '/integrate').then(async data => {
       const items = data.items || [];
       if (!items.length) return;
-      try { await LL.loadIntegrations(); } catch (e) { /* ignore */ }
+      if (LL.can('operate')) { try { await LL.loadIntegrations(); } catch (e) { /* ignore */ } }      // operators only (a viewer would get 403)
       sec.append(h('div', { class: 'stack-sm' }, items.map(it => itemCard(it, admin, () => LL.route(), true))));
       sec.hidden = false;
     }).catch(() => { /* a failed hint never breaks the card */ });

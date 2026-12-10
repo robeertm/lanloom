@@ -64,3 +64,4 @@
 /* touch: at world scale the thin hit lines would cover the coasts and swallow the tap on a country; they work once zoomed in */
 @media (pointer: coarse) { .pw-map:not(.is-zoomed) .cb-hit { pointer-events: none; } }
 @media (prefers-reduced-motion: reduce) { .cb-layer path { transition: none; } }
+@media (max-width: 700px) { .pc-attr a, .cb-attr a { min-width: 44px; justify-content: center; } }      /* a short source name ("CC0 1.0") is still a fingertip wide */

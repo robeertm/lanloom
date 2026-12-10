@@ -16,6 +16,7 @@ need the updater sidecar (notice, one-click update, channels, hold, going back) 
 ## What you see
 
 - **Update notice.** When a newer version exists, an *Update* button appears (administrators) with the release notes.
+  The notes are shown as headings and lists; while an update runs the dialog lists its stages with ticks (signature, download, self-test, trial start, backup, switch, health check, renewal of the updater).
   The check is optional and runs at most every 6 hours (Settings > Updates).
 - **Updates page** at *Settings > Updates* (`#/settings/updates`, administrators): installed version, update channel, *Hold this version*,
   *Check now*, the switch *Install new versions automatically at night* with two quiet lines (next night window, last

@@ -115,7 +115,7 @@
 .pw-full-btn { flex: none; }
 
 /* cards and lists */
-.pw-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.pw-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }      /* the two cards of a row end on the same line, whatever the length of their lists */
 .pw-card { padding: 14px 16px 10px; min-width: 0; }
 .pw-card__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; min-width: 0; }
 .pw-card__head h2 { font-size: var(--ll-fs-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -184,7 +184,7 @@
   .pw-board__top { align-items: flex-start; }
   .pw-legend { gap: 4px 12px; font-size: var(--ll-fs-xs); }
   .pw-legend__hint { display: none; }
-  .pw-row { grid-template-columns: 26px minmax(0, 1fr) 70px; }
+  .pw-row { grid-template-columns: 26px minmax(0, 1fr) 70px; min-height: 44px; }      /* a row is a fingertip high */
   .pw-row--device { grid-template-columns: minmax(0, 1fr) 70px; }
   .pw-row__meta { display: none; }
   .pw-full__head { padding: 8px 10px; gap: 8px; }

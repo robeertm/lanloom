@@ -4,13 +4,15 @@ The app and the sidecar talk only through files on the shared data volume:
 
     <data>/update/request.json   written by the app   {"version","nonce","requested"[,"rollback"]}
     <data>/update/status.json    written by sidecar   {"state","version","from","message_key","log","nonce","t"
-                                                        [,"step","signature"]}
+                                                        [,"step","stage","signature"]}
     <data>/update/sidecar.json   written by sidecar   {"version","t"[,"features","previous","started"]}  (heartbeat every 30 s)
     <data>/update/renew.json     written by sidecar   {"state","from","to","t"[,"reason"]}  (self-renewal, since 1.58)
                                  and renewal helper
 
 Since 1.34.0 the sidecar checks the signature of an official candidate before it pulls (updater/sigverify.py) and
-pulls by the checked digest; "step" is "verify" meanwhile and "signature" holds the result. The heartbeat names its
+pulls by the checked digest; "step" is "verify" meanwhile and "signature" holds the result. "stage" is the last
+stage that was entered (pulling, selftest, probe, backup, swap, health) and stays when the run ends, so a failed or
+rolled back run says where it stopped. The heartbeat names its
 features (["signature", "previous"]) and the version of the image it keeps as "previous" (the rollback target).
 Older apps ignore the extra fields; older sidecars simply do not send them.
 
@@ -463,7 +465,7 @@ class Updater:
     @staticmethod
     def fresh_status(state: str) -> dict:
         return {"state": state, "version": None, "from": None, "message_key": None,
-                "log": [], "nonce": None, "t": 0, "step": None, "signature": None}
+                "log": [], "nonce": None, "t": 0, "step": None, "stage": None, "signature": None}
 
     # ------------------------------------------------------------- paths
     @property
@@ -512,6 +514,8 @@ class Updater:
     def set_state(self, state: str, message_key: str | None = None, log: str | None = None) -> None:
         assert state in STATES, state
         self.status["state"] = state
+        if state not in TERMINAL:
+            self.status["stage"] = state
         if message_key is not None:
             self.status["message_key"] = message_key
         if log:

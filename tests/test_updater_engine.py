@@ -951,3 +951,24 @@ def test_run_forever_heals_at_start(tmp_path, monkeypatch):
     upd.start_heartbeat = lambda: None
     upd.run_forever()
     assert compose_up_version(fake, f"{REPO}:latest") == "1.1.0"
+
+
+def test_the_status_names_the_stage_a_run_ends_at(env):
+    """The page lists the stages of an update; a run that stops says where (status.json "stage", written by set_state)."""
+    fake, upd, data, old = env
+    st = request(upd)
+    assert st["state"] == "done" and st["stage"] == "health"
+
+
+def test_a_failed_probe_names_its_stage(env):
+    fake, upd, data, old = env
+    fake.behaviours["1.1.0"] = {"probe": False}
+    st = request(upd)
+    assert st["state"] == "failed" and st["stage"] == "probe"
+
+
+def test_a_health_rollback_names_the_health_stage(env):
+    fake, upd, data, old = env
+    fake.behaviours["1.1.0"] = {"app": "unhealthy", "poison": True}
+    st = request(upd)
+    assert st["state"] == "rolled_back" and st["stage"] == "health"

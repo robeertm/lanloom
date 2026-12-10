@@ -418,6 +418,49 @@ class Capture:
             if not self._stop.is_set() and self.info["state"] == "running":
                 self._set("starting")
 
+    def check(self) -> str:
+        """The connection test of a connection with the recording ticked: ``""`` when the recording would work, else why
+        not (``login_failed``, ``no_right``, ``blocked``, ``unreachable``, ``not_offered``). Signs in once, looks at the
+        first bytes of the answer to the start request and closes it at once: nothing is read on, booked or kept, no
+        recording keeps running, and the session is signed out again. Blocking."""
+        sid, _ = self._login()
+        if sid is None:
+            return {"login_failed": "login_failed", "no_right": "no_right", "blocked": "blocked",
+                    "unreachable": "unreachable"}.get(self.info["state"], "not_offered")
+        self._sid = sid
+        stream = None
+        try:
+            try:
+                stream = self._t.stream("/cgi-bin/capture_notimeout?ifaceorminor=%s&snaplen=%d&capture=Start&sid=%s"
+                                        % (self._iface, SNAPLEN, sid), read_timeout=8.0)
+            except Forbidden:
+                return "not_offered"
+            except TransportError:
+                return "unreachable"
+            if stream.status in (401, 403):
+                return "no_right"
+            if stream.status != 200:
+                return "not_offered"
+            reader = PcapReader(lambda *a: None)
+            for _ in range(4):                  # the file header is 24 bytes: usually the first piece, never more than a few
+                try:
+                    data = stream.read(4096)
+                except TransportError:
+                    return "not_offered"
+                if not data:
+                    return "not_offered"
+                try:
+                    reader.feed(data)
+                except PcapError:
+                    return "not_offered"        # a web page instead of a recording
+                if reader._kind is not None:
+                    return ""
+            return "not_offered"
+        finally:
+            if stream is not None:
+                stream.close()
+            self._logout()
+
     def _on_packet(self, src: bytes, dst: bytes, size: int) -> None:
         self.tally.add(src, dst, size)
         with self._lock:

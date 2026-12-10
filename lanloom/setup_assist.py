@@ -358,9 +358,12 @@ def suggestions(core, families=None) -> list:
             continue
         candidates = [(k, None, signs) for k, signs in BUILTIN_SIGNS.items()]
         candidates += [(f.family, f, f.detect) for f in fams if f.detect]
+        family_card, probes = False, []        # a family's card for this device; the anonymous looks that were taken at it
         for kind, fam, signs in candidates:
             hits = [s for s in signs if _sign_matches(s, dev)]
             probed = _probe_result(fam, dev) if fam is not None and fam.probe else {}
+            if probed:
+                probes.append(probed)
             if not hits and not probed.get("seen"):
                 continue
             port = next((s["port"] for s in hits if "port" in s), None)
@@ -374,7 +377,15 @@ def suggestions(core, families=None) -> list:
             elif probed.get("reasons"):     # recognised, but the anonymous look got no answer: say what is missing
                 sug["reasons"] = sug["reasons"] + list(probed["reasons"])
                 sug["facts"] = dict(probed.get("facts") or {})
+            if sug.get("facts", {}).get("role") == "mesh_device":
+                sug["certainty"] = "mesh"       # a repeater: shown apart, the main box is the one to connect
+            if fam is not None:
+                family_card = True
             out.append(sug)
+        if dev.get("is_gateway") and not family_card:
+            card = _unrecognised_gateway(dev, probes)
+            if card:
+                out.append(card)
         # SNMP at the gateway and at switches: by role, plus the answer to the optional "public" question
         role = dev.get("is_gateway") or dev.get("kind") in ("router", "switch")
         snmp_seen = "snmp" in (dev.get("sources") or [])
@@ -397,9 +408,27 @@ def suggestions(core, families=None) -> list:
     for s in out:
         uniq.setdefault((s["kind"], s["ip"]), s)
     order = {"hub": 2, "mqtt": 3, "snmp": 4}
-    res = sorted(uniq.values(), key=lambda s: (s["configured"], order.get(s["kind"], 1), rank.get(s["certainty"], 2),
-                                               classify_ip_key(s["ip"])))
+    res = sorted(uniq.values(), key=lambda s: (s["configured"], s["certainty"] == "mesh", order.get(s["kind"], 1),
+                                               rank.get(s["certainty"], 2), classify_ip_key(s["ip"])))
     return res[:24]
+
+
+def _unrecognised_gateway(dev: dict, probes: list):
+    """The card for a default gateway no family recognised although it was looked at: it names what the anonymous look
+    found out (port closed, no answer, no description) and leads on to the other sources. None when nothing was asked
+    (a network that was not scanned says nothing about its router)."""
+    if not probes:
+        return None
+    reasons = [{"key": "setup.reason.gateway", "params": {}}]
+    for res in probes:
+        for r in res.get("reasons") or []:
+            if r not in reasons:
+                reasons.append(r)
+    if len(reasons) == 1:                        # asked, but the box said nothing that explains it
+        reasons.append({"key": "setup.reason.router_unknown", "params": {}})
+    return {"kind": "router_unknown", "family": None, "guide": "router_unknown", "device": dev["id"], "ip": dev["ip"],
+            "title": dev.get("title") or dev["ip"], "device_kind": dev.get("kind"), "certainty": "unknown",
+            "reasons": reasons, "prefill": {}, "configured": False, "unrecognised": True}
 
 
 def classify_ip_key(ip: str):

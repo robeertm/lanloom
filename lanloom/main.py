@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.routing import APIRoute
 from starlette.routing import Match
 
-from . import __version__, access, hub_privacy, agents as agents_mod, api_v1, apitokens, auth, config as config_mod, demoview, flood, mapmodel, palette, setup_assist, textfmt
+from . import __version__, access, hub_privacy, agents as agents_mod, api_v1, apitokens, auth, config as config_mod, demoview, flood, mapmodel, palette, setup_assist, setup_progress, textfmt
 from . import sites as sites_mod
 from .audit import AuditLog
 from .core import Core
@@ -676,6 +676,8 @@ def create_app(cfg=None, store: Optional[Store] = None) -> FastAPI:
             result = state.core.update_settings(data)
         except ValueError as exc:
             return err(str(exc))
+        if data.get("setup_done") is True:
+            setup_progress.clear(state.store)               # the assistant is finished: its note goes
         if data.get("setup_done") and cfg.demo and state.core.demo:
             from .inventory_demo import seed as seed_inventory
             seed_inventory(state.core)
@@ -848,6 +850,20 @@ def create_app(cfg=None, store: Optional[Store] = None) -> FastAPI:
     @app.get("/api/setup/timing")
     async def setup_timing():
         return setup_assist.timing(state.store, state.core.scan_state)
+
+    @app.get("/api/setup/progress")
+    async def setup_progress_get():
+        return setup_progress.load(state.store)
+
+    @app.put("/api/setup/progress")
+    async def setup_progress_put(request: Request):
+        data = await body(request)
+        if state.store.get_setting("setup_done", False):
+            return setup_progress.load(state.store)         # a finished assistant keeps no note
+        try:
+            return setup_progress.save(state.store, data)
+        except ValueError as exc:
+            return err(str(exc))
 
     @app.post("/api/setup/demo")
     async def setup_demo(request: Request):
@@ -1939,7 +1955,7 @@ def selftest() -> int:
             problems.append("password hashes: a stored hash does not verify or would be rewritten")
         if not whatsnew.entries():
             problems.append("CHANGELOG.md missing or unreadable (What's new?)")
-        for rel in ("index.html", "js/textfmt.js", "js/app.js", "js/usertheme.js", "js/fresh.js", "css/fresh.css", "board/board.js", "board/router.js", "board/bundles.js", "board/endmarks.js", "board/portmarks.js", "js/firewall.js", "js/fwinsight.js", "js/hypervisor.js", "js/hub.js", "css/firewall.css", "css/fwinsight.css", "js/portfront.js", "css/portfront.css", "js/netmodes.js", "css/netmodes.css", "js/paths.js", "js/paths_country.js", "js/paths_routes.js", "css/paths_routes.css", "js/worldmap.js", "js/worldmap_fine.js", "js/worldplaces.js", "css/paths.css", "css/paths_country.css", "js/reports.js", "css/reports.css", "js/ai.js", "css/ai.css", "js/ask.js", "css/ask.css", "js/access.js", "css/access.css", "js/backup.js", "css/backup.css", "js/fuzzy.js", "js/palette.js", "css/palette.css", "js/overview.js", "js/shell.js", "css/overview.css", "js/sites.js", "css/sites.css", "js/storage.js", "css/storage.css", "js/discovery.js", "css/discovery.css", "js/inventory.js", "css/inventory.css", "js/export.js", "css/export.css", "js/plotpointer.js", "js/history.js", "css/history.css", "js/services.js", "css/services.css", "board/tree.js", "css/tree.css", "js/a11y.js", "css/a11y.css", "js/automations.js", "css/automations.css", "js/sheet.js", "js/now.js", "css/now.css", "js/energy.js", "css/energy.css", "js/handy.js", "css/handy.css", "cellphone.html", "js/cellphone.js", "css/cellphone.css", "css/tokens.css", "css/palettes.css", "css/glass.css", "fonts/InterVariable.woff2"):
+        for rel in ("index.html", "js/textfmt.js", "js/updview.js", "js/app.js", "js/usertheme.js", "js/fresh.js", "css/fresh.css", "board/board.js", "board/router.js", "board/bundles.js", "board/endmarks.js", "board/portmarks.js", "js/firewall.js", "js/fwinsight.js", "js/hypervisor.js", "js/hub.js", "css/firewall.css", "css/fwinsight.css", "js/portfront.js", "css/portfront.css", "js/netmodes.js", "css/netmodes.css", "js/paths.js", "js/paths_country.js", "js/paths_routes.js", "css/paths_routes.css", "js/worldmap.js", "js/worldmap_fine.js", "js/worldplaces.js", "css/paths.css", "css/paths_country.css", "js/reports.js", "css/reports.css", "js/ai.js", "css/ai.css", "js/ask.js", "css/ask.css", "js/access.js", "css/access.css", "js/backup.js", "css/backup.css", "js/fuzzy.js", "js/palette.js", "css/palette.css", "js/overview.js", "js/shell.js", "css/overview.css", "js/sites.js", "css/sites.css", "js/storage.js", "css/storage.css", "js/discovery.js", "css/discovery.css", "js/inventory.js", "css/inventory.css", "js/export.js", "css/export.css", "js/plotpointer.js", "js/history.js", "css/history.css", "js/services.js", "css/services.css", "board/tree.js", "css/tree.css", "js/a11y.js", "css/a11y.css", "js/automations.js", "css/automations.css", "js/sheet.js", "js/now.js", "css/now.css", "js/energy.js", "css/energy.css", "js/handy.js", "css/handy.css", "cellphone.html", "js/cellphone.js", "css/cellphone.css", "css/tokens.css", "css/palettes.css", "css/glass.css", "fonts/InterVariable.woff2"):
             if not (WEB / rel).is_file():
                 problems.append("missing web asset " + rel)
         store.close()

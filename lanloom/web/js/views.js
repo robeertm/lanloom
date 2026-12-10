@@ -180,8 +180,8 @@
     showState();
     if (LL.can('admin')) checkUpdate(updateBtn);
     if (LL.setReportsUnread) LL.setReportsUnread((LL.state && LL.state.reports_unread) || 0);
-    if (LL.state && LL.state.authenticated && LL.can('operate') && !LL.state.report_tz_auto && !frame.tzSent) {
-      frame.tzSent = true;                 // the browser's time zone is the automatic report zone (when the container has none)
+    if (LL.state && LL.state.authenticated && LL.can('operate') && !LL.state.demo && !LL.state.report_tz_auto && !frame.tzSent) {
+      frame.tzSent = true;                 // the browser's time zone is the automatic report zone (when the container has none); not for the sample network (it is read-only: the answer would be 409)
       try { api('/api/reports/tz', { method: 'POST', body: { tz: Intl.DateTimeFormat().resolvedOptions().timeZone || '' } }).catch(() => {}); } catch (e) { /* ignore */ }
     }
     return { main, destroy: () => { unsub(); unStatus(); clearInterval(clock); } };
@@ -929,13 +929,17 @@
   LL.checkUpdateNow = () => checkUpdate(updatePill || { hidden: true });
   function openUpdate() {
     const u = updateState; if (!u) return;
+    const UV = LL.UpdView;
     const msg = h('div', { class: 'msg' });
+    const steps = h('ol', { class: 'upd-steps', 'aria-live': 'polite', 'aria-label': t('update.steps.label'), hidden: true });
     const isPreview = !!(u.preview && u.preview.version === u.latest);
-    const notes = h('pre', { class: 'release-notes' }, u.notes || '');
+    // the notes come from the release feed: parsed into headings, paragraphs and lists, drawn with elements and text only (js/updview.js)
+    const noteBlocks = UV.parseNotes(u.notes || '');
+    const notes = noteBlocks.length ? h('div', { class: 'release-notes', role: 'region', tabindex: '0', 'aria-label': t('update.notes_link') }, UV.renderNotes(h, t, noteBlocks)) : null;
     const sig = u.signature || {};
     const apply = u.sidecar ? h('button', { class: 'btn btn--primary', type: 'button', onclick: async () => {
       apply.disabled = true;
-      try { const req = await api('/api/update/apply', { method: 'POST', body: { version: u.latest } }); followUpdate(msg, u.latest, req.nonce); }
+      try { const req = await api('/api/update/apply', { method: 'POST', body: { version: u.latest } }); followUpdate(msg, u.latest, req.nonce, steps); }
       catch (e) { LL.msg(msg, LL.errText(e), 'error'); apply.disabled = false; }
     } }, t('update.apply', { v: u.latest })) : null;
     dialog(t('update.title', { v: u.latest }), h('div', { class: 'stack update-dialog' },
@@ -945,22 +949,48 @@
       u.sidecar ? h('p', { class: 'muted' }, t('update.sidecar_text')) : manualCallout(t('update.manual')),
       u.sidecar && sig.supported && sig.enforced ? h('p', { class: 'muted update-sig' }, t('update.signature.enforced')) : null,
       u.sidecar && u.sidecar_renews ? h('p', { class: 'muted update-renew' }, t('update.renew.after')) : null,
-      sidecarHint(u), msg),
+      sidecarHint(u), steps, msg),
       h('div', { class: 'btn-row' }, u.url ? h('a', { class: 'btn btn--ghost', href: u.url, target: '_blank', rel: 'noopener noreferrer' }, t('update.notes_link')) : null, apply));
+    // a run that is going (the page was reloaded or opened in a second tab): the dialog picks it up where it is
+    const st = u.status || {};
+    if (apply && st.nonce && UV.TERMINAL.indexOf(st.state) < 0 && Date.now() / 1000 - (Number(st.t) || 0) < 1800 && (!st.version || st.version === u.latest)) {
+      apply.disabled = true; followUpdate(msg, u.latest, st.nonce, steps);
+    } else if (apply && (st.state === 'failed' || st.state === 'rolled_back') && st.version === u.latest && Date.now() / 1000 - (Number(st.t) || 0) < 86400) {
+      // the last run for this version stopped: the dialog says where (the stage list) and why
+      const list = UV.updateSteps(u, st, u.latest);
+      if (list) { steps.hidden = false; steps.replaceChildren(...UV.renderSteps(h, t, list)); }
+      LL.msg(msg, t('update.state.' + st.state) + (st.message_key ? ' \u2014 ' + t(st.message_key) : ''), 'error');
+    }
   }
-  function followUpdate(msg, version, nonce) {
-    let trustShown = false;
+  const RENEW_START_WAIT = 20000, RENEW_WAIT = 180000;      // ms: how long the dialog waits for the updater's renewal to start, and to finish
+  function followUpdate(msg, version, nonce, box) {
+    const UV = LL.UpdView;
+    let trustShown = false, last = null, doneAt = 0;
+    const draw = (u, st, opts) => {
+      const list = UV.updateSteps(u, st, version, opts);
+      if (list) last = list;                     // while the app restarts the list stays as it was
+      else if (UV.TERMINAL.indexOf((st || {}).state) >= 0) last = null;      // an ended run that names no stage (older updater): the message alone
+      if (last) { box.hidden = false; box.replaceChildren(...UV.renderSteps(h, t, last)); } else box.hidden = true;
+    };
+    draw(updateState || {}, { state: 'idle' }, { pending: true });
     const timer = setInterval(async () => {
       let s; try { s = await api('/api/update', { allow401: true }); } catch (e) { LL.msg(msg, t('update.restarting'), 'info'); return; }
       const st = s.status || {};
       if (s.current === version) {
-        clearInterval(timer);
+        if (!doneAt) doneAt = Date.now();
+        const waited = Date.now() - doneAt;
+        const rec = s.renew && s.renew.to === version ? s.renew : null;
+        draw(s, st, { renewGone: !rec && waited >= RENEW_START_WAIT });
+        const renewing = !!(s.sidecar_renews && (rec ? rec.state === 'renewing' : waited < RENEW_START_WAIT && last && last.some(x => x.id === 'renew')) && waited < RENEW_WAIT);
         LL.msg(msg, t('update.done', { v: version }) + (st.signature && st.signature.verified ? ' ' + t('update.signature.verified') : ''), 'ok');
+        if (renewing) return;                    // the list shows the renewal of the updater; the page loads afresh when it is over
+        clearInterval(timer);
         setTimeout(() => location.reload(), 1500); return;
       }
       // until the sidecar picks up this request, status.json still describes an earlier run
-      if (nonce && st.nonce !== nonce) { LL.msg(msg, t('update.state.idle'), 'info'); return; }
+      if (nonce && st.nonce !== nonce) { draw(s, { state: 'idle' }, { pending: true }); LL.msg(msg, t('update.state.idle'), 'info'); return; }
       const bad = st.state === 'failed' || st.state === 'rolled_back';
+      draw(s, st);
       if (st.state === 'idle' && st.message_key) { clearInterval(timer); LL.msg(msg, t(st.message_key), 'info'); return; }
       const label = st.state === 'pulling' && st.step === 'verify' ? t('update.state.verify') : t('update.state.' + (st.state || 'idle'));
       LL.msg(msg, label + (st.message_key ? ' — ' + t(st.message_key) : ''), bad ? 'error' : 'info');

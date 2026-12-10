@@ -50,7 +50,8 @@
   .topbar .icon-btn, .topbar .ask-pill, .topbar .cmdk-pill { flex: none; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; border-radius: var(--ll-radius-pill); }
   .topbar .grade-pill, .topbar:has(.site-switch) .grade-pill, .topbar--fit3 .grade-pill { flex: none; width: auto; min-width: 44px; height: 44px; min-height: 44px; padding: 0 12px; gap: 6px; justify-content: center; }
   .topbar .grade-pill__text { font-size: var(--ll-fs-xs); }
-  .topbar__brand { gap: 6px; min-height: 44px; }
+  .topbar__brand { gap: 6px; min-height: 44px; min-width: 44px; justify-content: center; }      /* the logo alone is 26 px wide: the link around it is a fingertip */
+  .topbar .update-pill { flex: none; height: 44px; min-height: 44px; min-width: 44px; }      /* the update button is a capsule as high as its neighbours in the header */
   .topbar__brand .chip--demo { padding: 0 6px; letter-spacing: .04em; }
   .site-switch { min-width: 44px; height: 44px; }
   .fc-outage:not(.is-open) .fc-outage__text { white-space: normal; overflow: visible; text-overflow: clip; }      /* the sentence about an outage breaks into lines on a phone instead of ending in an ellipsis */

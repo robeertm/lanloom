@@ -29,8 +29,33 @@
     return meter;
   };
 
-  function stepKey() { try { return sessionStorage.getItem('ll-wiz') || 'networks'; } catch (e) { return 'networks'; } }
-  function setStep(s) { try { sessionStorage.setItem('ll-wiz', s); } catch (e) { /* ignore */ } }
+  // What the assistant remembers on the server (B11): the step, the chosen networks and the agreement for exactly those networks.
+  // A new browser session carries on at the stored step; the agreement counts for the same networks only (a changed choice asks again),
+  // and nothing here ever starts a scan - the person does that with the button.
+  const memo = { step: null, cidrs: [], consent: false, sent: '', loaded: false, chain: Promise.resolve() };
+  const sameNets = (a, b) => a.length === b.length && a.every(c => b.includes(c));
+  function canKeep() { return !!(LL.state && LL.state.authenticated && !LL.state.demo && !LL.state.setup_done && LL.can('admin')); }
+  function keep() {
+    if (!canKeep() || !STEPS.includes(memo.step) || memo.step === 'account') return;
+    const body = { step: memo.step, cidrs: memo.cidrs, consent: memo.consent }, key = JSON.stringify(body);
+    if (key === memo.sent) return;
+    memo.sent = key;
+    memo.chain = memo.chain.then(() => api('/api/setup/progress', { method: 'PUT', body })).catch(() => { memo.sent = ''; });      // one after the other, never out of order
+  }
+  async function loadMemo() {
+    if (memo.loaded) return;
+    memo.loaded = true;
+    if (!canKeep() || LL.setupAgainActive()) return;
+    try {
+      const m = await api('/api/setup/progress');
+      if (!m || !STEPS.includes(m.step)) return;
+      Object.assign(memo, { step: m.step, cidrs: Array.isArray(m.cidrs) ? m.cidrs : [], consent: m.consent === true });
+      memo.sent = JSON.stringify({ step: memo.step, cidrs: memo.cidrs, consent: memo.consent });
+      if (memo.cidrs.length && !sessionStorage.getItem('ll-cidrs')) sessionStorage.setItem('ll-cidrs', JSON.stringify(memo.cidrs));
+    } catch (e) { /* the note is a convenience: without it the assistant starts at the networks */ }
+  }
+  function stepKey() { try { return sessionStorage.getItem('ll-wiz') || memo.step || 'networks'; } catch (e) { return memo.step || 'networks'; } }
+  function setStep(s) { try { sessionStorage.setItem('ll-wiz', s); } catch (e) { /* ignore */ } memo.step = s; keep(); }
 
   function shell(app, step, body) {
     const idx = STEPS.indexOf(step);
@@ -148,10 +173,15 @@
     const manual = h('input', { type: 'text', placeholder: '192.168.1.0/24', class: 'mono', spellcheck: 'false' });
     const msg = h('div', { class: 'msg' });
     const consent = h('input', { type: 'checkbox' });
+    // the agreement stored on the server holds for the same networks only: a changed choice asks again
+    let fromSaved = memo.consent && sameNets(memo.cidrs, [...chosen]);
+    consent.checked = fromSaved;
+    consent.addEventListener('change', () => { fromSaved = false; if (!consent.checked && memo.consent) { memo.consent = false; keep(); } });
+    const recheckConsent = () => { if (fromSaved && !sameNets(memo.cidrs, [...chosen])) { consent.checked = false; fromSaved = false; } };
     const extra = [];
     function render() {
       list.replaceChildren(...data.networks.concat(extra).map(n => {
-        const cb = h('input', { type: 'checkbox', checked: chosen.has(n.cidr), disabled: !n.allowed, onchange: () => { cb.checked ? chosen.add(n.cidr) : chosen.delete(n.cidr); } });
+        const cb = h('input', { type: 'checkbox', checked: chosen.has(n.cidr), disabled: !n.allowed, onchange: () => { cb.checked ? chosen.add(n.cidr) : chosen.delete(n.cidr); recheckConsent(); } });
         const sub = [n.iface ? t('wizard.networks.iface', { name: n.iface }) : null, n.self_ip ? t('wizard.networks.self', { ip: n.self_ip }) : null,
           n.gateway ? t('wizard.networks.gateway', { ip: n.gateway }) : null, n.size ? t('wizard.networks.size', { n: n.size }) : null,
           n.neighbours ? t('setup.detect.neighbours', { n: n.neighbours }) : null].filter(Boolean).join(' · ');
@@ -167,7 +197,7 @@
     const add = h('button', { class: 'btn btn--ghost', type: 'button', onclick: () => {
       const v = manual.value.trim(); if (!v) return;
       if (!/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(v)) { LL.msg(msg, t('wizard.networks.bad_cidr'), 'error'); return; }
-      LL.msg(msg, ''); extra.push({ cidr: v, allowed: true }); chosen.add(v); manual.value = ''; render();
+      LL.msg(msg, ''); extra.push({ cidr: v, allowed: true }); chosen.add(v); manual.value = ''; recheckConsent(); render();
     } }, t('wizard.networks.add'));
     const warn = data.host_mode ? null : h('div', { class: 'callout callout--warn' }, h('strong', {}, t('wizard.networks.isolated_title')), h('p', {}, t('wizard.networks.isolated_text')));
     const found = LL.facts([[t('setup.detect.gateway'), data.gateway || t('setup.detect.unknown')], [t('setup.detect.dns'), (data.dns || []).join(', ') || t('setup.detect.unknown')],
@@ -176,6 +206,7 @@
       if (!chosen.size) { LL.msg(msg, t('wizard.networks.pick_one'), 'error'); return null; }
       if (!consent.checked) { LL.msg(msg, t('setup.detect.consent_needed'), 'error'); return null; }
       try { sessionStorage.setItem('ll-cidrs', JSON.stringify([...chosen])); } catch (e) { /* ignore */ }
+      Object.assign(memo, { cidrs: [...chosen], consent: true }); keep();       // the agreement is kept for exactly these networks
       return [...chosen];
     }
     const go = h('button', { class: 'btn btn--primary', onclick: async () => {
@@ -283,6 +314,14 @@
     if (value === 'self') { sel.appendChild(h('option', { value: 'self' }, t('kind.self'))); sel.disabled = true; }
     sel.value = value;
     return sel;
+  };
+  // what to do about a recording that does not run; Lanloom's own sign-in limit is not blamed on the box (it names the next try)
+  LL.captureFix = cap => {
+    if (cap.state === 'blocked' && cap.error === 'logins') {
+      const at = cap.until ? new Date(cap.until * 1000).toLocaleTimeString(LL.locale(), { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+      return t(at ? 'paths.src.fix.blocked_own' : 'paths.src.fix.blocked_own_soon', { time: at });
+    }
+    return t('paths.src.fix.' + cap.state);
   };
   LL.certaintyChip = c => h('span', { class: 'chip chip--' + ({ sure: 'ok', probable: 'warn', unknown: 'muted' }[c] || 'muted') }, t('certainty.' + (c || 'unknown')));
 
@@ -459,7 +498,7 @@
     // the router's packet capture (data paths of the whole network): its state, and what to do when it does not run
     const cap = existing && existing.capture;
     const capNote = cap && cap.state ? h('p', { class: 'integ__fine muted', role: 'status' },
-      t('integ.capture.state', { state: t('paths.src.state.' + cap.state) }) + (cap.state !== 'running' ? ' ' + t('paths.src.fix.' + cap.state) : '')) : null;
+      t('integ.capture.state', { state: t('paths.src.state.' + cap.state) }) + (cap.state !== 'running' ? ' ' + LL.captureFix(cap) : '')) : null;
     const toggle = h('button', { class: 'btn btn--ghost btn--sm', type: 'button', 'aria-expanded': existing ? 'false' : 'true', onclick: () => {
       body.hidden = !body.hidden; toggle.setAttribute('aria-expanded', String(!body.hidden)); toggle.textContent = body.hidden ? t('integ.edit') : t('integ.close');
     } }, existing ? t('integ.edit') : t('integ.close'));
@@ -481,19 +520,36 @@
     return h('div', { class: 'setup-guide' }, h('h4', {}, t('setup.guide.' + guide + '.title')), h('ol', { class: 'setup-guide__steps' }, items),
       h('p', { class: 'muted fineprint' }, t('setup.guide.readonly')));
   };
+  // the title of a device is often only its address: show it once
+  function suggestionWho(sg) {
+    return h('p', { class: 'muted' }, sg.title && sg.title !== sg.ip ? [h('span', {}, sg.title), ' · '] : [], h('span', { class: 'mono ip' }, sg.ip));
+  }
+  function suggestionIcon(sg) {
+    return LL.kindIcon({ hub: 'hub', mqtt: 'broker', snmp: 'router', controller: 'switch', nut: 'server', family: 'switch', hv: 'server', dns: 'service', router_unknown: 'router' }[sg.guide] || sg.device_kind || 'unknown');
+  }
+  // a gateway no source family recognised: what the anonymous look found out, and the way on to the other sources
+  function unrecognisedCard(sg, openOther) {
+    return h('article', { class: 'setup-suggest setup-suggest--unrecognised card card--flat' },
+      h('header', { class: 'setup-suggest__head' }, suggestionIcon(sg),
+        h('div', { class: 'setup-suggest__titles' }, h('h3', {}, t('setup.suggest.kind.router_unknown')), suggestionWho(sg),
+          h('div', { class: 'chip-row' }, sg.reasons.map(r => h('span', { class: 'chip chip--muted' }, t(r.key, r.params || {})))),
+          h('p', { class: 'muted' }, t('setup.suggest.router_unknown_next'))),
+        h('button', { class: 'btn btn--ghost btn--sm', type: 'button', onclick: openOther }, t('setup.suggest.more'))));
+  }
   function suggestionCard(sg, guides, onChange) {
+    const mesh = sg.certainty === 'mesh';
     const titleKey = 'setup.suggest.kind.' + sg.guide;
     const reasons = h('div', { class: 'chip-row' }, sg.reasons.map(r => h('span', { class: 'chip chip--muted' }, t(r.key, r.params || {}))));
     const body = h('div', { class: 'setup-suggest__body', hidden: true });
-    const btn = h('button', { class: 'btn btn--' + (sg.configured ? 'ghost' : 'primary') + ' btn--sm', type: 'button', 'aria-expanded': 'false', onclick: () => {
+    const label = sg.configured ? t('setup.suggest.again') : mesh ? t('setup.suggest.anyway') : t('integ.setup');
+    const btn = h('button', { class: 'btn btn--' + (sg.configured || mesh ? 'ghost' : 'primary') + ' btn--sm', type: 'button', 'aria-expanded': 'false', onclick: () => {
       if (!body.childNodes.length) body.append(LL.setupGuide(sg.guide, guides), LL.integrationCard(sg.kind, null, onChange, { prefill: sg.prefill, name: sg.title, bare: true }));
       body.hidden = !body.hidden; btn.setAttribute('aria-expanded', String(!body.hidden));
-      btn.textContent = body.hidden ? (sg.configured ? t('setup.suggest.again') : t('integ.setup')) : t('integ.close');
-    } }, sg.configured ? t('setup.suggest.again') : t('integ.setup'));
-    return h('article', { class: 'setup-suggest card card--flat' + (sg.configured ? ' is-configured' : '') },
-      h('header', { class: 'setup-suggest__head' }, LL.kindIcon({ hub: 'hub', mqtt: 'broker', snmp: 'router', controller: 'switch', nut: 'server', family: 'switch', hv: 'server', dns: 'service' }[sg.guide] || sg.device_kind || 'unknown'),
-        h('div', { class: 'setup-suggest__titles' }, h('h3', {}, t(titleKey) === titleKey ? LL.integTitle(sg.kind) : t(titleKey)),
-          h('p', { class: 'muted' }, h('span', {}, sg.title), ' · ', h('span', { class: 'mono' }, sg.ip)), reasons),
+      btn.textContent = body.hidden ? label : t('integ.close');
+    } }, label);
+    return h('article', { class: 'setup-suggest card card--flat' + (sg.configured ? ' is-configured' : '') + (mesh ? ' setup-suggest--mesh' : '') },
+      h('header', { class: 'setup-suggest__head' }, suggestionIcon(sg),
+        h('div', { class: 'setup-suggest__titles' }, h('h3', {}, t(titleKey) === titleKey ? LL.integTitle(sg.kind) : t(titleKey)), suggestionWho(sg), reasons),
         sg.configured ? h('span', { class: 'chip chip--ok' }, t('setup.suggest.connected')) : LL.certaintyChip(sg.certainty), btn),
       body);
   }
@@ -501,12 +557,18 @@
   async function connectStep(app) {
     const sugWrap = h('div', { class: 'stack' }, h('div', { class: 'skeleton' }));
     const wrap = h('div', { class: 'stack' });
+    const more = h('details', { class: 'setup-more' }, h('summary', {}, t('setup.suggest.more')), wrap);
     async function renderSuggestions() {
       let data;
       try { await LL.loadIntegrations(); data = await api('/api/setup/suggestions'); } catch (e) { data = { suggestions: [] }; }
       const list = data.suggestions || [];
-      sugWrap.replaceChildren(...(list.length ? list.map(sg => suggestionCard(sg, data.guides, () => { renderSuggestions(); render(); }))
-        : [h('div', { class: 'empty-note' }, t('setup.suggest.none'))]));
+      const again = () => { renderSuggestions(); render(); };
+      const openOther = () => { more.open = true; more.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+      const main = list.filter(sg => sg.certainty !== 'mesh'), mesh = list.filter(sg => sg.certainty === 'mesh');
+      const cardOf = sg => sg.unrecognised ? unrecognisedCard(sg, openOther) : suggestionCard(sg, data.guides, again);
+      const parts = main.length ? main.map(cardOf) : [h('div', { class: 'empty-note' }, t('setup.suggest.none'))];
+      if (mesh.length) parts.push(h('h3', { class: 'setup-sub setup-sub--mesh' }, t('setup.suggest.mesh_title')), h('p', { class: 'muted' }, t('setup.suggest.mesh_hint')), ...mesh.map(cardOf));
+      sugWrap.replaceChildren(...parts);
     }
     async function render() {
       const list = (await LL.loadIntegrations()).integrations;
@@ -521,7 +583,7 @@
     shell(app, 'connect', [h('h1', {}, t('wizard.connect.title')), h('p', { class: 'lead' }, t('setup.suggest.lead')),
       h('div', { class: 'callout callout--info' }, h('p', {}, t('wizard.connect.safety'))),
       h('h2', { class: 'setup-sub' }, t('setup.suggest.title')), sugWrap,
-      h('details', { class: 'setup-more' }, h('summary', {}, t('setup.suggest.more')), wrap),
+      more,
       actions(h('button', { class: 'btn btn--ghost', onclick: () => { setStep('review'); LL.route(); } }, t('wizard.back')),
         h('button', { class: 'btn btn--primary', onclick: () => { setStep('done'); LL.route(); } }, t('wizard.next')))]);
     await Promise.all([renderSuggestions(), render()]);
@@ -550,6 +612,7 @@
 
   LL.view('setup', async function (app, rest, st) {
     if (st.setup_needed) return accountStep(app);
+    await loadMemo();
     const step = rest[0] && STEPS.includes(rest[0]) ? rest[0] : stepKey();
     setStep(step);
     // a step in the address (#/setup/<step>) is taken once; the next steps move on from the stored step

@@ -280,3 +280,50 @@ def test_integration_test_names_what_to_look_at(real_client):
     assert r.status_code == 200
     body = r.json()
     assert body["ok"] is False and body["category"] in ("unreachable", "other")
+
+
+# ---------------------------------------------------------------------- B1/B5: a router that says nothing, mesh devices
+def _probe_family():
+    return next(f for f in registry.families(selectable_only=True) if f.probe_gateway)
+
+
+def _asked(fam, ip, result):
+    setup_assist.reset_probes()
+    setup_assist._PROBES[(fam.family, ip)] = (None, result)
+
+
+def test_a_silent_gateway_gets_a_card_that_says_why_and_leads_to_other_sources():
+    fam = _probe_family()
+    c = _core()
+    c.ingest({"hosts": [_host("192.168.9.1", "02:00:00:00:00:01", (53,), gateway=True)]}, None)
+    try:
+        _asked(fam, "192.168.9.1", {"seen": False, "reasons": [{"key": "setup.reason.probe_silent", "params": {}}], "facts": {"reach": "silent"}})
+        card = next(s for s in setup_assist.suggestions(c) if s["kind"] == "router_unknown")
+        keys = [r["key"] for r in card["reasons"]]
+        assert card["unrecognised"] is True and card["ip"] == "192.168.9.1" and card["configured"] is False
+        assert "setup.reason.probe_silent" in keys and keys[0] == "setup.reason.gateway"
+        _asked(fam, "192.168.9.1", {"seen": False, "reasons": [], "facts": {}})        # asked, but nothing to explain it
+        card = next(s for s in setup_assist.suggestions(c) if s["kind"] == "router_unknown")
+        assert "setup.reason.router_unknown" in [r["key"] for r in card["reasons"]]
+        setup_assist.reset_probes()                                                      # not asked: nothing is claimed
+        assert not [s for s in setup_assist.suggestions(c) if s["kind"] == "router_unknown"]
+    finally:
+        setup_assist.reset_probes()
+
+
+def test_a_recognised_gateway_gets_no_unrecognised_card_and_a_mesh_device_is_set_apart():
+    fam = _probe_family()
+    c = _core()
+    c.ingest({"hosts": [_host("192.168.9.1", "02:00:00:00:00:01", (53,), gateway=True),
+                        _host("192.168.9.21", "02:00:00:00:00:21", (53,))]}, None)
+    try:
+        setup_assist.reset_probes()
+        setup_assist._PROBES[(fam.family, "192.168.9.1")] = (None, {"seen": True, "reasons": [], "facts": {"model": "Home box"}})
+        setup_assist._PROBES[(fam.family, "192.168.9.21")] = (None, {"seen": True, "reasons": [], "facts": {"model": "Repeater", "role": "mesh_device"}})
+        sg = setup_assist.suggestions(c)
+        assert not [s for s in sg if s["kind"] == "router_unknown"]
+        got = {s["ip"]: s for s in sg if s["kind"] == fam.family}
+        assert got["192.168.9.1"]["certainty"] == "sure" and got["192.168.9.21"]["certainty"] == "mesh"
+        assert [s["ip"] for s in sg if s["kind"] == fam.family] == ["192.168.9.1", "192.168.9.21"]
+    finally:
+        setup_assist.reset_probes()
