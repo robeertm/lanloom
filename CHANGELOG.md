@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Update stages and phone styles: the stage marks take their colour from the design tokens only, and the phone-wide tap-area rule sits after the phone block of the main stylesheet again (two tests of the release train failed on it).
+
 ## [1.80.0] – 2026-12-10
 
 ### Added
