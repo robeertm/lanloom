@@ -24,7 +24,8 @@ as parameter) shows the state; ``account_scope()`` reports ``partial`` or ``full
 tried extra), ``unknown`` before the first poll.
 
 The box slows down when it is asked too much: HTTP 503 is the brake of the box, not a failed sign-in. Every request is
-paused for 1, then 5, then 15 minutes (the pause grows with every 503 in a row and starts over after an answer) and never
+paused for 1, then 5, then 15 minutes (the pause grows with every 503 in a row and starts over after an answer; a longer
+``Retry-After`` of the box wins, up to an hour) and never
 counts as a refused sign-in. An answer that is not usable (UPnP error 714 entry missing, 820 internal error, a second
 factor asked for: 866 to 868) leaves the area out and goes on; nothing is aborted for it.
 
@@ -84,6 +85,7 @@ CAPTURE_QUICK = 12                          # the reason (right missing, sign-in
 CAPTURE_EVERY_S = 15.0                      # the recording hands its sums to the data paths this often
 LOGINS_PER_HOUR = 60
 PAUSE_AFTER_REFUSAL_S = 900.0
+RETRY_AFTER_MAX_S = 3600.0                  # a Retry-After of the box is followed up to this long
 BRAKE_STEPS_S = (60.0, 300.0, 900.0)        # pause after the 1st, 2nd, 3rd and every further 503 in a row
 AREAS = ("device", "lan", "wan", "mesh", "wlan", "guest", "internet", "forwards")   # areas an account may be denied (the host list is a must)
 WLAN_CLIENTS_MAX = 64                       # clients read one by one when the release has no device list document
@@ -257,12 +259,24 @@ class FritzboxReader:
                 pause = t + PAUSE_AFTER_REFUSAL_S
             _LEDGER[self._lkey] = (times, pause)
 
-    def _brake(self) -> None:
-        """The box answered 503: pause (1, 5, 15 min, growing), never a refused sign-in."""
+    @staticmethod
+    def _retry_after(headers) -> float:
+        """Seconds the box asked for in a ``Retry-After`` header (whole seconds only; 0 when absent or not a number)."""
+        for k, v in headers or ():
+            if str(k).lower() == "retry-after":
+                try:
+                    return max(0.0, min(RETRY_AFTER_MAX_S, float(str(v).strip())))
+                except ValueError:
+                    return 0.0
+        return 0.0
+
+    def _brake(self, headers=None) -> None:
+        """The box answered 503: pause (1, 5, 15 min, growing; longer when the box asked for longer), never a refused sign-in."""
         t = time.time()
         with _LOCK:
             n = _BRAKE.get(self._lkey, (0, 0.0))[0] + 1
-            _BRAKE[self._lkey] = [n, t + BRAKE_STEPS_S[min(n, len(BRAKE_STEPS_S)) - 1]]
+            wait = max(BRAKE_STEPS_S[min(n, len(BRAKE_STEPS_S)) - 1], self._retry_after(headers))
+            _BRAKE[self._lkey] = [n, t + wait]
         raise SourceError("source.family.busy", "the box asked to slow down")
 
     def _relieve(self) -> None:
@@ -287,11 +301,11 @@ class FritzboxReader:
         """Out arguments of one call (dict); None when the box does not offer it; DENIED when the account may not call it."""
         self._before()
         before = self._t.challenges
-        status, _, data = self._send("POST", service[0], {"service": service[1], "action": action, "args": dict(args or {})})
+        status, heads, data = self._send("POST", service[0], {"service": service[1], "action": action, "args": dict(args or {})})
         refused = status == 401
         self._after(before, refused)
         if status == 503:
-            self._brake()
+            self._brake(heads)
         if refused:
             raise SourceError("source.family.auth_failed", "sign-in refused")
         if status == 403:
@@ -321,9 +335,9 @@ class FritzboxReader:
         """Body of a document whose path a call handed out (checked against the allow-list pattern); None on any problem."""
         if not isinstance(path, str) or not re.fullmatch(pattern, path):
             return None
-        status, _, data = self._send("GET", path, headers={"Accept": accept})
+        status, heads, data = self._send("GET", path, headers={"Accept": accept})
         if status == 503:
-            self._brake()
+            self._brake(heads)
         return data if status == 200 else None
 
     # ------------------------------------------------------------------ polls

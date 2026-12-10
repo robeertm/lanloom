@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Home router connection: a `Retry-After` header on the box's 503 is followed (up to an hour; never shorter than the 1, 5, 15 minute steps), and the connection test names this reason with a text in all six languages (what Lanloom does, where to look in the box).
+- Tests that replay what a real box does without one: the right missing per action (UPnP 606 and HTTP 403), the 503 brake under load, slow answers of 2 to 5 seconds, an ended session and a restarted box, and the requests per minute and sign-ins per hour of the reader.
+
 ## [1.80.1] – 2026-12-10
 
 1.80.0 below was not released on its own; it is part of this release.

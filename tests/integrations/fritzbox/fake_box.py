@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import fixtures as fx
@@ -25,6 +26,9 @@ class FakeBox:
         self.assoc = {}               # control path -> [(mac, ip, signal, rate, guest)] answered by the per-client actions
         self.mode = "ok"              # ok | tr064_off | http
         self.faults = {}              # (path, action) -> UPnP error code answered as HTTP 500 (403: a plain HTTP 403)
+        self.retry_after = None       # value of a Retry-After header sent with every 503 (None: the box sends none)
+        self.delay = {}               # (path, action) or "*" -> seconds the box takes to answer (a slow box under load)
+        self.sid_expired = False      # the session behind the list paths ended: the documents are answered with HTTP 403
         self.busy_next = 0            # the next N authenticated calls (SOAP or list document) are answered with HTTP 503
         self.portmaps = {}            # control path -> [answer dict of GetGenericPortMappingEntry] (XF7; absent: not answered)
         self.requests = []            # dicts: method, path, action, auth (scheme or ""), headers, body
@@ -69,6 +73,9 @@ class FakeBox:
         h.end_headers()
         h.wfile.write(data)
 
+    def _busy_head(self):
+        return {"Retry-After": str(self.retry_after)} if self.retry_after is not None else {}
+
     def _challenge(self, h, stale=False):
         with self._lock:
             self._n += 1
@@ -106,8 +113,8 @@ class FakeBox:
                                 or h.path.startswith("/wlandevicelist.lua?sid=")):
             if self.busy_next > 0:
                 self.busy_next -= 1
-                return self._send(h, 503, b"")
-            if h.path.split("sid=")[1] != fx.SID:
+                return self._send(h, 503, b"", extra=self._busy_head())
+            if self.sid_expired or h.path.split("sid=")[1] != fx.SID:
                 return self._send(h, 403, b"")
             if h.path.startswith("/wlandevicelist.lua"):
                 return self._send(h, 200, self.wlan_xml)
@@ -131,9 +138,12 @@ class FakeBox:
             return self._challenge(h)
         if self.busy_next > 0:
             self.busy_next -= 1
-            return self._send(h, 503, b"")
+            return self._send(h, 503, b"", extra=self._busy_head())
         service = (h.headers.get("SOAPACTION") or "").strip('"').partition("#")[0]
         key = (h.path, action)
+        slow = self.delay.get(key, self.delay.get("*", 0))
+        if slow:
+            time.sleep(slow)
         if key in self.faults:
             if self.faults[key] == 403:
                 return self._send(h, 403, b"")

@@ -8273,5 +8273,6 @@
  "setup.fix.tr064.capture_login_failed": "El puerto de la interfaz aceptó al usuario, pero la interfaz web de la caja rechazó el inicio de sesión. En la caja, en Sistema › Usuarios, comprueba que este usuario puede iniciar sesión allí y vuelve a escribir la contraseña.",
  "setup.fix.tr064.capture_blocked": "Tras intentos fallidos la caja bloquea durante un tiempo los inicios de sesión en su interfaz web. Espera unos minutos y vuelve a probar.",
  "setup.fix.tr064.capture_unreachable": "La interfaz web de la caja no responde (puerto 80, o 443 con https), así que la captura de paquetes no puede empezar. Comprueba la dirección de esta conexión o desmarca la captura de paquetes.",
- "setup.fix.tr064.capture_not_offered": "Esta caja no ofrece su captura de paquetes a este usuario, o su sistema la oculta (algunas versiones de operador lo hacen). Desmarca la captura de paquetes; el mapa conserva sus otras fuentes."
+ "setup.fix.tr064.capture_not_offered": "Esta caja no ofrece su captura de paquetes a este usuario, o su sistema la oculta (algunas versiones de operador lo hacen). Desmarca la captura de paquetes; el mapa conserva sus otras fuentes.",
+ "setup.fix.tr064.busy": "La caja pidió a Lanloom que fuera más despacio (HTTP 503); Lanloom espera 1, luego 5 y como máximo 15 minutos antes de volver a preguntar. No es una contraseña incorrecta. Si se repite, mira en la caja en Sistema › Eventos si hay muchos inicios de sesión y deja que solo un Lanloom lea esta caja."
 }

@@ -8273,5 +8273,6 @@
  "setup.fix.tr064.capture_login_failed": "De interfacepoort accepteerde de gebruiker, maar de webinterface van de box weigerde de aanmelding. Controleer in de box onder Systeem › Gebruikers of deze gebruiker zich daar mag aanmelden en typ het wachtwoord opnieuw.",
  "setup.fix.tr064.capture_blocked": "Na foute pogingen blokkeert de box aanmeldingen op zijn webinterface een tijdje. Wacht een paar minuten en test opnieuw.",
  "setup.fix.tr064.capture_unreachable": "De webinterface van de box antwoordt niet (poort 80, of 443 bij https), dus de pakketopname kan niet starten. Controleer het adres van deze verbinding of haal het vinkje bij de pakketopname weg.",
- "setup.fix.tr064.capture_not_offered": "Deze box biedt zijn pakketopname niet aan deze gebruiker aan, of zijn systeem verbergt hem (sommige providerversies doen dat). Haal het vinkje bij de pakketopname weg; de kaart houdt zijn andere bronnen."
+ "setup.fix.tr064.capture_not_offered": "Deze box biedt zijn pakketopname niet aan deze gebruiker aan, of zijn systeem verbergt hem (sommige providerversies doen dat). Haal het vinkje bij de pakketopname weg; de kaart houdt zijn andere bronnen.",
+ "setup.fix.tr064.busy": "De box vroeg Lanloom om langzamer te vragen (HTTP 503); Lanloom wacht 1, dan 5, hooguit 15 minuten voordat het opnieuw vraagt. Dit is geen verkeerd wachtwoord. Komt het steeds terug, kijk dan in de box onder Systeem › Gebeurtenissen naar veel aanmeldingen en laat deze box door slechts één Lanloom lezen."
 }

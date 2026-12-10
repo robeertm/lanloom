@@ -8273,5 +8273,6 @@
  "setup.fix.tr064.capture_login_failed": "Der Schnittstellen-Port hat den Benutzer angenommen, aber die Weboberfläche der Box hat die Anmeldung abgelehnt. In der Box unter System › Benutzer prüfen, ob dieser Benutzer sich dort anmelden darf, und das Passwort neu eingeben.",
  "setup.fix.tr064.capture_blocked": "Die Box sperrt Anmeldungen an ihrer Weboberfläche nach Fehlversuchen für eine Weile. Ein paar Minuten warten und dann erneut testen.",
  "setup.fix.tr064.capture_unreachable": "Die Weboberfläche der Box antwortet nicht (Port 80, bei https 443), der Paketmitschnitt kann also nicht starten. Adresse dieser Verbindung prüfen oder den Haken beim Paketmitschnitt entfernen.",
- "setup.fix.tr064.capture_not_offered": "Diese Box bietet ihren Paketmitschnitt diesem Benutzer nicht an, oder ihr System blendet ihn aus (manche Provider-Fassungen tun das). Den Haken beim Paketmitschnitt entfernen; die Karte behält ihre anderen Quellen."
+ "setup.fix.tr064.capture_not_offered": "Diese Box bietet ihren Paketmitschnitt diesem Benutzer nicht an, oder ihr System blendet ihn aus (manche Provider-Fassungen tun das). Den Haken beim Paketmitschnitt entfernen; die Karte behält ihre anderen Quellen.",
+ "setup.fix.tr064.busy": "Die Box hat Lanloom gebeten, langsamer zu fragen (HTTP 503); Lanloom ruht 1, dann 5, höchstens 15 Minuten, bevor es wieder fragt. Das ist kein falsches Passwort. Kommt es immer wieder vor, in der Box unter System › Ereignisse nach vielen Anmeldungen sehen und die Box nur von einem Lanloom lesen lassen."
 }

@@ -8273,5 +8273,6 @@
  "setup.fix.tr064.capture_login_failed": "Le port d'interface a accepté l'utilisateur, mais l'interface web de la box a refusé la connexion. Dans la box, sous Système › Utilisateurs, vérifiez que cet utilisateur peut s'y connecter et saisissez à nouveau le mot de passe.",
  "setup.fix.tr064.capture_blocked": "Après des essais erronés, la box bloque un moment les connexions à son interface web. Attendez quelques minutes, puis testez à nouveau.",
  "setup.fix.tr064.capture_unreachable": "L'interface web de la box ne répond pas (port 80, ou 443 en https) : la capture de paquets ne peut donc pas démarrer. Vérifiez l'adresse de cette connexion ou décochez la capture de paquets.",
- "setup.fix.tr064.capture_not_offered": "Cette box ne propose pas sa capture de paquets à cet utilisateur, ou son système la masque (certaines versions d'opérateur le font). Décochez la capture de paquets ; la carte garde ses autres sources."
+ "setup.fix.tr064.capture_not_offered": "Cette box ne propose pas sa capture de paquets à cet utilisateur, ou son système la masque (certaines versions d'opérateur le font). Décochez la capture de paquets ; la carte garde ses autres sources.",
+ "setup.fix.tr064.busy": "La box a demandé à Lanloom de ralentir (HTTP 503) ; Lanloom se tait 1, puis 5, au plus 15 minutes avant de redemander. Ce n'est pas un mauvais mot de passe. Si cela se répète, regardez dans la box sous Système › Événements s'il y a beaucoup de connexions et ne laissez qu'un seul Lanloom lire cette box."
 }
