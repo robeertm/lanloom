@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.80.0] – 2026-12-10
+
 ### Added
 - Setup assistant: the step and the agreement to scan are kept on the server (admin only, `GET`/`PUT /api/setup/progress`), so a new browser session carries on where the last one stopped. The agreement counts only for exactly the networks it was given for (a changed choice asks again), nothing starts a scan by itself, and the note is deleted when the assistant is finished.
 - Update dialog: the release notes are shown as headings, paragraphs and lists instead of raw markup (drawn from text nodes only, nothing from the notes is ever treated as HTML), and a running update shows its stages with ticks: signature, download, self-test, trial start, backup, switch, health check and the renewal of the updater. The updater records the last stage it entered, so a failed run says where it stopped.
