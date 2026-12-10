@@ -135,6 +135,7 @@ DEPS_FRAME_S = 60.0
 # history of one entity, on request only (the sensor page)
 HISTORY_PER_MIN = 12
 HISTORY_FRESH_S = {"24h": 300.0, "7d": 1800.0, "30d": 3600.0}
+HISTORY_MAX_AGE_S = {"24h": 6 * 3600.0, "7d": 86400.0, "30d": 86400.0}   # an old answer is shown (with its age) up to this age
 HISTORY_SPAN_S = {"24h": 86400.0, "7d": 7 * 86400.0, "30d": 30 * 86400.0}
 MAX_HISTORY_POINTS = 50000
 MAX_HISTORY_CACHE = 64
@@ -330,6 +331,7 @@ class Hub:
                          "trace": deps.Budget(TRACE_PER_MIN, burst=2, mono=clock()),
                          "history": deps.Budget(HISTORY_PER_MIN, burst=4, mono=clock())}
         self._conn: _Conn | None = None       # the live connection (history on request goes over it)
+        self._history_jobs: dict = {}                # (entity, span, numeric) -> the one running fetch
         self._history: OrderedDict = OrderedDict()   # (entity, span) -> (monotonic time, result)
         self._trace_wanted: OrderedDict = OrderedDict()
         self._runs_job: dict | None = None    # the summary of failed runs being read (one reply per domain)
@@ -962,12 +964,46 @@ class Hub:
         key = (entity_id, span, bool(numeric))
         hit = self._history.get(key)
         if hit and mono - hit[0] < HISTORY_FRESH_S[span]:
-            return hit[1]
+            return dict(hit[1], age_s=round(mono - hit[0], 1))
+        if hit and mono - hit[0] >= HISTORY_MAX_AGE_S[span]:
+            self._history.pop(key, None)
+            hit = None
+        task = self._history_jobs.get(key)
+        if hit:
+            # an old answer is shown at once with its age; exactly one fetch renews it in the background
+            if task is None and self._conn is not None:
+                self._start_history_fetch(key, wall)
+            return dict(hit[1], age_s=round(mono - hit[0], 1))
+        if task is None:
+            if self._conn is None:
+                raise SourceError("source.hub.offline", "not connected")
+            if not self._budgets["history"].take(mono):
+                raise SourceError("source.hub.busy", "history budget used up")
+            task = self._start_history_fetch(key, wall, taken=True)
+        # a caller that leaves does not stop the fetch: it runs to its end and fills the cache
+        out = await asyncio.shield(task)
+        return dict(out, age_s=0.0)
+
+    def _start_history_fetch(self, key, wall, taken: bool = False):
+        mono = self._clock()
+        if not taken and not self._budgets["history"].take(mono):
+            return None
+        task = asyncio.ensure_future(self._fetch_history(key, wall))
+        self._history_jobs[key] = task
+
+        def done(t, key=key):
+            if self._history_jobs.get(key) is t:
+                self._history_jobs.pop(key, None)
+            if not t.cancelled():
+                t.exception()          # a failed renewal is never an unhandled error; the old answer stays
+        task.add_done_callback(done)
+        return task
+
+    async def _fetch_history(self, key, wall) -> dict:
+        entity_id, span, numeric = key
         conn = self._conn
         if conn is None:
             raise SourceError("source.hub.offline", "not connected")
-        if not self._budgets["history"].take(mono):
-            raise SourceError("source.hub.busy", "history budget used up")
         import datetime
         wall = time.time() if wall is None else wall
         start = datetime.datetime.fromtimestamp(wall - HISTORY_SPAN_S[span], datetime.timezone.utc).isoformat(timespec="seconds")
@@ -986,7 +1022,8 @@ class Hub:
                                       entity_ids=[entity_id], minimal_response=True, no_attributes=True,
                                       significant_changes_only=True)
             out["states"] = _state_changes((res or {}).get(entity_id) if isinstance(res, dict) else None)
-        self._history[key] = (mono, out)
+        self._history[key] = (self._clock(), out)
+        self._history.move_to_end(key)
         while len(self._history) > MAX_HISTORY_CACHE:
             self._history.popitem(last=False)
         return out

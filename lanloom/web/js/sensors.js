@@ -195,11 +195,12 @@
     const tip = h('div', { class: 'sn-tip', hidden: true });
     const legend = h('div', { class: 'sn-legend' });
     const msg = h('div', { class: 'msg' });
+    const note = h('div', { class: 'sn-note' });
     const factsEl = h('div', { class: 'sn-ent__facts' });
     chartWrap.append(canvas, tip);
     page.classList.add('sn-ent');
     page.append(h('a', { class: 'sn-back', href: '#/sensors/' + integ }, '← ' + t('sensors.back')), head,
-      h('div', { class: 'card sn-ent__card' }, h('div', { class: 'sn-ent__bar' }, rangeSeg, legend), msg, chartWrap, factsEl));
+      h('div', { class: 'card sn-ent__card' }, h('div', { class: 'sn-ent__bar' }, rangeSeg, legend), msg, chartWrap, note, factsEl));
     function drawSeg() {
       rangeSeg.replaceChildren(...RANGES.map(r => h('button', { class: 'sn-seg__btn' + (r === range ? ' is-active' : ''), type: 'button', role: 'tab', 'aria-selected': r === range ? 'true' : 'false',
         onclick: () => { range = r; store('ll-sensor-range', r); load(); } }, t('sensorview.range.' + r))));
@@ -222,12 +223,38 @@
       if (e.platform) rows.push([t('sensorview.integration'), e.platform]);
       factsEl.replaceChildren(LL.facts(rows));
     }
+    const VIEW_TIMEOUT_MS = 12000, SLOW_AFTER_MS = 4000;
+    let seq = 0, slowTimer = 0, dataRange = null;
+    function setNote(text, retry) {
+      note.replaceChildren();
+      note.hidden = !text;
+      if (!text) return;
+      note.append(h('span', { class: 'muted' }, text));
+      if (retry) note.append(h('button', { class: 'btn btn--ghost sn-retry', type: 'button', onclick: () => load() }, t('sensorview.retry')));
+    }
     async function load(quiet) {
       drawSeg();
+      const mine = ++seq;                                  // only the answer of the range chosen last is drawn
+      clearTimeout(slowTimer);
+      setNote('');
       if (!quiet) LL.msg(msg, t('sensorview.loading'), 'info');
-      try { data = await api('/api/hub/' + integ + '/entity/' + encodeURIComponent(eid) + '?range=' + range); LL.msg(msg, ''); }
-      catch (e) { LL.msg(msg, LL.errText(e), 'error'); return; }
-      if (!alive) return;
+      slowTimer = setTimeout(() => { if (mine === seq && alive) setNote(t('sensorview.slow')); }, SLOW_AFTER_MS);
+      let got;
+      try { got = await api('/api/hub/' + integ + '/entity/' + encodeURIComponent(eid) + '?range=' + range, { timeout: VIEW_TIMEOUT_MS }); }
+      catch (e) {
+        if (mine !== seq || !alive) return;
+        clearTimeout(slowTimer);
+        LL.msg(msg, '');
+        const calm = e && (e.timeout || e.key === 'hub.err.history' || e.key === 'hub.err.busy' || e.key === 'hub.err.offline');
+        if (data && dataRange !== range) { data = null; geom = null; const g = canvas.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); }
+        setNote(calm ? t('sensorview.slow_failed') : LL.errText(e), true);
+        return;
+      }
+      if (mine !== seq || !alive) return;
+      clearTimeout(slowTimer);
+      LL.msg(msg, '');
+      data = got; dataRange = range;
+      setNote(data.age_s ? t('sensorview.stale', { age: LL.fmtAge(data.age_s) }) : '');
       if (fw) fw.ok();
       drawHead(); drawFacts(); draw();
     }

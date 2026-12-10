@@ -191,6 +191,9 @@ def series(entity: dict, rng: str, state, ring: list, recorded: dict | None, now
     out = {"entity": entity, "range": rng, "kind": kind, "source": source, "start": round(t0, 1), "end": round(t1, 1),
            "summary": summary(kind, data, state)}
     out["points" if numeric else "segments"] = data
+    age = (recorded or {}).get("age_s") if rng != "1h" else None
+    if isinstance(age, (int, float)) and age >= 60:
+        out["age_s"] = int(age)       # an old answer of the hub, shown at once while it is renewed
     return out
 
 

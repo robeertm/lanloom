@@ -235,6 +235,8 @@ class HistHub(FakeHub):
                     {"start": WALL - 3600, "min": "x", "mean": 1, "max": 1}]
             return await self.send(writer, {"id": mid, "type": "result", "success": True, "result": {eid: rows}})
         if t == "history/history_during_period":
+            if getattr(self, "delay", 0):
+                await asyncio.sleep(self.delay)
             eid = msg["entity_ids"][0]
             rows = [{"s": "5", "lu": WALL - 5000}, {"s": "6", "lc": WALL - 4000}, {"state": "7", "last_changed": WALL - 3000}]
             return await self.send(writer, {"id": mid, "type": "result", "success": True, "result": {eid: rows}})
@@ -333,12 +335,13 @@ def test_history_answers_are_cached_until_they_go_stale():
         first = await hub.history("sensor.power", "7d", True, wall=WALL)
         n1 = len(srv.msgs)
         second = await hub.history("sensor.power", "7d", True, wall=WALL)
-        assert second is first and len(srv.msgs) == n1                           # the second call sends nothing
+        assert second == first and len(srv.msgs) == n1                           # the second call sends nothing
         clk.t += m.HISTORY_FRESH_S["7d"] - 1
         await hub.history("sensor.power", "7d", True, wall=WALL)
         assert len(srv.msgs) == n1
         clk.t += 2
-        await hub.history("sensor.power", "7d", True, wall=WALL)
+        await hub.history("sensor.power", "7d", True, wall=WALL)       # the old answer at once, renewed in the background
+        await asyncio.sleep(0.3)
         return n1, len(srv.msgs)
     n1, n2 = hist_run(body)
     assert n2 == 2 * n1
@@ -393,3 +396,41 @@ def test_history_row_parsers():
                          {"start": 5, "min": True, "mean": 1, "max": 1}, {"start": 1, "min": 1, "mean": None, "max": 1}, 3]) == \
         [[datetime.datetime(2026, 11, 16, 7, tzinfo=datetime.timezone.utc).timestamp(), 1.5, 2.5, 3.5], [1_800_000_000.0, 1.0, 2.0, 3.0]]
     assert m._stat_rows(None) == []
+
+
+def test_concurrent_requests_share_one_fetch_and_a_left_caller_still_fills_the_cache():
+    async def body(srv, hub, clk):
+        srv.delay = 0.3
+        a = asyncio.ensure_future(hub.history("sensor.e1", "24h", True, wall=WALL))
+        b = asyncio.ensure_future(hub.history("sensor.e1", "24h", True, wall=WALL))
+        await asyncio.sleep(0.05)
+        a.cancel()                                        # the browser gave up
+        res = await b
+        again = await hub.history("sensor.e1", "24h", True, wall=WALL)
+        return res, again, srv
+    res, again, srv = hist_run(body)
+    assert len(srv.of_type("history/history_during_period")) == 1 and res["states"] and again["age_s"] < 1
+
+
+def test_an_old_answer_is_shown_at_once_and_renewed_once_in_the_background():
+    async def body(srv, hub, clk):
+        await hub.history("sensor.e1", "24h", True, wall=WALL)
+        srv.delay = 0.3
+        clk.t += 400                                       # past the fresh time, within the longest age
+        first = await asyncio.wait_for(hub.history("sensor.e1", "24h", True, wall=WALL), 0.1)
+        second = await asyncio.wait_for(hub.history("sensor.e1", "24h", True, wall=WALL), 0.1)
+        await asyncio.sleep(0.5)
+        renewed = await hub.history("sensor.e1", "24h", True, wall=WALL)
+        return first, second, renewed, srv
+    first, second, renewed, srv = hist_run(body)
+    assert first["age_s"] == 400 and second["age_s"] == 400 and renewed["age_s"] < 1
+    assert len(srv.of_type("history/history_during_period")) == 2     # the first fetch and exactly one renewal
+
+
+def test_an_answer_older_than_the_longest_age_is_not_shown():
+    async def body(srv, hub, clk):
+        await hub.history("sensor.e1", "24h", True, wall=WALL)
+        clk.t += 6 * 3600 + 1
+        return await hub.history("sensor.e1", "24h", True, wall=WALL), srv
+    res, srv = hist_run(body)
+    assert res["age_s"] == 0 and len(srv.of_type("history/history_during_period")) == 2

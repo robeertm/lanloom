@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Sensor page: on a slow home-automation server the recorded course no longer shows "Loading" for 20 s and then an error. An older answer is shown at once (marked "As of … ago", kept for up to 6 h for 24 h and 24 h for 7 d / 30 d) while exactly one request renews it in the background; simultaneous requests for the same series share that one request and one budget token, and a request the browser gave up still fills the cache. After 4 s the page says calmly that the server is answering slowly, after 12 s it offers "Try again" (44 px touch target) instead of a raw error, and only the answer of the range chosen last is drawn. Budget, privacy filter and the hub message allow-list are unchanged.
+
 ## [1.78.1] – 2026-12-09
 
 1.77.0 and 1.78.0 below were not released on their own; they are part of this release.

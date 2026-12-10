@@ -116,3 +116,6 @@ a.hub-ents__name:hover { color: var(--ll-accent-text); text-decoration: underlin
   .sn-ent__card { padding: 12px; }
   .sn-seg__btn { padding: 6px 11px; }
 }
+.sn-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: var(--ll-fs-sm); }
+.sn-note[hidden] { display: none; }
+.sn-note .sn-retry { min-height: 44px; }
