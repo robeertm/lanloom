@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Phone layout: the one-time setup code command in the first-start notice now wraps instead of reaching past the card edge at 390 px.
+
 ## [1.78.1] – 2026-12-09
 
 1.77.0 and 1.78.0 below were not released on their own; they are part of this release.

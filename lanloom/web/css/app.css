@@ -98,6 +98,7 @@ input:focus, .select:focus, select.input:focus { outline: none; border-color: va
 .callout--warn { border-left-color: var(--ll-warn); }
 .callout--info { border-left-color: var(--ll-accent); }
 .cmd { display: block; background: var(--ll-pcb-board); color: var(--ll-text); border: 1px solid var(--ll-border); border-radius: var(--ll-radius-xs); padding: 8px 12px; overflow-x: auto; white-space: nowrap; font-size: var(--ll-fs-sm); }
+@media (max-width: 600px) { .callout .cmd { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: visible; } }
 .skeleton { height: 120px; border-radius: var(--ll-radius-md); background: linear-gradient(90deg, var(--ll-surface-2), var(--ll-surface-3), var(--ll-surface-2)); background-size: 200% 100%; animation: sk 1.4s infinite linear; }
 @keyframes sk { to { background-position: -200% 0; } }
 .empty-note { padding: 24px; text-align: center; color: var(--ll-text-3); border: 1px dashed var(--ll-border-strong); border-radius: var(--ll-radius-md); }
