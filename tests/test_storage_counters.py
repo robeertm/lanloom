@@ -72,7 +72,7 @@ def test_cleanup_removes_only_what_is_past_retention(tmp_path):
                    (now - 9000 + k, now - 8000 + k, "gentle", "[]", "done", 1))
     db.execute("INSERT INTO events(t, kind, data) VALUES(?,?,?)", (now - 50 * 86400, "dev_offline", "{}"))
     db.execute("INSERT INTO events(t, kind, data) VALUES(?,?,?)", (now - 10 * 86400, "dev_offline", "{}"))
-    c.reports.clock = lambda: now
+    c.reports.clock = c.reports.journal.clock = lambda: now          # the journal reads its own clock: freeze it too
     c.storage.clock = lambda: now
     st = c.storage.run(now)
     assert st["removed"]["paths"] == 2                               # hour -60 and day -40
