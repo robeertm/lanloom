@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.81.2] – 2026-12-12
+
+1.81.1 below was not released on its own; it is part of this release.
+
 ### Fixed
 - Image scan: the new Perl advisory CVE-2026-148636 (the Perl CPAN YAML reader taking quadratic time on a very long whitespace run), without a fixed package in the base distribution yet, is recorded as an exception that does not reach Lanloom; the release build no longer stops on it.
 
