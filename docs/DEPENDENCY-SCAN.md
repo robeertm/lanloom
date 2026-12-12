@@ -89,6 +89,7 @@ file (the build removes them, the self-test checks it). The full reason of each 
 | CVE-2026-95692 | libssl3t64, openssl, openssl-provider-legacy | not-reachable | 2027-02-23 |
 | CVE-2026-82560 | perl-base | not-reachable | 2027-02-23 |
 | CVE-2026-9538 | perl-base | not-reachable | 2027-02-23 |
+| CVE-2026-148636 | perl-base | not-reachable | 2027-03-12 |
 
 ## Running it yourself
 
