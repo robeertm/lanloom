@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.81.3] – 2026-12-13
+
 ### Fixed
 - Energy on a phone: the name and its actions (long in other languages) take a full row and the numbers sit in a row below, so the cost per hour no longer prints over "Use as whole home" / "Hide"; those actions and the segmented tabs of the hub views are now 44 px tall.
 - Overview: the "Online" tile now also counts devices that are switched off on purpose (36 online + 1 offline + 2 switched off = 39), so the tile adds up to the device count.
