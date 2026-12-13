@@ -17,7 +17,7 @@
   .mf-chip { height: 44px; max-width: none; overflow: visible; }      /* a chip that clips its own content cannot carry an invisible area; the filter bar scrolls sideways anyway */
   .ll-legend__flt, .ll-legend__all, .ll-legend__zone { margin-top: 0; margin-bottom: 0; }
   .ll-legend__item { min-height: 44px; }
-  .sn-seg__btn { min-height: 42px; }
+  .sn-seg__btn { min-height: 44px; }
   .icon-btn { min-width: 44px; min-height: 44px; }
   /* the buttons that close a sheet, dialog or panel are a fingertip in themselves (44 px), not only through an invisible area: a browser that does not count that area (WebKit in the walk) measured 40 px */
   .sheet__close, .modal__head .icon-btn, .detail__close, .rail__close, .ask__close, .pw-full__close, .nm-full__close, .pc-close, .plot-full__card .icon-btn { min-width: 44px; min-height: 44px; }
