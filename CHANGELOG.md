@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Energy on a phone: the cost per hour of a consumer no longer runs into the name next to it when the figure is wide (German and Dutch formats); the cost column now sizes to its content.
+- Automations on a phone (up to 430 px): the room and finding filters take the full row, so long labels in French and Spanish are no longer cut off.
+
 ## [1.81.2] – 2026-12-12
 
 1.81.1 below was not released on its own; it is part of this release.

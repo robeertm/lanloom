@@ -342,6 +342,9 @@ a.au-plan__name:hover { color: var(--ll-accent-text); }
   .au-rooms, .au-sides { grid-template-columns: minmax(0, 1fr); }
   .au-boardcard--page { padding: 12px; }
 }
+@media (max-width: 430px) {
+  .au-tools .select { flex: 1 1 100%; }      /* long labels ("Todas las habitaciones", "Toutes les pièces") do not fit in half a phone row */
+}
 
 /* effect chains (H6): a vertical stepper per chain - what started it, the automations and scripts, the device */
 .au-chaincard { padding: 16px 18px; }

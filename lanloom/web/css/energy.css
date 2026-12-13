@@ -105,9 +105,9 @@ a.en-lane-pad:hover .en-pad__name, a.en-lane-pad:focus .en-pad__name { text-deco
   .en-set__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 860px) {
-  .en-row { grid-template-columns: minmax(0, 1fr) 64px auto; grid-template-areas: "main mini w" "main cost co2"; row-gap: 2px; }
+  .en-row { grid-template-columns: minmax(0, 1fr) minmax(64px, auto) auto; grid-template-areas: "main mini w" "main cost co2"; row-gap: 2px; }
   .en-row__main { grid-area: main; }
-  .en-mini { grid-area: mini; width: 64px; }
+  .en-mini { grid-area: mini; width: 64px; justify-self: end; }
   .en-row__bar { display: none; }
   .en-row__w { grid-area: w; }
   .en-row__cost { grid-area: cost; }
