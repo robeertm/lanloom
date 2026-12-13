@@ -3852,6 +3852,7 @@
  "ov.kpi.online": "En línea",
  "ov.kpi.online.all": "todo responde",
  "ov.kpi.online.offline": "{n} sin conexión",
+ "ov.kpi.online.off": "{n, plural, one {# apagado} other {# apagados}}",
  "ov.kpi.paths": "Rutas de datos, 24 h",
  "ov.kpi.paths.none": "aún no hay rutas medidas",
  "ov.kpi.paths.sub": "hacia internet",

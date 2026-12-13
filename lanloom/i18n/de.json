@@ -3852,6 +3852,7 @@
  "ov.kpi.online": "Online",
  "ov.kpi.online.all": "alle antworten",
  "ov.kpi.online.offline": "{n} offline",
+ "ov.kpi.online.off": "{n} ausgeschaltet",
  "ov.kpi.paths": "Datenwege, 24 h",
  "ov.kpi.paths.none": "noch keine gemessenen Wege",
  "ov.kpi.paths.sub": "ins Internet",

@@ -3852,6 +3852,7 @@
  "ov.kpi.online": "En ligne",
  "ov.kpi.online.all": "tout répond",
  "ov.kpi.online.offline": "{n} hors ligne",
+ "ov.kpi.online.off": "{n, plural, one {# éteint} other {# éteints}}",
  "ov.kpi.paths": "Chemins de données, 24 h",
  "ov.kpi.paths.none": "aucun chemin mesuré pour l'instant",
  "ov.kpi.paths.sub": "vers internet",

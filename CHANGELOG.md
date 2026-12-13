@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 - Energy on a phone: the cost per hour of a consumer no longer runs into the name next to it when the figure is wide (German and Dutch formats); the cost column now sizes to its content.
+- Overview: the "Online" tile now also counts devices that are switched off on purpose (36 online + 1 offline + 2 switched off = 39), so the tile adds up to the device count.
 - Automations on a phone (up to 430 px): the room and finding filters take the full row, so long labels in French and Spanish are no longer cut off.
 
 ## [1.81.2] – 2026-12-12
@@ -393,6 +394,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Counter check: with a router that exports a flow only when its connection ends (no active timeout), the nightly report showed the *Internet uplink vs. NetFlow* comparison as "not counted" (0 %) for the hours a long connection was open and as "counted twice" (several hundred %) for the hour it ended, although the day added up. Flow bytes are booked when the record arrives, so a single hour cannot be compared fairly. The uplink comparison is now judged on the rolling sum of the last 24 hours, quiet hours included; the hourly ratios stay visible, an hour that is off while the day adds up is marked *24 h ok*, and the nightly report raises one point with the day ratio only when the day is off. The hint texts no longer lead with "two exporters" where it does not fit. Available in all six languages.
 - Overview: with seven summary tiles the last one no longer stands alone under a row of six. Seven tiles share one row on wide screens; where the grid has fewer columns, a tile left alone in the last row spans it, so edges stay flush on desktop, tablet and phone.
 - Selection lists that were drawn with the browser's own look (the update channel, the firewall, forwarding and virtualization pickers) now use the same dark-aware field and arrow as every other selection field; in the dark theme the update channel list was a flat grey box.
+- Overview: the "Online" tile now also counts devices that are switched off on purpose (36 online + 1 offline + 2 switched off = 39), so the tile adds up to the device count.
 - Automations on a phone: the three filter lists sit two per row, so "All rooms" and "Any finding or none" are no longer cut off at 16 px text.
 - Local AI setup: a cancelled or refused setup-code request is shown as a message in the card instead of failing silently.
 

@@ -33,7 +33,7 @@
   LL.registerOverviewTile({ id: 'devices', order: 10, render: d => tile('devices', t('ov.kpi.devices'), LL.fmtNum(d.devices.total, 0),
     d.devices.hidden ? t('ov.kpi.devices.hidden', { n: d.devices.hidden }) : t('ov.kpi.devices.sub'), '#/devices') });
   LL.registerOverviewTile({ id: 'online', order: 20, render: d => tile('online', t('ov.kpi.online'), LL.fmtNum(d.devices.online, 0),
-    d.devices.offline ? t('ov.kpi.online.offline', { n: d.devices.offline }) : t('ov.kpi.online.all'), d.devices.offline ? '#/devices?show=offline' : '#/devices',
+    [d.devices.offline ? t('ov.kpi.online.offline', { n: d.devices.offline }) : '', d.devices.off ? t('ov.kpi.online.off', { n: d.devices.off }) : ''].filter(Boolean).join(' · ') || t('ov.kpi.online.all'), d.devices.offline ? '#/devices?show=offline' : '#/devices',
     d.devices.offline ? 'warn' : '') });
   LL.registerOverviewTile({ id: 'new', order: 30, render: d => tile('new', t('ov.kpi.new'), LL.fmtNum(d.devices.new, 0),
     d.devices.new ? t('ov.kpi.new.sub') : t('ov.kpi.new.none'), '#/devices?show=new', d.devices.new ? 'info' : '') });

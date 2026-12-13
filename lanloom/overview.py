@@ -310,7 +310,8 @@ class Overview:
         return {
             "t": round(now, 3),
             "devices": {"total": len(shown), "online": sum(1 for d in shown if d["status"] == "up"),
-                        "offline": sum(1 for d in shown if d["status"] == "down"), "new": len(new), "unsure": len(unsure),
+                        "offline": sum(1 for d in shown if d["status"] == "down"),
+                        "off": sum(1 for d in shown if d["status"] == "off"), "new": len(new), "unsure": len(unsure),
                         "hidden": len(devs) - len(shown)},
             "sources": {"total": len(active), "fresh": fresh,
                         "stale": sum(1 for s in active if s["state"] in ("stale", "failed")),

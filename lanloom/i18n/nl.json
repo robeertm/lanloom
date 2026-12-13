@@ -3852,6 +3852,7 @@
  "ov.kpi.online": "Online",
  "ov.kpi.online.all": "alles antwoordt",
  "ov.kpi.online.offline": "{n} offline",
+ "ov.kpi.online.off": "{n} uitgeschakeld",
  "ov.kpi.paths": "Datapaden, 24 u",
  "ov.kpi.paths.none": "nog geen gemeten paden",
  "ov.kpi.paths.sub": "naar internet",
