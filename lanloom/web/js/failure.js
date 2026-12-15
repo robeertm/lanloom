@@ -304,7 +304,7 @@
     const fresh = !note;
     if (fresh) note = h('section', { class: 'fc-outage', role: 'status', 'aria-label': t('fail.out.label') });
     const c = o.counts;
-    const text = [t('fail.out.down', { names: rootNames(roots), n: roots.length }), t('fail.out.affected', { n: c.total })];
+    const text = [t('fail.out.down', { names: rootNames(roots), n: roots.length }), t('fail.out.affected', { n: c.total, sure: c.sure, likely: c.likely })];
     if (c.automations) text.push(t('fail.out.autos', { n: c.automations }));
     note.replaceChildren(
       h('span', { class: 'fc-outage__icon', 'aria-hidden': 'true' }),

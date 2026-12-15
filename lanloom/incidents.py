@@ -842,20 +842,28 @@ def _short(i: dict) -> dict:
 
 
 def _note(core, now: float) -> list:
+    from .failure import Failure
     """Noteworthy list of the start page: an open incident that took other parts with it (a single device that is down is
     already a line of its own there)."""
     inc = getattr(core, "incidents", None)
     if inc is None:
         return []
     out = []
+    live = {}
+    try:        # the same count the outage banner uses, so both name the same number for the same outage
+        live = {o["id"]: o["counts"] for o in core.failure.outages()["outages"] if o.get("counts")}
+    except Exception:
+        live = {}
     for i in inc.open_faults(now):
         n = i["counts"]["members"]
         if not n:
             continue
+        c = live.get(i["root"].get("id"))
+        cv = Failure.count_vars(c) if c and c["total"] else {"n": n, "sure": i["counts"]["sure"], "likely": i["counts"]["likely"]}
         guess = not i["root"].get("observed", True)
         out.append({"id": "inc:" + i["id"], "level": "danger" if i["root"].get("kind") in ("router", "switch") else "warn",
                     "key": "ov.note.incident_guess" if guess else "ov.note.incident_open", "sub": "ov.note.incident_open.sub",
-                    "vars": {"name": i["root"]["title"] or i["root"]["id"], "n": n, "age_dur": int(now - i["start"])},
+                    "vars": dict(cv, name=i["root"]["title"] or i["root"]["id"], age_dur=int(now - i["start"])),
                     "link": "#/incidents/" + i["id"]})
     return out
 

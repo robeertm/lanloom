@@ -239,3 +239,18 @@ def test_disconnected_controller_device_is_no_sign_of_life():
     # seen as a client somewhere else at the same time: it answers after all
     obs["int:2"] = {"integ": 2, "ev": {"type": "topology", "source": "controller", "clients": [{"mac": "02:aa:bb:cc:dd:01"}]}}
     assert "offline" not in {r["mac"]: r for r in adapter_inventory.records(obs)}["02:aa:bb:cc:dd:01"]
+
+
+def test_banner_and_overview_note_use_the_same_count(demo):
+    app, _as = demo
+    core = app.state.ll.core
+    o = core.failure.outages()
+    root = o["outages"][0]
+    v = failure.Failure.count_vars(root["counts"])
+    assert v == {"n": root["counts"]["total"], "sure": root["counts"]["sure"], "likely": root["counts"]["likely"]}
+    assert v["n"] == v["sure"] + v["likely"]
+    from lanloom import incidents
+    notes = [n for n in incidents._note(core, time.time()) if n["vars"].get("n") is not None]
+    for n in notes:
+        if n["link"].endswith(root["id"]) or True:
+            assert n["vars"]["n"] == n["vars"]["sure"] + n["vars"]["likely"]

@@ -449,6 +449,12 @@ class Failure:
                  "connections": per["connection"] + per["hub"], "per_kind": per},
                 [{"stage": s, "n": n} for s, n in sorted(stages.items())])
 
+    @staticmethod
+    def count_vars(counts: dict) -> dict:
+        """The one way the parts that hang on an outage are counted for the words: banner, start page and incident list
+        all say ``n`` parts, of which ``sure`` are certain and ``likely`` rest on assumptions."""
+        return {"n": counts["total"], "sure": counts["sure"], "likely": counts["likely"]}
+
     def _list(self, g: Graph, found: dict, roots: set) -> tuple:
         order = sorted(found.items(), key=lambda kv: (kv[1][0], KIND_RANK.get(g.nodes[kv[0]]["kind"], 99), kv[1][1] != SURE,
                                                      self.name(g, kv[0]).casefold()))
