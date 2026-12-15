@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.81.4] – 2026-12-15
+
 ### Fixed
 - Outage counts agree: the network banner and the "is down, n parts hang on it" line on the Overview now use one counting function and both say how many of the parts are sure and how many rest on assumptions (for example "14 parts depend on it (3 sure, 11 assumed)"), in all six languages.
 
