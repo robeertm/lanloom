@@ -168,6 +168,17 @@
     return s.slice(0, lo).replace(/[\s·,;:\-–—/]+$/, '') + ELL;
   }
 
+  // A device name that does not fit keeps its end: "Access point garden" and "Access point upstairs" differ only there, so the cut
+  // goes into the middle ("Access p…garden") instead of after the shared first words.
+  function fitTitle(f, s, max) {
+    s = String(s == null ? '' : s);
+    if (!s || max <= 4 || textWidth(f, s) <= max || s.length < 14) return fitText(f, s, max);
+    const word = s.split(/\s+/).pop(), tail = word.length >= 4 && word.length < s.length ? word.slice(-Math.min(word.length, 7)) : s.slice(-6);
+    let lo = 0, hi = s.length - tail.length;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (textWidth(f, s.slice(0, m).trimEnd() + ELL + tail) <= max) lo = m; else hi = m - 1; }
+    return lo >= 4 ? s.slice(0, lo).trimEnd() + ELL + tail : fitText(f, s, max);
+  }
+
   // ------------------------------------------------------------------ shared routing worker
   let worker = null, jobNo = 0;
   const waiting = new Map();
@@ -550,7 +561,7 @@
     }
     fitTile(e, f) {
       const c = e.data;
-      e.title.textContent = fitText(f.title, c.title || '', f.wTitle - SAFETY);
+      e.title.textContent = fitTitle(f.title, c.title || '', f.wTitle - SAFETY);
       e.sub.textContent = fitText(f.sub, c.subtitle || '', f.wSub - SAFETY);
       e.metricFull = c.metric == null ? '' : localiseMetric(String(c.metric), this.locale);
       this.fitMeta(e, f);

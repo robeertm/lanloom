@@ -121,7 +121,7 @@
     });
     return h('div', { class: 'inc-cal' },
       h('div', { class: 'inc-cal__months', style: 'grid-template-columns:repeat(' + weeks + ',1fr)', 'aria-hidden': 'true' }, months),
-      h('div', { class: 'inc-cal__grid', style: 'grid-template-columns:repeat(' + weeks + ',1fr)', role: 'group', 'aria-label': t('inc.cal.title') }, cells),
+      h('div', { class: 'inc-cal__grid', style: 'grid-template-columns:repeat(' + weeks + ',1fr)', role: 'group', 'data-layout-ok': 'a calendar grid of 90 days: cells stay small, the hit area is made by handy.js around each', 'aria-label': t('inc.cal.title') }, cells),
       h('div', { class: 'inc-scale muted', 'aria-hidden': 'true' }, t('inc.scale.less'), [0, 1, 2, 3, 4].map(l => h('span', { class: 'inc-cal__cell lv' + l })), t('inc.scale.more'),
         h('span', { class: 'inc-cal__cell is-maint' }), t('inc.kind.maintenance')));
   }

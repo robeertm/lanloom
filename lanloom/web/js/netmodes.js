@@ -67,7 +67,7 @@
 
   // the switch: four links, the current one marked (aria-current), the look of the other segmented switches
   LL.netModes = function (active) {
-    return h('nav', { class: 'seg nm-seg', 'aria-label': t('nm.label') }, MODES.map(([k, href, label]) =>
+    return h('nav', { class: 'seg nm-seg', 'data-layout-ok': 'a group of switches, not one of the cards of the filter bar next to it', 'aria-label': t('nm.label') }, MODES.map(([k, href, label]) =>
       h('a', { href, class: 'seg__btn' + (k === active ? ' is-active' : ''), 'aria-current': k === active ? 'page' : null }, t(label))));
   };
 

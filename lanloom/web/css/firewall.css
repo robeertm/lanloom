@@ -442,7 +442,7 @@
   .zf-zones__list { grid-template-columns: 1fr; }
   .zf-net__pick { margin-left: 0; width: 100%; min-height: 44px; }
   .zf-rule__tools { justify-content: flex-start; }
-  .zf-rule__tools .btn { min-height: 40px; }
+  .zf-rule__tools .btn { min-height: 44px; }
 }
 
 /* switch ports in the editor (js/portconf.js) */
@@ -480,5 +480,5 @@
 @media (max-width: 640px) {
   .ws-pick__row { flex-wrap: wrap; }
   .ws-pick__why { max-width: none; text-align: left; }
-  .ws-pick__row .btn { min-height: 40px; }
+  .ws-pick__row .btn { min-height: 44px; }
 }

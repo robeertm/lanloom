@@ -28,7 +28,7 @@
   .btn-row > .btn { max-width: 100%; white-space: normal; text-align: center; }      /* a label longer than the card (a long language) breaks into two lines inside its button */
   .link-btn, .ver-foot__link { min-height: 44px; display: inline-flex; align-items: center; }
   .pf-row { grid-template-columns: repeat(var(--pf-cols, 8), 44px); overflow-x: auto; padding-bottom: 2px; }      /* a port is 44 px wide; a long row scrolls sideways like the switch front does */
-  .fw-cell { height: 40px; }
+  .fw-cell { height: 44px; }
   .pf-bands, .pf-band { max-width: 100%; }           /* a stacked port plate: the bands stay inside the plate, the rows scroll sideways inside them (data-swipe) */
   summary, details > summary, .rail__body details.keep > summary, .ov-card > details > summary, .nt-form summary { min-height: 44px; align-items: center; }
   .ct-row, a.sn-row { min-height: 44px; }
@@ -60,6 +60,21 @@
   .pw-selchip__x { width: 44px; height: 32px; margin: -4px 0; border-radius: var(--ll-radius-pill); }
   /* links of the device card that are a line of text: a fingertip high */
   a.conn__peer, .talk__more { display: inline-flex; align-items: center; min-height: 44px; }
+
+  /* ---------------------------------------------------------------- H22: controls the layout checker measured below 44 px (their own box, not an invisible area) */
+  .mf-chip { min-width: 44px; justify-content: center; }
+  .en-act { min-width: 44px; justify-content: center; }
+  a.ll-tz { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
+  .map-filter .nm-seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }      /* four modes make two even rows, never three and one alone */
+  .map-filter .nm-seg .seg__btn { justify-content: center; }
+  .map-filter .nm-seg > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  a.rs-layer__weak, .rs-crumb a { display: inline-flex; align-items: center; min-height: 44px; }
+  .cr-point a { min-height: 44px; box-sizing: border-box; }
+  a.rs-weak__name, a.inv-title, a.rp-item__open { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  a.inv-title { display: flex; }
+  .rs-slider { height: 44px; }
+  .ex-file { min-height: 44px; box-sizing: border-box; }
+  .cr-vitals > :last-child:nth-child(odd), .fw-tiles > :last-child:nth-child(odd) { grid-column: 1 / -1; }      /* an odd card closes the row instead of standing half alone */
 
   /* ---------------------------------------------------------------- keyboard guard (js/handy.js): the layer around the field follows the visible area */
   .ll-kb-layer { top: var(--ll-vvt, 0px) !important; bottom: auto !important; height: var(--ll-vvh, 100%) !important; max-height: var(--ll-vvh, 100%) !important; }

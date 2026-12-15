@@ -347,7 +347,7 @@
   .cr-ev__time { min-width: 0; width: 100%; }
   .cr-chain__progress { grid-template-columns: minmax(0, 1fr) auto; }
   .cr-chain__progress .chip { grid-column: 1 / -1; justify-self: start; }
-  .cr-chain__acts .btn, .cr-chain__restore .btn, .cr-chain--ignored .btn, .cr-chain__side .btn { min-height: 40px; }
+  .cr-chain__acts .btn, .cr-chain__restore .btn, .cr-chain--ignored .btn, .cr-chain__side .btn { min-height: 44px; }
   .cr-chain__side { margin-left: 0; justify-content: flex-start; }
   .cr-hist__stats { gap: 28px; }
   .cr-point a { flex-wrap: wrap; }

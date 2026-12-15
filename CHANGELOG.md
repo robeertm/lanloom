@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Phone: the remaining controls below 44 px are real fingertips now (filter chips, firewall cells, control-room buttons, resilience and inventory links, report "Open", slider, file field, energy "Hide"); a lone last card in the vitals and firewall tiles spans the row instead of standing half alone. Map end marks and the incident calendar keep their small cells, with a stated reason.
+
 ## [1.81.4] – 2026-12-15
 
 ### Fixed

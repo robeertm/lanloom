@@ -228,7 +228,7 @@
       this.edgeOverTiles = this.o.edgeOverTiles !== false;   // false: an edge mark that finds no free spot is dropped instead of covering a tile
       this.t = (k, v) => { const r = typeof host.t === 'function' ? host.t(k, v) : null; return r == null || r === k ? fill(STRINGS[k] || k, v) : r; };
       this.marks = new Map(); this._lz = 0; this._lt = 0; this._base = null;
-      const layer = this.el = document.createElement('div'); layer.className = this.cls('layer');
+      const layer = this.el = document.createElement('div'); layer.className = this.cls('layer'); layer.setAttribute('data-layout-ok', 'end marks sit on the traces of the map and give way to each other; the whole label is the target, a bigger one would cover the next');
       layer.innerHTML = `<div class="${this.cls('ends')}"></div><div class="${this.cls('edges')}"></div>`;
       this.elEnds = layer.firstChild; this.elEdges = layer.lastChild;
       const pop = this.pop = document.createElement('div'); pop.className = this.cls('list'); pop.hidden = true; pop.setAttribute('role', 'dialog');
