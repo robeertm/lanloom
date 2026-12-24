@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Image scan: six new advisories in the base distribution without a fixed package yet (two Perl Module::Load flaws, three SQLite flaws in the FTS5 search and the command-line shell, one OpenSSL certificate-chain slowdown) are recorded as exceptions with their reasons and a review date; they turned the image scan of the release train 1.82.0 red. The OpenSSL one is kept as waiting for a fix, not as unreachable.
+
 ## [1.82.1] – 2026-12-24
 
 1.82.0 below was not released on its own; it is part of this release.

@@ -60,6 +60,7 @@ All of them are operating system packages of the base image without a fixed pack
 the checked date). None of them reaches Lanloom: it starts no external programs, has no native code of its own, its
 containers run as an unprivileged user with no-new-privileges, and the image carries no set-user-ID or set-group-ID
 file (the build removes them, the self-test checks it). The full reason of each entry is in the policy file.
+The one entry of kind `must-wait` (CVE-2026-120664, an OpenSSL certificate-chain slowdown) is not claimed to be unreachable: it can at most slow down one probe of a network device with a self-signed certificate, and it goes as soon as the base distribution ships the fix.
 
 | Advisory | Packages | Kind | Review by |
 |---|---|---|---|
@@ -90,6 +91,12 @@ file (the build removes them, the self-test checks it). The full reason of each 
 | CVE-2026-82560 | perl-base | not-reachable | 2027-02-23 |
 | CVE-2026-9538 | perl-base | not-reachable | 2027-02-23 |
 | CVE-2026-148636 | perl-base | not-reachable | 2027-03-12 |
+| CVE-2026-151128 | perl-base | not-reachable | 2027-03-24 |
+| CVE-2026-151129 | perl-base | not-reachable | 2027-03-24 |
+| CVE-2026-119586 | libsqlite3-0 | not-reachable | 2027-03-24 |
+| CVE-2026-154739 | libsqlite3-0 | not-reachable | 2027-03-24 |
+| CVE-2026-154740 | libsqlite3-0 | not-reachable | 2027-03-24 |
+| CVE-2026-120664 | libssl3t64, openssl, openssl-provider-legacy | must-wait | 2027-03-24 |
 
 ## Running it yourself
 
