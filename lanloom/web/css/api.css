@@ -9,6 +9,7 @@
 .api-evs { display: flex; flex-wrap: wrap; gap: 4px; }
 .api-ev { font-size: var(--ll-fs-xs); background: var(--ll-surface-3); color: var(--ll-text-2); }
 .api-table .api-cell--when .chip { white-space: nowrap; }
+.api-table .acc-row .chip { white-space: nowrap; flex: none; }      /* a status word never breaks inside the pill (the shared .acc-row .chip lets it wrap) */
 .api-ip { font-size: var(--ll-fs-xs); }
 .api-acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .api-nohttps { margin-left: 6px; height: 18px; font-size: 10px; }

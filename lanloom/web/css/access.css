@@ -45,7 +45,8 @@
 .choice-card:focus-visible { outline: 2px solid var(--ll-focus); outline-offset: 2px; }
 
 /* account */
-.tfa-row { padding: 10px 0; border-top: 1px solid var(--ll-border); }
+.tfa-row { padding: 10px 0; border-top: 1px solid var(--ll-border); flex-wrap: wrap; }
+.tfa-row > .btn { flex: none; }
 .tfa-row > div { min-width: 0; }
 
 /* tables that turn into cards on a phone */
@@ -104,6 +105,9 @@
   .acc-menu__list { right: 0; }
   .link-box__row { flex-direction: column; }
   .audit-filters .select { flex: 1 1 45%; }
+}
+@media (max-width: 480px) {
+  .audit-filters .select { flex: 1 1 100%; }      /* "Gesamter Zeitraum" / "Jedes Ergebnis" fit whole on a phone */
 }
 /* the sections of the settings break into a second line when they do not fit (no hidden scroll, no cut-off last tab: lanloom#10); every row
    stretches over the whole width, so the rows end flush instead of leaving a half-empty last row. A phone shows one row that swipes sideways, its edge fading. */
