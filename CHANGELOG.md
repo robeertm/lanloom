@@ -5,8 +5,8 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- Wide screens (2000 px and up): explanatory paragraphs and field hints in Settings are capped at about 60 characters per line (about 75 to 85 characters of text), including plain paragraphs and definition lists in cards,, with balanced last lines, instead of running 100 to 140 characters across the card.
 - Board: port and wireless labels now move together with the tiles and traces while the board scrolls. Before, they were placed again by script at most every 90 ms and stood still in between, so they jumped behind the board like a slideshow; their layer now lies on the board itself, and they are only placed again once the scroll has come to rest. The traffic dots follow a new scroll position in the next frame instead of waiting for the next animation frame of the budget (#49).
-- Wide screens (2000 px and up): explanatory paragraphs and field hints in Settings are capped at about 70 characters per line, with balanced last lines, instead of running 100 to 140 characters across the card.
 
 ## [1.82.2] – 2026-12-24
 

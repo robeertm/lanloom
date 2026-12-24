@@ -25,7 +25,7 @@ code { font-family: var(--ll-font-mono); font-size: .92em; }
 .lead { color: var(--ll-text-2); font-size: var(--ll-fs-lg); max-width: 62ch; }
 .fineprint { color: var(--ll-text-3); font-size: var(--ll-fs-sm); max-width: 70ch; }
 /* explanatory paragraphs stay readable on a wide screen (about 90 characters at most per line, W23) and avoid a lonely last word */
-p.muted, p.field__hint, div.field__hint { max-width: 70ch; text-wrap: pretty; }
+p.muted, p.field__hint, div.field__hint, .card p, .card dd { max-width: 60ch; text-wrap: pretty; }
 .truncate { max-width: 220px; overflow-wrap: anywhere; }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stack { display: flex; flex-direction: column; gap: var(--ll-space-4); }
