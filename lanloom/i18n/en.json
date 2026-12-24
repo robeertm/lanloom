@@ -8275,5 +8275,13 @@
  "setup.fix.tr064.capture_blocked": "The box locks sign-ins to its web interface for a while after wrong tries. Wait a few minutes, then test again.",
  "setup.fix.tr064.capture_unreachable": "The box's web interface does not answer (port 80, or 443 for https), so the packet capture cannot start. Check the address of this connection, or untick the packet capture.",
  "setup.fix.tr064.capture_not_offered": "This box does not offer its packet capture to this user, or its system hides it (some provider versions do). Untick the packet capture; the map keeps its other sources.",
- "setup.fix.tr064.busy": "The box asked Lanloom to slow down (HTTP 503) and Lanloom stays quiet for 1, then 5, then at most 15 minutes before it asks again; this is not a wrong password. If it keeps happening, look in the box at System › Event log for many sign-ins, and let only one Lanloom read this box."
+ "setup.fix.tr064.busy": "The box asked Lanloom to slow down (HTTP 503) and Lanloom stays quiet for 1, then 5, then at most 15 minutes before it asks again; this is not a wrong password. If it keeps happening, look in the box at System › Event log for many sign-ins, and let only one Lanloom read this box.",
+ "map.empty.steps": "Three steps to a full map",
+ "map.empty.s1.title": "1. Find your devices",
+ "map.empty.s1.text": "Lanloom looks at your network and lists everything that answers.",
+ "map.empty.s2.title": "2. Connect your systems",
+ "map.empty.s2.text": "Connect your router, wireless network or home-automation hub in the settings to get names, signal strength and automations.",
+ "map.empty.s3.title": "3. Then the map fills itself",
+ "map.empty.s3.text": "Devices and lines appear on the map, and the overview shows health, outages and energy. This page then disappears.",
+ "map.empty.connect": "Open connections"
 }

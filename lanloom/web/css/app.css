@@ -553,3 +553,12 @@ input:focus, .select:focus, select.input:focus { outline: none; border-color: va
   .mqo-table th:nth-child(1) { width: 58%; } .mqo-table th:nth-child(2) { width: 42%; }
   .mqo-table td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
 }
+
+/* first start: three steps under the empty-state heading (theme variables only) */
+.empty-state--steps, .ov-empty { max-width: 560px; }
+.empty-steps { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; width: 100%; text-align: left; }
+.empty-steps__item { display: flex; gap: 12px; align-items: flex-start; }
+.empty-steps__n { flex: 0 0 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; background: var(--ll-surface-2, var(--ll-surface)); border: 1px solid var(--ll-border); }
+.empty-steps__body { display: flex; flex-direction: column; gap: 6px; min-width: 0; align-items: flex-start; }
+.empty-steps__body p { margin: 0; }
+.empty-steps__body .btn { min-height: 44px; }

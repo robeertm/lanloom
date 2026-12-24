@@ -486,9 +486,19 @@
     };
   }
 
+  // The empty first start: three calm steps (scan, connect, what follows) with links into the settings; gone as soon as data exists.
+  LL.emptySteps = function () {
+    const admin = LL.can('admin');
+    const step = (n, title, text, link) => h('li', { class: 'empty-steps__item' }, h('span', { class: 'empty-steps__n', 'aria-hidden': 'true' }, String(n)),
+      h('div', { class: 'empty-steps__body' }, h('strong', {}, title), h('p', { class: 'muted' }, text), link || null));
+    return h('ol', { class: 'empty-steps', 'aria-label': t('map.empty.steps') },
+      step(1, t('map.empty.s1.title'), t('map.empty.s1.text'), admin ? h('a', { class: 'btn btn--primary', href: '#/settings' }, t('map.empty.action')) : null),
+      step(2, t('map.empty.s2.title'), t('map.empty.s2.text'), admin ? h('a', { class: 'btn', href: '#/settings' }, t('map.empty.connect')) : null),
+      step(3, t('map.empty.s3.title'), t('map.empty.s3.text')));
+  };
   function emptyState() {
-    return h('div', { class: 'empty-state' }, h('div', { class: 'empty-state__art' }, LL.logo(56)), h('h2', {}, t('map.empty.title')),
-      h('p', { class: 'muted' }, t(LL.can('admin') ? 'map.empty.text' : 'map.empty.text_viewer')), LL.can('admin') ? h('a', { class: 'btn btn--primary', href: '#/settings' }, t('map.empty.action')) : null);
+    return h('div', { class: 'empty-state empty-state--steps' }, h('div', { class: 'empty-state__art' }, LL.logo(56)), h('h2', {}, t('map.empty.title')),
+      h('p', { class: 'muted' }, t(LL.can('admin') ? 'map.empty.text' : 'map.empty.text_viewer')), LL.can('admin') ? LL.emptySteps() : null);
   }
 
   // ------------------------------------------------------------------ detail panel

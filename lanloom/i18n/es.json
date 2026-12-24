@@ -8275,5 +8275,13 @@
  "setup.fix.tr064.capture_blocked": "Tras intentos fallidos la caja bloquea durante un tiempo los inicios de sesión en su interfaz web. Espera unos minutos y vuelve a probar.",
  "setup.fix.tr064.capture_unreachable": "La interfaz web de la caja no responde (puerto 80, o 443 con https), así que la captura de paquetes no puede empezar. Comprueba la dirección de esta conexión o desmarca la captura de paquetes.",
  "setup.fix.tr064.capture_not_offered": "Esta caja no ofrece su captura de paquetes a este usuario, o su sistema la oculta (algunas versiones de operador lo hacen). Desmarca la captura de paquetes; el mapa conserva sus otras fuentes.",
- "setup.fix.tr064.busy": "La caja pidió a Lanloom que fuera más despacio (HTTP 503); Lanloom espera 1, luego 5 y como máximo 15 minutos antes de volver a preguntar. No es una contraseña incorrecta. Si se repite, mira en la caja en Sistema › Eventos si hay muchos inicios de sesión y deja que solo un Lanloom lea esta caja."
+ "setup.fix.tr064.busy": "La caja pidió a Lanloom que fuera más despacio (HTTP 503); Lanloom espera 1, luego 5 y como máximo 15 minutos antes de volver a preguntar. No es una contraseña incorrecta. Si se repite, mira en la caja en Sistema › Eventos si hay muchos inicios de sesión y deja que solo un Lanloom lea esta caja.",
+ "map.empty.steps": "Tres pasos hacia un mapa lleno",
+ "map.empty.s1.title": "1. Encontrar tus dispositivos",
+ "map.empty.s1.text": "Lanloom examina tu red y lista todo lo que responde.",
+ "map.empty.s2.title": "2. Conectar tus sistemas",
+ "map.empty.s2.text": "Conecta en los ajustes tu router, tu red inalámbrica o tu central domótica para obtener nombres, intensidad de señal y automatizaciones.",
+ "map.empty.s3.title": "3. Después el mapa se llena",
+ "map.empty.s3.text": "Dispositivos y líneas aparecen en el mapa y el resumen muestra estado, cortes y energía. Esta página desaparece entonces.",
+ "map.empty.connect": "Abrir conexiones"
 }

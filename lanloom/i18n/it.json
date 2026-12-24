@@ -8275,5 +8275,13 @@
  "setup.fix.tr064.capture_blocked": "Dopo tentativi errati la box blocca per un po' gli accessi alla sua interfaccia web. Attendi qualche minuto e riprova.",
  "setup.fix.tr064.capture_unreachable": "L'interfaccia web della box non risponde (porta 80, o 443 con https), quindi la cattura dei pacchetti non può partire. Controlla l'indirizzo di questo collegamento o togli la spunta alla cattura dei pacchetti.",
  "setup.fix.tr064.capture_not_offered": "Questa box non offre la cattura dei pacchetti a questo utente, o il suo sistema la nasconde (alcune versioni dei provider lo fanno). Togli la spunta alla cattura dei pacchetti; la mappa mantiene le altre fonti.",
- "setup.fix.tr064.busy": "La box ha chiesto a Lanloom di rallentare (HTTP 503); Lanloom resta in silenzio 1, poi 5, al massimo 15 minuti prima di chiedere di nuovo. Non è una password sbagliata. Se si ripete, guarda nella box in Sistema › Eventi se ci sono molti accessi e fai leggere questa box a un solo Lanloom."
+ "setup.fix.tr064.busy": "La box ha chiesto a Lanloom di rallentare (HTTP 503); Lanloom resta in silenzio 1, poi 5, al massimo 15 minuti prima di chiedere di nuovo. Non è una password sbagliata. Se si ripete, guarda nella box in Sistema › Eventi se ci sono molti accessi e fai leggere questa box a un solo Lanloom.",
+ "map.empty.steps": "Tre passi verso una mappa piena",
+ "map.empty.s1.title": "1. Trova i tuoi dispositivi",
+ "map.empty.s1.text": "Lanloom esamina la tua rete ed elenca tutto ciò che risponde.",
+ "map.empty.s2.title": "2. Collega i tuoi sistemi",
+ "map.empty.s2.text": "Collega nelle impostazioni il router, la rete wireless o l'hub di automazione domestica per avere nomi, intensità del segnale e automazioni.",
+ "map.empty.s3.title": "3. Poi la mappa si riempie",
+ "map.empty.s3.text": "Dispositivi e linee compaiono sulla mappa e il riepilogo mostra stato, interruzioni ed energia. Questa pagina poi scompare.",
+ "map.empty.connect": "Apri le connessioni"
 }

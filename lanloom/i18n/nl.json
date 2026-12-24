@@ -8275,5 +8275,13 @@
  "setup.fix.tr064.capture_blocked": "Na foute pogingen blokkeert de box aanmeldingen op zijn webinterface een tijdje. Wacht een paar minuten en test opnieuw.",
  "setup.fix.tr064.capture_unreachable": "De webinterface van de box antwoordt niet (poort 80, of 443 bij https), dus de pakketopname kan niet starten. Controleer het adres van deze verbinding of haal het vinkje bij de pakketopname weg.",
  "setup.fix.tr064.capture_not_offered": "Deze box biedt zijn pakketopname niet aan deze gebruiker aan, of zijn systeem verbergt hem (sommige providerversies doen dat). Haal het vinkje bij de pakketopname weg; de kaart houdt zijn andere bronnen.",
- "setup.fix.tr064.busy": "De box vroeg Lanloom om langzamer te vragen (HTTP 503); Lanloom wacht 1, dan 5, hooguit 15 minuten voordat het opnieuw vraagt. Dit is geen verkeerd wachtwoord. Komt het steeds terug, kijk dan in de box onder Systeem › Gebeurtenissen naar veel aanmeldingen en laat deze box door slechts één Lanloom lezen."
+ "setup.fix.tr064.busy": "De box vroeg Lanloom om langzamer te vragen (HTTP 503); Lanloom wacht 1, dan 5, hooguit 15 minuten voordat het opnieuw vraagt. Dit is geen verkeerd wachtwoord. Komt het steeds terug, kijk dan in de box onder Systeem › Gebeurtenissen naar veel aanmeldingen en laat deze box door slechts één Lanloom lezen.",
+ "map.empty.steps": "Drie stappen naar een volle kaart",
+ "map.empty.s1.title": "1. Vind je apparaten",
+ "map.empty.s1.text": "Lanloom kijkt in je netwerk en toont alles wat antwoordt.",
+ "map.empty.s2.title": "2. Koppel je systemen",
+ "map.empty.s2.text": "Koppel in de instellingen je router, draadloos netwerk of domotica-hub om namen, signaalsterkte en automatiseringen te krijgen.",
+ "map.empty.s3.title": "3. Daarna vult de kaart zich",
+ "map.empty.s3.text": "Apparaten en lijnen verschijnen op de kaart en het overzicht toont status, storingen en energie. Deze pagina verdwijnt dan.",
+ "map.empty.connect": "Verbindingen openen"
 }

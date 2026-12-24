@@ -8275,5 +8275,13 @@
  "setup.fix.tr064.capture_blocked": "Après des essais erronés, la box bloque un moment les connexions à son interface web. Attendez quelques minutes, puis testez à nouveau.",
  "setup.fix.tr064.capture_unreachable": "L'interface web de la box ne répond pas (port 80, ou 443 en https) : la capture de paquets ne peut donc pas démarrer. Vérifiez l'adresse de cette connexion ou décochez la capture de paquets.",
  "setup.fix.tr064.capture_not_offered": "Cette box ne propose pas sa capture de paquets à cet utilisateur, ou son système la masque (certaines versions d'opérateur le font). Décochez la capture de paquets ; la carte garde ses autres sources.",
- "setup.fix.tr064.busy": "La box a demandé à Lanloom de ralentir (HTTP 503) ; Lanloom se tait 1, puis 5, au plus 15 minutes avant de redemander. Ce n'est pas un mauvais mot de passe. Si cela se répète, regardez dans la box sous Système › Événements s'il y a beaucoup de connexions et ne laissez qu'un seul Lanloom lire cette box."
+ "setup.fix.tr064.busy": "La box a demandé à Lanloom de ralentir (HTTP 503) ; Lanloom se tait 1, puis 5, au plus 15 minutes avant de redemander. Ce n'est pas un mauvais mot de passe. Si cela se répète, regardez dans la box sous Système › Événements s'il y a beaucoup de connexions et ne laissez qu'un seul Lanloom lire cette box.",
+ "map.empty.steps": "Trois étapes vers une carte pleine",
+ "map.empty.s1.title": "1. Trouver vos appareils",
+ "map.empty.s1.text": "Lanloom explore votre réseau et liste tout ce qui répond.",
+ "map.empty.s2.title": "2. Connecter vos systèmes",
+ "map.empty.s2.text": "Connectez dans les réglages votre routeur, votre réseau sans fil ou votre box domotique pour obtenir noms, puissance du signal et automatisations.",
+ "map.empty.s3.title": "3. La carte se remplit ensuite",
+ "map.empty.s3.text": "Appareils et liens apparaissent sur la carte, l'aperçu montre l'état, les pannes et l'énergie. Cette page disparaît alors.",
+ "map.empty.connect": "Ouvrir les connexions"
 }

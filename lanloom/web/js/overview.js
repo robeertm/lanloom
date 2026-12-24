@@ -159,7 +159,7 @@
     if (d.empty) {
       S.body.replaceChildren(h('div', { class: 'card empty-state ov-empty' }, h('div', { class: 'empty-state__art' }, LL.logo(56)), h('h2', {}, t('ov.empty.title')),
         h('p', { class: 'muted' }, t(LL.can('admin') ? 'map.empty.text' : 'map.empty.text_viewer')),
-        LL.can('admin') ? h('a', { class: 'btn btn--primary', href: '#/settings' }, t('map.empty.action')) : null));
+        LL.can('admin') && LL.emptySteps ? LL.emptySteps() : null));
       return;
     }
     const kpis = h('div', { class: 'ov-kpis' }, LL.overviewTiles.filter(x => !x.available || x.available(d)).map(x => { try { return x.render(d); } catch (e) { return null; } }));

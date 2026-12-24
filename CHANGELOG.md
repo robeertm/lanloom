@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- First start: the empty map and the empty Overview now explain in three steps (find devices, connect router / wireless network / home-automation hub, what fills in afterwards) with links into the settings; the steps disappear as soon as data exists. All six languages.
+
 ## [1.81.5] – 2026-12-15
 
 1.81.4 below was not released on its own; it is part of this release.
