@@ -623,6 +623,7 @@ def live_overlay(core, now: float, rates: dict, comps: list = None) -> tuple:
         return live.human_rate_split(pair[0], pair[1], unit) if split else live.human_rate(sum(pair), unit)
 
     host_grade = core._source_grade("host") if "host" in core.cadence else "unknown"
+    naps = core.sleepy_marks() if hasattr(core, "sleepy_marks") else {}    # devices a person marked "often switched off" (#52)
     for dev_id in list(core.ip_to_device.values()):
         recent_flow = now - core.flow_seen.get(dev_id, 0) < 5
         if recent_flow:
@@ -630,6 +631,8 @@ def live_overlay(core, now: float, rates: dict, comps: list = None) -> tuple:
         else:
             seen = core.presence.get(dev_id)
             grades[dev_id] = live.grade_for(PRESENCE_INTERVAL, now - seen) if seen else "unknown"
+            if grades[dev_id] == "interrupted" and dev_id in naps:   # off on purpose: grey "No reading", never a red outage
+                grades[dev_id] = "unknown"
         if sum(per_comp.get(dev_id, (0, 0))) >= 1:
             metrics[dev_id] = text(per_comp[dev_id])
     router_id = core.ip_to_device.get(core.gateway_ip or "")

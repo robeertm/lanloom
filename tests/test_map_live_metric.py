@@ -30,6 +30,19 @@ def test_a_box_with_its_own_flows_and_a_measured_cable_never_shows_both_added():
     assert both["d-office"] == cable["d-office"]                 # the cable already carries the box's own flows
 
 
+# ---------------------------------------------------------------------------------------------- off on purpose (lanloom#52)
+def test_a_device_marked_often_switched_off_reads_grey_not_interrupted():
+    c = bare()
+    now = time.time()
+    c.presence["d-office"] = now - 14 * 3600                    # last sign of life 14 hours ago
+    grades, _ = mapmodel.live_overlay(c, now, {})
+    assert grades["d-office"] == "interrupted"
+    c.store.set_setting("sleepy_marks", {"d-office": {"warn_days": 14}})
+    grades, _ = mapmodel.live_overlay(c, now, {})
+    assert grades["d-office"] == "unknown"
+    assert grades["d-sw"] == "unknown"                          # unmarked, never seen: unchanged
+
+
 # ---------------------------------------------------------------------------------------------- received and sent apart (lanloom#26)
 def split_core():
     c = bare()
