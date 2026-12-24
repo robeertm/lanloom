@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 - Wide screens (2000 px and up): explanatory paragraphs and field hints in Settings are capped at about 60 characters per line (about 75 to 85 characters of text), including plain paragraphs and definition lists in cards,, with balanced last lines, instead of running 100 to 140 characters across the card.
 - Board: port and wireless labels now move together with the tiles and traces while the board scrolls. Before, they were placed again by script at most every 90 ms and stood still in between, so they jumped behind the board like a slideshow; their layer now lies on the board itself, and they are only placed again once the scroll has come to rest. The traffic dots follow a new scroll position in the next frame instead of waiting for the next animation frame of the budget (#49).
+- Network board: a known port is no longer dropped from its cable when there is no room at the cable end. A cable between two tiles of one row (for example a switch and an access point on the *Switches and access points* bank) ends in the narrow gap at the side of the tile, where no spot for the port mark fitted, so the mark vanished without a hint. The mark now also tries spots shifted along the tile edge and, as a last resort, takes the nearest free spot and hangs on a thin line in the trace colour back to the cable end; it still never lies over a tile, a group title or another label (#51).
 
 ## [1.82.2] – 2026-12-24
 

@@ -165,6 +165,23 @@
     return null;
   }
   const length = P => { let s = 0; for (let i = 1; i < P.length; i++) s += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); return s; };
+  /* Last resort for a mark that found no spot at or on its trace (tight channel between two tiles of one row, a neighbour's mark in
+     the way …): the nearest free spot in growing circles around the end E, joined to the end by a thin leash in trace colour — so no
+     known port is silently dropped. items: [{text, w}] in order of preference, h: height, ok(rect): the same check as every other
+     spot, leashBlocked(x1, y1, x2, y2): the leash would cross a tile or a control. → {r, text, leash: [x1, y1, x2, y2] | null} | null */
+  const RESORT_RADII = [20, 28, 36, 46, 58, 72], RESORT_DIRS = 24;
+  function lastResort(E, items, h, ok, leashBlocked) {
+    for (const it of items) for (const rad of RESORT_RADII) for (let k = 0; k < RESORT_DIRS; k++) {
+      const a = k / RESORT_DIRS * 2 * Math.PI, cx = E[0] + Math.cos(a) * rad, cy = E[1] + Math.sin(a) * rad;
+      const r = rect(Math.round(cx - it.w / 2), Math.round(cy - h / 2), it.w, h);
+      if (!ok(r)) continue;
+      const nx = Math.max(r.x0, Math.min(r.x1, E[0])), ny = Math.max(r.y0, Math.min(r.y1, E[1]));   // nearest point of the mark
+      const near = Math.hypot(nx - E[0], ny - E[1]) < 3;
+      if (!near && leashBlocked && leashBlocked(E[0], E[1], nx, ny)) continue;
+      return { r, text: it.text, leash: near ? null : [E[0], E[1], nx, ny] };
+    }
+    return null;
+  }
 
   // ---------------------------------------------------------------- texts from neutral facts
   const BANDS = ['2.4ghz', '5ghz', '6ghz', '11n', '11ac', '11ax', '11be'];
@@ -423,8 +440,9 @@
             if (withTraces && grid.hits(grow(r, 1), own)) return false;
             return true;
           };
+          const wOf = tv => Math.min(290, width(tv, fs, family) + (tv ? (bright ? 28 : 23) : 19));   // symbol 11 + gap + padding + border
           const search = () => { for (const tv of variants) {
-            const w = Math.min(290, width(tv, fs, family) + (tv ? (bright ? 28 : 23) : 19)), h = H0;   // symbol 11 + gap + padding + border
+            const w = wOf(tv), h = H0;
             const cand = [];
             // 1. socket at the tile edge: the end of the trace is plugged into the mark, part of it reaches into the own tile's band
             const ins = [Math.min(band, h - 4), Math.min(band, h * 0.6), Math.min(band, h * 0.4), 0].filter((v, i, l) => v >= 0 && l.indexOf(v) === i);
@@ -446,6 +464,15 @@
               if (Math.abs(q.dy) > Math.abs(q.dx)) { cand.push([q.x + 3, q.y - h / 2, 'beside']); cand.push([q.x - 3 - w, q.y - h / 2, 'beside']); }
               else { cand.push([q.x - w / 2, q.y - h - 3, 'beside']); cand.push([q.x - w / 2, q.y + 3, 'beside']); }
             }
+            // 4. at the tile edge again, shifted along it (the end still touches the mark): up/down at a side edge, left/right at a top or
+            //    bottom edge — only when everything above failed, so the usual spots stay where they were
+            const sh = side === 'l' || side === 'r' ? [h / 2 - 3, -(h / 2 - 3)] : [w / 2 - 5, -(w / 2 - 5)];
+            for (const d of ins) for (const o of sh) {
+              if (side === 't') cand.push([E[0] - w / 2 + o, E[1] - h + d, 'edge']);
+              else if (side === 'b') cand.push([E[0] - w / 2 + o, E[1] - d, 'edge']);
+              else if (side === 'l') cand.push([E[0] - w + d, E[1] - h / 2 + o, 'edge']);
+              else if (side === 'r') cand.push([E[0] - d, E[1] - h / 2 + o, 'edge']);
+            }
             for (const [kx, ky, kind] of cand) {
               const r = rect(Math.round(kx), Math.round(ky), w, h);
               if (check(r, !bright)) return { r, text: tv, kind };
@@ -453,9 +480,21 @@
           } return null; };
           let pl = search();
           if (!pl && strict) { strict = false; pl = search(); }
+          // 5. last resort: the nearest free spot around the end on a thin leash (same checks; the leash never crosses a tile or a control)
+          if (!pl) {
+            const leashBlocked = (x1, y1, x2, y2) => {
+              for (let tt = 0.1; tt < 1; tt += 0.1) {
+                const px = x1 + (x2 - x1) * tt, py = y1 + (y2 - y1) * tt, inside = o => px > o.x0 && px < o.x1 && py > o.y0 && py < o.y1;
+                if (tiles.some(k => inside(k.r)) || hard.some(inside)) return true;
+              }
+              return false;
+            };
+            const lr = lastResort(E, variants.map(tv => ({ text: tv, w: wOf(tv) })), H0, r => check(r, !bright), leashBlocked);
+            if (lr) pl = { r: lr.r, text: lr.text, kind: lr.leash ? 'leash' : 'near', leash: lr.leash };
+          }
           if (!pl) continue;
           taken.push(pl.r); if (once) placed.add(once);
-          specs.push({ key: x.group + '|' + x.traces.map(b => b.id).join(','), x, r: pl.r, text: pl.text, on: bright, spot: pl.kind, color: this.color(x.b), anchor: E });
+          specs.push({ key: x.group + '|' + x.traces.map(b => b.id).join(','), x, r: pl.r, text: pl.text, on: bright, spot: pl.kind, color: this.color(x.b), anchor: E, leash: pl.leash || null });
         }
       }
       this.specs = specs; this.calm = calm;
@@ -494,6 +533,18 @@
         else if (fk) rel = sp.x.traces.some(b => b.a === fk || b.b === fk) ? 2 : 0;
         this.toggle(m, 'off', rel === 0 && !sp.on);
       });
+      // leashes of the marks that had to move away from their end (last resort): thin lines in trace colour, below the marks
+      const leashed = this.specs.filter(sp => sp.leash);
+      if (leashed.length && !this.svg) {
+        this.svg = document.createElementNS(SVG_NS, 'svg'); this.svg.setAttribute('class', this.cls('leashes')); this.svg.setAttribute('aria-hidden', 'true');
+        this.el.insertBefore(this.svg, this.el.firstChild);
+      }
+      if (this.svg) {
+        const html = leashed.map(sp => { const [x1, y1, x2, y2] = sp.leash.map(v => Math.round(v * 2) / 2), m = this.marks.get(sp.key);
+          const off = m && m.classList.contains('ll-pm-off');
+          return `<line class="${esc(this.cls('leash'))}${off ? ' ll-pm-off' : ''}${sp.on ? ' ll-pm-on' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" style="stroke:${esc(sp.color)}"/>`; }).join('');
+        if (this._leashHtml !== html) { this.svg.innerHTML = html; this._leashHtml = html; }
+      }
     }
 
     destroy() {
@@ -505,7 +556,8 @@
     // state for tests/measurements
     state() {
       return this.specs.map(sp => ({ key: sp.key, kind: sp.x.kind, end: sp.x.end, trace: sp.x.b.id, traces: sp.x.traces.map(b => b.id), a: sp.x.b.a, b: sp.x.b.b,
-        short: sp.x.short, long: sp.x.long, text: sp.text, on: sp.on, spot: sp.spot, x0: sp.r.x0, y0: sp.r.y0, x1: sp.r.x1, y1: sp.r.y1, anchor: sp.anchor, data: sp.x.data || null }));
+        short: sp.x.short, long: sp.x.long, text: sp.text, on: sp.on, spot: sp.spot, x0: sp.r.x0, y0: sp.r.y0, x1: sp.r.x1, y1: sp.r.y1, anchor: sp.anchor, leash: sp.leash || null,
+        data: sp.x.data || null }));
     }
     candidates() {   // all known marks (also without room) — tests
       return this.list.map(x => ({ kind: x.kind, end: x.end, trace: x.b.id, traces: x.traces.map(b => b.id), a: x.b.a, b: x.b.b, short: x.short, long: x.long, data: x.data || null }));
@@ -535,7 +587,7 @@
     API, STRINGS, THRESHOLD, PROTOCOL,
     create: (host, options) => new Portmarks(host, options),
     Portmarks, chipHtml, symbolSvg,
-    _internals: { markOf: (f, t) => markOf(f, t || tDefault), shorten, detail, portLabel, portText, bandText, MEDIUM, setMeasure: f => { measureHook = f; measured.clear(); } }
+    _internals: { markOf: (f, t) => markOf(f, t || tDefault), shorten, lastResort, RESORT_RADII, detail, portLabel, portText, bandText, MEDIUM, setMeasure: f => { measureHook = f; measured.clear(); } }
   };
   LL.Portmarks = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

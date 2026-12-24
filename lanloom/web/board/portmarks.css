@@ -16,7 +16,12 @@
 .ll-pm-layer .ll-pm-mark.ll-pm-on { opacity: 1; border-color: currentColor; z-index: 1; padding: 0 6px 0 4px; gap: 3px;
   box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 18%, transparent), 0 1px 3px color-mix(in srgb, var(--ll-portmark-text, var(--ll-text)) 14%, transparent); }
 .ll-pm-layer .ll-pm-mark.ll-pm-off { opacity: .14; }
-@media (prefers-reduced-motion: reduce) { .ll-pm-layer .ll-pm-mark { transition: none; } }
+/* last resort: a mark that found no spot at its end hangs on a thin leash in trace colour (stroke set per line) */
+.ll-pm-layer .ll-pm-leashes { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ll-pm-layer .ll-pm-leash { fill: none; stroke-width: 1; stroke-linecap: round; opacity: .75; transition: opacity .18s ease; }
+.ll-pm-layer .ll-pm-leash.ll-pm-on { opacity: 1; }
+.ll-pm-layer .ll-pm-leash.ll-pm-off { opacity: .14; }
+@media (prefers-reduced-motion: reduce) { .ll-pm-layer .ll-pm-mark, .ll-pm-layer .ll-pm-leash { transition: none; } }
 /* details panel: the same mark as a chip */
 .ll-pm-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 6px; border: 1px solid var(--ll-portmark-line, var(--ll-border)); border-radius: 6px;
   background: var(--ll-portmark-surface2, var(--ll-surface-2)); color: var(--ll-portmark-text, var(--ll-text)); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 100%; overflow: hidden; }

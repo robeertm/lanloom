@@ -13,7 +13,9 @@ in?".
 ![Network view with switch ports, access points and guests](../screenshots/network-light.png)
 
 - **Cables** as solid traces, **wireless links** as dashed traces with a radio mark, **guests on a host** as dotted
-  traces. The port number (or the wireless band and network name) sits at the device end of the trace.
+  traces. The port number (or the wireless band and network name) sits at the device end of the trace. Where a tight
+  spot leaves no room there (for example in the narrow gap between two tiles of one row), it moves to the nearest free
+  spot and a thin line in the colour of the trace joins it to the cable end.
 - **Zones** per network or VLAN, with the same area chips as on the map.
 - **Legend switches** as on the [map](map.md#what-you-see): click *Cable*, *Wireless* or *Virtual* to hide that kind of
   link; the network view keeps its own choice, apart from the map.
