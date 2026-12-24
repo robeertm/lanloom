@@ -19,6 +19,29 @@ const cases = [['computer', 'Office laptop', 'radio'], ['computer', 'studio-desk
 out.types = cases.map(c => R.deviceType(c[0], c[1], c[2]));
 out.allTypesHaveModels = [...new Set(out.types)].every(t => M.TYPES.includes(t));
 
+// ---- the maker as a clue: where the name says nothing, a small board still gets the board model
+out.maker = {
+  board: R.deviceType('computer', 'iperf / WOL', 'radio', 'Example Pi Works Ltd'),
+  wired: R.deviceType('computer', 'iperf / WOL', 'cable', 'Example Single Board Systems'),
+  server: R.deviceType('server', 'Backup', 'cable', 'Example SBC Systems'),
+  unknown: R.deviceType('unknown', '', 'cable', 'Example Board Works'),
+  nameWins: R.deviceType('computer', 'Office laptop', 'radio', 'Example Pi Works Ltd'),
+  noMaker: R.deviceType('computer', 'iperf / WOL', 'radio', ''),
+  otherMaker: R.deviceType('computer', 'iperf / WOL', 'radio', 'Example Pioneer Computers'),
+  inWord: R.deviceType('computer', 'iperf / WOL', 'radio', 'Motherboard Api Corp'),
+  hub: R.deviceType('hub', 'Automation hub', 'cable', 'Example Pi Works Ltd'),
+  phone: R.deviceType('phone', 'Handset', 'radio', 'Example Pi Works Ltd'),
+  nas: R.deviceType('nas', 'Storage', 'cable', 'Example Pi Works Ltd')
+};
+// the maker reaches the room: the vendor of a component picks the model of its node
+{
+  const v = { zones: [{ id: 'net:a', title: 'Home', order: 1 }],
+    components: [comp('b1', 'computer', 'iperf / WOL', { vendor: 'Example Pi Works Ltd' }), comp('b2', 'computer', 'iperf / WOL')],
+    traces: [] };
+  const a = R.arrange(v, {});
+  out.makerInRoom = Object.fromEntries(a.nodes.map(n => [n.id, n.type]));
+}
+
 // ---- the room of a small network
 const view = {
   zones: [{ id: 'edge', order: 0 }, { id: 'cabling', order: 0.5, title: 'Switches' }, { id: 'net:a', title: 'Home', order: 1 }, { id: 'net:b', title: 'Things', order: 2 },

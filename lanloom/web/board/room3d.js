@@ -11,7 +11,7 @@
    table's back edge and ends at the back of the device; the cable of an access point climbs the rack and hangs across to the
    ceiling. Radio links are arcs through the air from the access point to the device (packets fly along them); guests on a
    host are a dotted arc. Device kinds become models from the kind the classifier gave and neutral words in the name (laptop,
-   speaker, console, ...); see deviceType().
+   speaker, console, ...) and, where the name says nothing, the maker of the device; see deviceType().
 
    arrange(view, { zone, only }) → {
      nodes   { id, kind, type, title, status, grade, metric, level, zone, place: rack|table|ceiling|wall, rack, unit, island,
@@ -73,10 +73,14 @@
     hub: W('hub|bridge|coordinator|controller|gateway')
   };
   const has = (k, s) => WORDS[k].test(s);
-  /* the model of a device: from its kind and neutral words in its name; `link` is the kind of its link (cable, radio, virtual) */
-  function deviceType(kind, title, link) {
+  /* the model of a device: from its kind and neutral words in its name; `link` is the kind of its link (cable, radio, virtual).
+     `maker` (optional) is the manufacturer: where no word of the name picks a model, a maker that reads like a small board still
+     gives the board model, but only where that model is one of the choices for the kind (never for a hub) */
+  function deviceType(kind, title, link, maker) {
     const s = String(title || '').toLowerCase();
     const pick = list => list.find(k => has(k, s));
+    const board = has('sbc', String(maker || '').toLowerCase());
+    const pickOr = list => pick(list) || (board && list.includes('sbc') ? 'sbc' : undefined);
     if (link === 'virtual' && !['router', 'switch', 'ap', 'internet'].includes(kind)) return kind === 'container' ? 'container' : 'vm';
     switch (kind) {
       case 'internet': return 'internet';
@@ -84,8 +88,8 @@
       case 'switch': return 'switch';
       case 'ap': return 'ap';
       case 'nas': return 'nas';
-      case 'server': case 'self': case 'broker': case 'service': return pick(['sbc', 'desktop', 'minipc']) || 'server';
-      case 'computer': return pick(['console', 'tablet', 'laptop', 'sbc', 'minipc', 'desktop']) || (link === 'radio' ? 'laptop' : 'desktop');
+      case 'server': case 'self': case 'broker': case 'service': return pickOr(['sbc', 'desktop', 'minipc']) || 'server';
+      case 'computer': return pickOr(['console', 'tablet', 'laptop', 'sbc', 'minipc', 'desktop']) || (link === 'radio' ? 'laptop' : 'desktop');
       case 'phone': return has('tablet', s) ? 'tablet' : 'phone';
       case 'printer': return 'printer';
       case 'tv': return has('console', s) ? 'console' : 'tv';
@@ -94,7 +98,7 @@
       case 'hub': return has('sbc', s) ? 'sbc' : 'hub';
       case 'container': return 'container';
       case 'iot': return pick(['camera', 'robot', 'speaker', 'bulb', 'plug', 'sensor', 'printer', 'tv']) || 'plug';
-      default: return pick(['console', 'laptop', 'tablet', 'phone', 'printer', 'camera', 'tv', 'speaker', 'robot', 'bulb', 'plug', 'sensor', 'sbc', 'desktop']) || 'unknown';
+      default: return pickOr(['console', 'laptop', 'tablet', 'phone', 'printer', 'camera', 'tv', 'speaker', 'robot', 'bulb', 'plug', 'sensor', 'sbc', 'desktop']) || 'unknown';
     }
   }
   const levelOfKind = k => (KIND_LEVEL[k] != null ? KIND_LEVEL[k] : 3);
@@ -235,7 +239,7 @@
       else if (!n.loose && n.kind === 'switch' && (!p || p.place === 'rack' || p.place === 'wall') && lk !== 'radio') n.place = 'rack';
       else if (!n.loose && (RACKABLE.has(n.kind) || host) && p && p.place === 'rack' && lk !== 'radio' && lk !== 'virtual') n.place = 'rack';
       else n.place = 'table';
-      n.type = host ? 'server' : coordinator ? ((comps.get(n.id) || {}).radio || /^rn:/.test(n.id) ? 'hub' : 'ap') : deviceType(n.kind, n.title, lk);
+      n.type = host ? 'server' : coordinator ? ((comps.get(n.id) || {}).radio || /^rn:/.test(n.id) ? 'hub' : 'ap') : deviceType(n.kind, n.title, lk, (comps.get(n.id) || {}).vendor);
       n.coordinator = !!coordinator;
       if (n.place === 'rack') n.type = GATEWAYS.has(n.kind) ? 'gateway' : n.kind === 'switch' ? 'switch' : n.kind === 'nas' ? 'nas' : 'server';
       else if (n.place === 'table') n.type = { gateway: 'deskswitch', switch: 'deskswitch', nas: 'nasdesk', server: 'minipc' }[n.type] || n.type;

@@ -122,8 +122,9 @@ The third face, **3D**, shows the network as a small data centre you can walk ar
 - **Every kind of device has its own model**: laptop, desk computer, phone and tablet on a stand, TV, printer, speaker, game
   console, smart plug, bulb, sensor, robot vacuum, camera, single-board computer, mini PC, hub, container, guest, and an
   open cardboard box with a question mark for an unknown device. The model follows the kind the classifier gave and neutral
-  words in the name (*laptop*, *speaker*, *console*, *plug*, *light* …); change the kind on the device's card and the model
-  follows. Devices are shown a little larger than life so they stay readable, and screens glimmer softly.
+  words in the name (*laptop*, *speaker*, *console*, *plug*, *light* …); where the name says nothing, the maker decides as
+  well, so a small board keeps its board model even when it counts as a computer. Change the kind on the device's card and
+  the model follows. Devices are shown a little larger than life so they stay readable, and screens glimmer softly.
 - **Cables run like real ones.** A patch cable sags between two units of a rack; a cable to a table drops from its port to
   the floor, runs along the aisle in front of the racks and climbs the back edge of its table. Cables have the colour of
   their network, uplinks are thicker, and the cable of an access point runs along the floor too and climbs a riser behind its

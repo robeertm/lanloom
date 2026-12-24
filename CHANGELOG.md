@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- 3D view: a small single-board computer whose name says nothing about it no longer stands on the table as a laptop or desk computer. Where no word in the name picks a model, the maker of the device decides as well, so a board keeps the board model even when it counts as a computer; a word in the name still wins and a hub keeps its hub model.
+
 ## [1.82.0] – 2026-12-24
 
 ### Added

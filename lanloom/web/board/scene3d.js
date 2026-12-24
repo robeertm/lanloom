@@ -1305,7 +1305,7 @@
 
   return {
     API: 2, layout: (v, o) => room().arrange(v, o), along: (l, u) => room().along(l, u), orbit: (c, a) => room().orbit(c, a), project: (m, p, w, h) => room().project(m, p, w, h),
-    fitCamera: (b, a, m) => room().fitCamera(b, a, m), budget: (n, l, m) => room().budget(n, l, m), deviceType: (k, ti, l) => room().deviceType(k, ti, l),
+    fitCamera: (b, a, m) => room().fitCamera(b, a, m), budget: (n, l, m) => room().budget(n, l, m), deviceType: (k, ti, l, mk) => room().deviceType(k, ti, l, mk),
     gpuVerdict, parseColor, dotCount, arrangeLabels, palette, tube, TOKENS, TONE_TOKEN, MOTION, IDLE, available, canTry, allowSoft, mount
   };
 });

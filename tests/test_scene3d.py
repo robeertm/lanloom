@@ -33,6 +33,20 @@ def test_every_kind_of_device_gets_its_own_model():
     assert r["allTypesHaveModels"]
 
 
+def test_the_maker_tells_a_small_board_from_a_laptop():
+    """A device whose name says nothing gets the board model when its maker reads like a small board, but only where the
+    board model is a choice for its kind; a word in the name still wins, a hub keeps its hub model."""
+    m = node()["maker"]
+    assert m["board"] == "sbc" and m["wired"] == "sbc" and m["server"] == "sbc" and m["unknown"] == "sbc"
+    assert m["nameWins"] == "laptop"
+    assert m["noMaker"] == "laptop" and m["otherMaker"] == "laptop" and m["inWord"] == "laptop"
+    assert m["hub"] == "hub" and m["phone"] == "phone" and m["nas"] == "nas"
+    room = node()["makerInRoom"]
+    assert room["b1"] == "sbc" and room["b2"] == "desktop"
+    src = read(ROOT, "lanloom", "mapmodel.py")
+    assert 'comp["vendor"] = dev["vendor"]' in src
+
+
 def test_network_gear_in_the_rack_devices_on_tables_access_points_on_the_ceiling():
     r = node()
     p = r["place"]

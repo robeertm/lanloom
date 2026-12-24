@@ -62,6 +62,8 @@ def _device_component(core, dev: dict, special_kind: str = None) -> dict:
         kind = special_kind
     comp = {"id": dev["id"], "kind": kind, "title": dev["title"], "subtitle": dev["ip"] or dev.get("mac") or "", "status": dev["status"],
             "grade": "unknown", "metric": None, "badges": dev["services"][:3]}
+    if dev.get("vendor"):
+        comp["vendor"] = dev["vendor"]      # the 3D view tells a small board from a laptop by its maker (room3d.deviceType)
     if not dev["title"]:
         comp["title_key"] = "kind." + kind
         comp["title_suffix"] = "." + dev["ip"].rsplit(".", 1)[-1] if "." in (dev["ip"] or "") else ""
