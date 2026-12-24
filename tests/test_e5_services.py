@@ -151,6 +151,30 @@ def test_extract_services_versions_and_web():
     assert [r["port"] for r in sv.extract(data)][0] in (80, 8123)          # web interfaces first
 
 
+def test_placeholder_port_announcements_are_no_services():
+    """A host that announces its workstation / device-info type on port 9 (nothing listens there) or without any SRV record
+    (port 0) must not show up as a service that "is not answering"."""
+    data = {"ports": [web_port(80, "http", "UI")],
+            "mdns": [{"type": "_workstation._tcp", "name": "pi", "port": 9, "txt": {}},
+                     {"type": "_device-info._tcp", "name": "nas", "port": 0, "txt": {}},
+                     {"type": "_http._tcp", "name": "Panel", "port": 8123, "txt": {}}]}
+    assert {r["port"] for r in sv.extract(data)} == {80, 8123}
+    # a port 9 that the scan really found open stays a service (it has a listener)
+    data["ports"].append({"port": 9, "proto": "tcp", "service": "discard", "banner": None})
+    assert 9 in {r["port"] for r in sv.extract(data)}
+
+
+def test_remembered_placeholder_rows_are_dropped(svc):
+    core, s = svc
+    core.add("d-1", [web_port(80)], mdns=[{"type": "_workstation._tcp", "name": "pi", "port": 9, "txt": {}}])
+    s.state["d-1|9"] = {"state": "dead", "svc": {"port": 9, "proto": "tcp", "name": "workstation", "web": False, "candidate": False,
+                                                 "tls": False, "version": None, "product": None, "title": None, "sources": ["mdns"]}}
+    assert {r["port"] for r in s.listing()} == {80}
+    run(s.round(T0))
+    assert "d-1|9" not in s.state
+    assert {r["port"] for r in s.listing()} == {80}
+
+
 def test_the_host_agent_adds_the_listening_services():
     data = {"ports": [web_port(80, "http", "UI")]}
     listen = [{"port": 80, "proc": "webd"}, {"port": 5432, "proc": "dbserver"}, {"port": 5001, "proc": ""}]

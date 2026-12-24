@@ -56,6 +56,15 @@ NON_WEB_NAMES = frozenset({"ssh", "ssh-alt", "telnet", "ftp", "ftps", "ftp-alt",
                            "printer-raw", "rtsp", "smtp", "smtps", "imap", "imaps", "pop3", "pop3s", "ldap", "ldaps", "db", "kv-store", "nfs",
                            "iscsi", "snmp", "ntp", "upnp", "sip", "sips", "amqp"})
 _NOT_PRODUCTS = {"upnp", "http", "rtsp", "sip"}
+# An mDNS announcement without a listener behind it: port 0 (no SRV record came) and port 9 (the "discard" port that some hosts
+# announce for the workstation / device-info types, nothing ever listens there). They stay in the discovery data and on the
+# map under "Announcements", but they are not services: probing them would report a healthy device as "not answering".
+PLACEHOLDER_PORTS = frozenset({0, 9})
+
+
+def is_placeholder(svc) -> bool:
+    """True for a service row that exists only because of a placeholder-port announcement (nothing else ever saw it)."""
+    return isinstance(svc, dict) and svc.get("port") in PLACEHOLDER_PORTS and list(svc.get("sources") or []) == ["mdns"]
 
 
 # ---------------------------------------------------------------------- what a device offers
@@ -127,10 +136,12 @@ def extract(data: dict, listen=()) -> list:
                          "tls": bool(ports_mod.WEB_PORTS.get(port)) if candidate else port in TLS_PORTS,
                          "version": version, "product": product, "title": (banner or {}).get("title"), "sources": ["scan"]}
     for m in data.get("mdns") or []:
-        if not isinstance(m, dict) or not isinstance(m.get("port"), int):
+        if not isinstance(m, dict) or not isinstance(m.get("port"), int) or isinstance(m.get("port"), bool):
             continue
         port, typ = m["port"], str(m.get("type") or "").lower()
         row = by_port.get(port)
+        if row is None and (port in PLACEHOLDER_PORTS or port < 0):
+            continue                      # an announcement with no listener behind it is no service (see PLACEHOLDER_PORTS)
         if row is None:
             row = by_port[port] = {"port": port, "proto": "tcp", "name": typ.lstrip("_").split(".")[0] or "tcp", "web": False,
                                    "candidate": False, "tls": port in TLS_PORTS, "version": None, "product": None, "title": None,
@@ -283,7 +294,8 @@ class Services:
                     rows.pop(split_key(key)[1], None)
             for key, rec in self.state.items():            # remembered services the scan no longer lists
                 d, port = split_key(key)
-                if d == dev["id"] and port not in rows and isinstance(rec.get("svc"), dict) and key not in self.hidden:
+                if d == dev["id"] and port not in rows and isinstance(rec.get("svc"), dict) and key not in self.hidden \
+                        and not is_placeholder(rec["svc"]):
                     rows[port] = rec["svc"]
             for port in sorted(rows, key=lambda p: (0 if rows[p].get("web") or rows[p].get("candidate") else 1, p)):
                 if len(out) >= MAX_ENDPOINTS:
@@ -322,6 +334,7 @@ class Services:
             results = await self._probe_all(due)
             self.apply(due, results, now)
             self._forget_gone({ep["key"] for ep in eps})
+            self._forget_placeholders()
             self.last_round = now
             self.save()
             self.book_certs(now)
@@ -404,6 +417,17 @@ class Services:
         for key in [k for k in self.state if k.rpartition("|")[0] not in devices]:
             self.state.pop(key, None)
             self.version += 1
+
+    def _forget_placeholders(self) -> None:
+        """Remembered rows that only ever came from a placeholder-port announcement (older versions probed them) are dropped
+        with their availability booking, so a healthy host stops showing up as "not answering"."""
+        gone = [k for k, rec in self.state.items() if is_placeholder(rec.get("svc"))]
+        avail = getattr(self.core, "availability", None)
+        for key in gone:
+            self.state.pop(key, None)
+            self.version += 1
+            if avail is not None:
+                avail.forget("svc:" + key)
 
     def forget(self, key: str) -> bool:
         """The operator says: this service is gone for good ("Removed?" confirmed). It comes back only when a newer scan lists it."""
