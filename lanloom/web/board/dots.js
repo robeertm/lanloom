@@ -98,7 +98,7 @@
           this._io.observe(dots);
         }
       } catch (e) { /* no observer: always drawn while the tab is visible */ }
-      this._raf = 0; this._last = 0; this._fpsT = 0; this._fpsN = 0; this._glowAnim = 0; this._dead = false;
+      this._raf = 0; this._last = 0; this._scrolled = false; this._fpsT = 0; this._fpsN = 0; this._glowAnim = 0; this._dead = false;
       try {
         this._mq = root.matchMedia('(prefers-reduced-motion: reduce)');
         this.reduced = !!this._mq.matches;
@@ -151,7 +151,7 @@
       this.sprites.clear();
       this.drawGlow(); this.wake();
     }
-    setScroll(y) { if (y !== this.scrollY) { this.scrollY = y; this.drawGlow(); this.wake(); } }
+    setScroll(y) { if (y !== this.scrollY) { this.scrollY = y; this._scrolled = true; this.drawGlow(); this.wake(); } }
     setFocus(set) { this.focus = set && set.size ? set : null; this.drawGlow(); this.wake(); }
     setColors(c) { this.colors = c; this.sprites.clear(); this.drawGlow(); this.wake(); }
 
@@ -277,8 +277,11 @@
       this._raf = 0;
       if (this._dead || document.hidden || !this.inView) return;
       // frame budget: at most fpsNow frames per second (a 120 Hz screen never draws every frame)
-      const minGap = this.fpsNow ? 1000 / this.fpsNow - 2 : 1000;
-      if (now - this._last < minGap) { this._raf = root.requestAnimationFrame(t => this.loop(t)); return; }
+      // a new scroll position is drawn in the next frame (at most 60 per second): the canvas sticks to the top of the scroller, so
+      // the dots would otherwise stand up to one budget frame behind the traces while scrolling (lanloom#49)
+      const minGap = this.fpsNow ? 1000 / this.fpsNow - 2 : 1000, gap = this._scrolled ? Math.min(minGap, 1000 / 60 - 2) : minGap;
+      if (now - this._last < gap) { this._raf = root.requestAnimationFrame(t => this.loop(t)); return; }
+      this._scrolled = false;
       this._last = now;
       const t0 = performance.now();
       let busy = false;

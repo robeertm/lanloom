@@ -301,6 +301,9 @@
 .ll-traces { z-index: 0; }
 .ll-ztitles { z-index: 2; }
 .ll-tiles { z-index: 3; }
+/* Port marks lie inside the stage and scroll with the board (lanloom#49): above the tiles, below the end marks and the legend
+   in the board frame. */
+.ll-stage > .ll-pm-layer { --ll-portmark-z: 4; }
 
 /* ---------------------------------------------------------------- legend */
 .ll-legend {

@@ -5,6 +5,7 @@ const path = require('path');
 const B = path.join(__dirname, '..', '..', 'lanloom', 'web', 'board');
 const EM = require(path.join(B, 'endmarks.js'));
 const PM = require(path.join(B, 'portmarks.js'));
+const BD = require(path.join(B, 'board.js')).Lanloom.Board;
 const I = EM._internals;
 const out = {};
 
@@ -132,5 +133,10 @@ out.arrow = [I.arrowFor(100, 0), I.arrowFor(0, 100), I.arrowFor(100, 20), I.arro
   const S = PM._internals.shorten;
   PM._internals.setMeasure(t => t.length * 6);
   out.shorten = { long: S('storage · port 12 ⇄ eth0, seen in the last minute', 100, 11, 'x'), fits: S('port 12', 100, 11, 'x'), oneWord: S('x'.repeat(60), 100, 11, 'x') };
+}
+// ------------------------------------------------------------------ port marks live in the scrolling stage (lanloom#49)
+{
+  const r = { x0: 10, y0: 20, x1: 60, y1: 38 };
+  out.stage = { none: BD.toStage(r, 0, 0), scrolled: BD.toStage(r, 0, 300), both: BD.toStage(r, 7, 300) };
 }
 console.log(JSON.stringify(out));

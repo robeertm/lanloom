@@ -384,6 +384,14 @@ def test_dots_have_a_frame_budget_and_pause_out_of_view():
     assert js.count("getContext('2d')") >= 2
 
 
+def test_dots_redraw_at_once_after_a_scroll():
+    """The dot canvas sticks to the top of the scroller: a new scroll position must not wait for the next budget frame (issue 49)."""
+    js = (WEB / "board" / "dots.js").read_text(encoding="utf-8")
+    assert "this._scrolled = true" in js
+    assert "gap = this._scrolled ? Math.min(minGap, 1000 / 60 - 2) : minGap" in js
+    assert "if (now - this._last < gap)" in js
+
+
 def test_map_and_paths_views_do_not_poll():
     views = (WEB / "js" / "views.js").read_text(encoding="utf-8")
     body = views[views.index("function mapView"):views.index("function emptyState")]

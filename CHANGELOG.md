@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Board: port and wireless labels now move together with the tiles and traces while the board scrolls. Before, they were placed again by script at most every 90 ms and stood still in between, so they jumped behind the board like a slideshow; their layer now lies on the board itself, and they are only placed again once the scroll has come to rest. The traffic dots follow a new scroll position in the next frame instead of waiting for the next animation frame of the budget (#49).
+
 ## [1.82.2] – 2026-12-24
 
 1.82.0 and 1.82.1 below were not released on their own; they are part of this release.

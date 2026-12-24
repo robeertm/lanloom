@@ -220,6 +220,9 @@
     try { localStorage.setItem(routeSlot(slot), JSON.stringify({ k: key, r: routes })); } catch (e) { /* full or blocked — fine */ }
   }
 
+  // a rect in view coordinates (board frame) -> stage coordinates: the stage sits this far up and left inside the scroller
+  const toStage = (r, sx, sy) => ({ x0: r.x0 + sx, y0: r.y0 + sy, x1: r.x1 + sx, y1: r.y1 + sy });
+
   // ------------------------------------------------------------------ line filter (pure helpers, also used by the tests)
   // stored value → Set of hidden filter keys; anything unknown or broken counts as "nothing hidden"
   function parseHidden(raw) {
@@ -330,7 +333,18 @@
         else this.toggleKind(b.dataset.flt);
       };
       this.legendEl.addEventListener('click', this._onLegend);
-      this._onScroll = () => { this.dots.setScroll(this.scroll.scrollTop); this.marksReposition(); };
+      this._onScroll = () => {
+        this.dots.setScroll(this.scroll.scrollTop);
+        if (this.marks && this.marks.em) this.marks.em.reposition();   // end marks stay at the window frame: carried at once
+        // the port marks scroll with the stage by themselves; only what stays at the frame (legend, edge marks) moves against
+        // them, so they are placed once more after the scroll has come to rest
+        this._scrolling = true;
+        clearTimeout(this._pmT);
+        this._pmT = setTimeout(() => {
+          this._scrolling = false;
+          if (!this.dead && this.marks && this.marks.pm) this.marks.pm.reposition(true);
+        }, 160);
+      };
       this.scroll.addEventListener('scroll', this._onScroll, { passive: true });
       this._lastW = 0;
       this._ro = new ResizeObserver(() => {
@@ -1138,12 +1152,34 @@
         }
       };
     }
+    /* The port marks belong to the board, not to the window: their layer lies in the scrolling stage, so the browser carries it
+       along with tiles and traces and nothing is recalculated while scrolling (lanloom#49: placed by script every 90 ms, they
+       lagged behind like a slideshow). Hence the view is the identity, the picture is the whole stage, and the end mark rects
+       (those stay at the window frame) are converted into stage coordinates. While a scroll is under way, what stays at the frame
+       (legend, end marks) counts as it stood at the last rest: a placement mid-scroll (the content tick) must not make the marks
+       dodge a legend that slides across the board - they are placed against it once more when the scroll has come to rest. */
+    portHost(host) {
+      return Object.assign({}, host, {
+        el: this.stage,
+        view: () => ({ s: 1, x: 0, y: 0 }),
+        size: () => ({ W: this.stage.clientWidth || this.scroll.clientWidth, H: this.stage.clientHeight || this.scroll.clientHeight }),
+        obstacles: er => {   // rects relative to the stage: a frozen one keeps the spot on the board where it stood at rest
+          if (!this._scrolling || !this._pmHard) this._pmHard = host.obstacles(er);
+          return this._pmHard;
+        },
+        endmarkRects: () => {
+          if (this._scrolling && this._pmEnds) return this._pmEnds;
+          const sx = this.scroll.scrollLeft, sy = this.scroll.scrollTop;
+          return (this._pmEnds = (this.marks && this.marks.em ? this.marks.em.specs : []).map(sp => toStage(sp.r, sx, sy)));
+        }
+      });
+    }
     ensureMarks() {
       if (this.marks || this.dead || (!Endmarks && !Portmarks)) return;
       const host = this.markHost();
       this.marks = { em: null, pm: null };
       if (Endmarks) this.marks.em = Endmarks.create(host, { edgeSides: 'tb', edgeOverTiles: false });   // the board only scrolls vertically
-      if (Portmarks) this.marks.pm = Portmarks.create(host);
+      if (Portmarks) this.marks.pm = Portmarks.create(this.portHost(host));
     }
     marksReposition() { if (this.marks) { if (this.marks.em) this.marks.em.reposition(); if (this.marks.pm) this.marks.pm.reposition(); } }
 
@@ -1151,7 +1187,7 @@
     destroy() {
       if (this.dead) return;
       this.dead = true; this._routeToken = null;
-      clearTimeout(this._roT);
+      clearTimeout(this._roT); clearTimeout(this._pmT);
       this._ro.disconnect();
       this.tilesEl.removeEventListener('click', this._onClick);
       this.tilesEl.removeEventListener('pointerover', this._onOver);
@@ -1202,5 +1238,5 @@
     };
   }
 
-  LL.Board = { mount, speakMetric, formatBytes, fitText, STRINGS, FILTER_KEYS, parseHidden, visibleKinds, traceShown, zoneLabel, zoneToggles, version: '1.1.0' };
+  LL.Board = { mount, speakMetric, formatBytes, fitText, STRINGS, FILTER_KEYS, parseHidden, visibleKinds, traceShown, toStage, zoneLabel, zoneToggles, version: '1.1.0' };
 })(typeof self !== 'undefined' ? self : this);

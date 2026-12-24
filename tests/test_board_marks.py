@@ -146,3 +146,23 @@ def test_core_books_outside_peers_and_seen_ports(tmp_path, monkeypatch):
     assert core.outside_list(now + 601) == [] and core.seen_ports(now + 601) == {}
     assert not core.tick(now + 602).get("peers")
     assert _is_outside("8.8.8.8") and not _is_outside("10.1.2.3") and not _is_outside("fd00::1") and not _is_outside("127.0.0.1")
+
+
+def test_port_marks_scroll_with_the_board():
+    """The port mark layer lies in the stage, so the browser carries it along: no script runs while scrolling (issue 49)."""
+    s = run_node("marks_test.js")["stage"]
+    assert s["none"] == {"x0": 10, "y0": 20, "x1": 60, "y1": 38}
+    assert s["scrolled"] == {"x0": 10, "y0": 320, "x1": 60, "y1": 338}
+    assert s["both"] == {"x0": 17, "y0": 320, "x1": 67, "y1": 338}
+    board = read("board", "board.js")
+    assert "el: this.stage," in board                                   # own host for the port marks
+    assert "view: () => ({ s: 1, x: 0, y: 0 })" in board                 # the stage scrolls, the view does not move
+    assert "toStage(sp.r, sx, sy)" in board                              # end mark rects converted into stage coordinates
+    assert "Portmarks.create(this.portHost(host))" in board
+    scroll = board[board.index("this._onScroll = () =>"):board.index("this.scroll.addEventListener('scroll'")]
+    assert "this.marksReposition()" not in scroll                        # nothing re-placed per scroll step
+    assert "this.marks.pm.reposition(true)" in scroll                    # once after the scroll has come to rest
+    host = board[board.index("portHost(host) {"):board.index("ensureMarks() {")]
+    assert "if (!this._scrolling || !this._pmHard) this._pmHard = host.obstacles(er);" in host   # legend frozen mid-scroll
+    assert "if (this._scrolling && this._pmEnds) return this._pmEnds;" in host                    # end mark rects too
+    assert ".ll-stage > .ll-pm-layer" in read("css", "board.css")
