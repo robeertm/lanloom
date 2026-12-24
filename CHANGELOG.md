@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.82.2] – 2026-12-24
+
+1.82.0 and 1.82.1 below were not released on their own; they are part of this release.
+
 ### Fixed
 - A device marked *often switched off* no longer shows a red *Interrupted* next to its grey *Off*: while it does not answer, its live reading is the grey *No reading* on the card and the tile, and the legend counts it there instead of under *Interrupted* (#52).
 - Image scan: six new advisories in the base distribution without a fixed package yet (two Perl Module::Load flaws, three SQLite flaws in the FTS5 search and the command-line shell, one OpenSSL certificate-chain slowdown) are recorded as exceptions with their reasons and a review date; they turned the image scan of the release train 1.82.0 red. The OpenSSL one is kept as waiting for a fix, not as unreachable.
