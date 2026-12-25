@@ -7,7 +7,7 @@ Two layers, both applied on the agent before anything is sent (and once more by 
   lines, entry points, arguments, labels, mounts, health check output, unit descriptions - is never copied in the
   first place. Container labels pass only for the few compose names in ``LABELS``.
 * **Value filter.** Every string that is kept still runs through ``text``: the password of ``scheme://user:pw@host``
-  and long token-looking runs are replaced (``lanloom.scan.scrub``), ``key=value`` pairs whose key names a secret lose
+  and long token-looking runs are replaced (``lanloom.scan.scrub`` in its strict form, ``paths=False``), ``key=value`` pairs whose key names a secret lose
   their value, and every string is cut to a short length.
 
 The filter has no switch; a test feeds it a container whose environment, command line and labels carry known secrets
@@ -35,7 +35,7 @@ def text(value, limit: int = MAX_TEXT):
         return None
     s = str(value).replace("\x00", "")
     s = _SECRET_KV.sub(lambda m: m.group(1) + m.group(2) + HIDDEN, s)
-    s = _scrub(s)
+    s = _scrub(s, paths=False)      # the strict rule: long runs are never split at "/" here
     s = "".join(ch if ch.isprintable() else " " for ch in s)
     return s[:limit]
 

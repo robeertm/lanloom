@@ -98,6 +98,15 @@ the place to search for a device, to correct what Lanloom guessed, and to see ho
   looked up on the internet, and the maker register ships with the image.
 - **Stored:** devices, your own names and choices, the availability slots (35 days by default) and the traffic per
   minute (8 days) in Lanloom's database on the host, included in backups.
+- **Cleaned:** free text a device announces (page titles, server headers, mDNS and SSDP fields, WS-Discovery
+  addresses, SNMP descriptions) loses what looks like a credential before it is stored: the password in
+  `scheme://user:password@host`, the value of URL parameters such as `token`, `key`, `sig`, `password` or `secret`
+  (the name stays), JSON web tokens, the value after `Bearer`, and long random-looking strings such as base64 keys or
+  hex strings of 32 characters and more. Long URL and file paths, model and firmware names, device names made of
+  words, UUIDs and short commit hashes stay readable; inside a path only the random-looking piece is replaced by
+  `[hidden]`. Text cleaned by an older version heals by itself with the next scan of the device.
+- **Announced addresses:** the *Announcements* section of the card lists the addresses a camera or printer announces
+  over WS-Discovery as text, never as a link.
 - **Sent:** only to an AI service, and only after you set one up and switch it on (see [AI](ai.md#privacy)).
 - **Roles:** viewers read the list and the stability list. Operators rename, retype, hide, group, protect, mark as often switched
   off and forget devices and run scans. Every change is in the audit log.

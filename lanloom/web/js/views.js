@@ -665,6 +665,9 @@
       h('tbody', {}, dev.ports.map(p => h('tr', {}, h('td', { class: 'mono' }, String(p.port)), h('td', {}, p.service || ''), h('td', { class: 'truncate' }, (p.banner && (p.banner.title || p.banner.server)) || ''))))) : null;
     const ann = [];
     (dev.mdns || []).forEach(m => ann.push(h('li', {}, h('span', { class: 'mono' }, m.type), ' — ', m.name || '')));
+    // the addresses a device announces over WS-Discovery (cameras, printers), shown as text, never as a link;
+    // a long address breaks only after / : . (LL.breakable), the list's overflow-wrap stays as the fallback
+    (dev.wsd || []).forEach(w => (w.xaddrs || []).forEach(x => ann.push(h('li', {}, h('span', { class: 'mono' }, (w.types || []).map(v => String(v).split(':').pop()).join(' ') || 'WSD'), ' — ', h('span', { class: 'mono' }, LL.breakable(x))))));
     (dev.ssdp || []).forEach(s => ann.push(h('li', {}, h('span', { class: 'mono' }, (s.device_type || s.st || '').replace(/^urn:/, '')), ' — ', [s.friendly_name, s.model].filter(Boolean).join(' · '))));
     const hide = !may ? null : h('button', { class: 'btn btn--ghost btn--sm', type: 'button', onclick: async () => { await api('/api/devices/' + encodeURIComponent(dev.id), { method: 'PATCH', body: { hidden: !dev.hidden } }); LL.toast(t('device.saved'), 'ok'); LL.route(); } }, dev.hidden ? t('device.unhide') : t('device.hide'));
     // a leftover (hidden, or offline) can be removed for good; never this host or the gateway. A device that still

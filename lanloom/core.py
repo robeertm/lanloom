@@ -762,6 +762,7 @@ class Core:
             "certainty": data.get("certainty", "unknown"), "reasons": data.get("reasons", []),
             "hostnames": data.get("hostnames", []), "services": classify.services_of(data),
             "ports": data.get("ports", []), "mdns": data.get("mdns", []), "ssdp": data.get("ssdp", []),
+            "wsd": [w for w in data.get("wsd") or [] if isinstance(w, dict) and w.get("xaddrs")],
             "sources": data.get("sources", []), "is_gateway": bool(data.get("is_gateway")), "is_self": bool(data.get("is_self")),
             "hidden": bool(dev["hidden"]), "first_seen": dev["first_seen"], "last_seen": dev["last_seen"],
             "status": "unknown",
