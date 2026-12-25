@@ -31,7 +31,8 @@
 .rt-node span, .rt-node i { font-size: var(--ll-fs-xs); color: var(--ll-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; }
 .rt-node i { color: var(--ll-text-3); font-variant-numeric: tabular-nums; }
 .rt-node.is-est span { font-style: italic; }
-.rt-node.rt-home { background: var(--ll-surface-3); border-color: transparent; min-width: 64px; }
+.rt-node.rt-home { background: var(--ll-surface-3); border-color: transparent; min-width: 64px; flex: 0 0 auto; }      /* sized to its own text: a long chain
+   that scrolls sideways may not squeeze the home country down to 64 px and cut it (gate 1.82.4, guard clip at 1512 px) */
 .rt-node.rt-exchange { border-color: var(--ll-accent); }
 .rt-node.rt-exchange small { color: var(--ll-accent-text); }
 .rt-node.rt-network, .rt-node.rt-target { border-color: var(--ll-border-strong); }

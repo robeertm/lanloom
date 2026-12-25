@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Data paths on wide screens: when the hop chain of a route is longer than its card and scrolls sideways, the first hop (your own network) keeps the width of its text instead of shrinking and cutting the country name.
+
 ## [1.82.4] – 2026-12-25
 
 ### Fixed
