@@ -23,7 +23,7 @@
 
 /* ---------------------------------------------------------------- the chain */
 .rt-chain { list-style: none; margin: 0; padding: 0 0 2px; display: flex; align-items: stretch; overflow-x: auto; scrollbar-width: thin; }
-.rt-node { flex: 1 1 0; min-width: 120px; max-width: 220px; display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; background: var(--ll-surface);
+.rt-node { flex: 1 1 0; min-width: 150px; max-width: 220px; display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; background: var(--ll-surface);
   border: 1px solid var(--ll-border); border-radius: var(--ll-radius-sm); min-height: 0; }
 .rt-node small { font-size: var(--ll-fs-2xs); font-weight: var(--ll-fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--ll-text-3); }
 .rt-node b { font-size: var(--ll-fs-sm); font-weight: var(--ll-fw-semibold); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;

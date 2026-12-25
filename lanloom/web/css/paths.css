@@ -13,7 +13,7 @@
 .pw-kpi--out b { color: var(--ll-warn-text); }
 .pw-kpi--warn b { color: var(--ll-warn-text); }
 .pw-kpi--none b { color: var(--ll-text-3); font-size: var(--ll-fs-lg); line-height: 30px; }
-.pw-note { font-size: var(--ll-fs-sm); color: var(--ll-text-2); margin-top: -6px; }
+.pw-note { font-size: var(--ll-fs-sm); color: var(--ll-text-2); margin-top: -6px; max-width: 80ch; }
 .pw-board .pw-note--netflow { margin: 0; color: var(--ll-text-3); }
 .pw-board .pw-note--warn { color: var(--ll-warn-text); }
 
@@ -149,7 +149,7 @@
 .pw-unusual__text b { font-weight: var(--ll-fw-semibold); }
 .pw-unusual__text span { color: var(--ll-text-2); overflow-wrap: anywhere; }
 
-.pw-attr { font-size: var(--ll-fs-xs); text-align: center; }
+.pw-attr { font-size: var(--ll-fs-xs); text-align: center; max-width: 80ch; margin-inline: auto; }
 .pw-attr a { color: inherit; }
 .pw-attr__settings { color: var(--ll-accent-text) !important; }
 

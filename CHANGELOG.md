@@ -5,7 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
-- Phone and wide-screen walk-through (light and dark, two languages): the status pill in the webhook delivery log no longer breaks inside its word (it was split into three lines); the two filter menus of the audit log (period and result) take a full row on a phone instead of cutting their text; the two-factor Set up button no longer reaches over the card edge; the exchange point label of a route hop no longer breaks inside its word on wide screens.
+- Phone and wide-screen walk-through (light and dark, two languages): the status pill in the webhook delivery log no longer breaks inside its word (it was split into three lines); the two filter menus of the audit log (period and result) take a full row on a phone instead of cutting their text; the two-factor Set up button no longer reaches over the card edge; the exchange point label of a route hop no longer breaks inside its word on wide screens; the notes under the data-path map keep to about 80 characters per line.
 
 ## [1.82.3] – 2026-12-24
 
