@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.82.6] – 2026-12-26
+
 ### Fixed
 - Device text cleaning: long URL and file paths that devices announce (WS-Discovery addresses of cameras and printers, SSDP fields, banners, mDNS texts, SNMP descriptions) are no longer cut to `http:[hidden]`. A long run is now split at `/` and each piece judged on its own; only random-looking pieces (a digit and both letter cases with frequent changes of the kind of character), hex strings and base64 keys of 32 characters and more are replaced. Passwords in `user:password@`, secret URL parameters (`token`, `key`, `sig`, `signature`, `password`, `secret`, `auth`, `access_token`, the name stays), JSON web tokens and `Bearer` values stay hidden; the host agent keeps its stricter rule. Texts cleaned by an older version heal with the next scan. The device card lists announced WS-Discovery addresses under *Announcements*.
 
