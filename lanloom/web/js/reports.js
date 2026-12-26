@@ -169,6 +169,43 @@
     draw(page);
   }
 
+  // ------------------------------------------------------------------ folded sections (remembered in this browser only)
+  // Only a convenience: clearing the browser data simply opens every section again, nothing is lost.
+  const FOLD_KEY = 'll-rp-folded';
+  function foldedSet() {
+    try { const v = JSON.parse(localStorage.getItem(FOLD_KEY) || '[]'); return new Set(Array.isArray(v) ? v.filter(x => typeof x === 'string') : []); }
+    catch (e) { return new Set(); }
+  }
+  function saveFold(id, folded) {
+    const set = foldedSet();
+    if (folded) set.add(id); else set.delete(id);
+    try { localStorage.setItem(FOLD_KEY, JSON.stringify(Array.from(set).slice(-60))); } catch (e) { /* private mode */ }
+  }
+
+  // the most important open findings: danger before warn, report order inside a level, ticked-off points left out
+  function topFindings(rep) {
+    const rank = { danger: 0, warn: 1 };
+    const all = [];
+    rep.sections.forEach(s => s.items.forEach(i => { if (i.level in rank && !i.done) all.push({ s, i, r: rank[i.level], n: all.length }); }));
+    return all.sort((a, b) => a.r - b.r || a.n - b.n).slice(0, 3);
+  }
+  function topEl(rep) {
+    const top = topFindings(rep);
+    if (!top.length) return null;
+    const go = f => {
+      const sec = document.querySelector('.rp-sec[data-section="' + CSS.escape(f.s.id) + '"]');
+      if (!sec) return;
+      sec.open = true;
+      saveFold(f.s.id, false);
+      const el = f.i.id ? sec.querySelector('[data-item="' + CSS.escape(f.i.id) + '"]') : null;
+      (el || sec).scrollIntoView({ block: 'center', behavior: 'smooth' });
+    };
+    return h('div', { class: 'rp-top' }, h('h3', { class: 'rp-top__title' }, t('reports.top')),
+      h('ol', { class: 'rp-top__list' }, top.map(f => h('li', { class: 'rp-top__item', dataset: { level: f.i.level } },
+        h('button', { class: 'rp-top__btn', type: 'button', onclick: () => go(f) },
+          h('span', { class: 'rp-top__dot', 'aria-hidden': 'true' }), h('span', { class: 'rp-top__text' }, line(f.i, rep)))))));
+  }
+
   // ------------------------------------------------------------------ one report
   function reportCard(rep, page) {
     const total = rep.sections.reduce((n, s) => n + s.items.filter(i => i.point).length, 0);
@@ -194,6 +231,7 @@
         nav),
       notes,
       h('div', { class: 'rp-headline rp-headline--' + level }, headIcon, h('b', { class: 'rp-headline__text' }, headline(rep)), progress),
+      topEl(rep),
       LL.aiPlainBlock ? LL.aiPlainBlock(rep) : null);     // AI paragraph "In plain words" (optional; the report below stays the truth)
     const sections = h('div', { class: 'rp-sections' }, rep.sections.map(s => sectionEl(s, rep, page)));
     const foot = deliveryNote(rep);
@@ -205,11 +243,15 @@
     icon.innerHTML = svg(ICONS[s.id] || (s.id.indexOf('family:') === 0 ? ICONS.family : ICONS.other), 18);
     const items = s.items.map(i => i.point ? pointEl(i, rep, page) : h('li', { class: 'rp-item rp-item--note', dataset: { level: i.level } },
       h('span', { class: 'rp-item__dot', 'aria-hidden': 'true' }), h('span', { class: 'rp-item__text' }, line(i, rep), openEl(i)), explainEl(i, rep)));
-    return h('section', { class: 'rp-sec', dataset: { level: s.level, section: s.id } },
-      h('div', { class: 'rp-sec__head' }, icon, h('h3', { class: 'rp-sec__title' }, t(s.title), s.name ? h('span', { class: 'rp-sec__name' }, ' · ' + s.name) : null),
-        h('span', { class: 'rp-sec__sum' }, line(s.summary, rep))),
+    const chev = h('span', { class: 'rp-sec__chev', 'aria-hidden': 'true' });
+    const el = h('details', { class: 'rp-sec', dataset: { level: s.level, section: s.id } },
+      h('summary', { class: 'rp-sec__head' }, icon, h('span', { class: 'rp-sec__title' }, t(s.title), s.name ? h('span', { class: 'rp-sec__name' }, ' · ' + s.name) : null),
+        h('span', { class: 'rp-sec__sum' }, line(s.summary, rep)), chev),
       items.length ? h('ul', { class: 'rp-items' }, items) : null,
       s.more ? h('p', { class: 'rp-more muted' }, t('reports.more', { n: s.more })) : null);
+    el.open = !foldedSet().has(s.id);
+    el.addEventListener('toggle', () => saveFold(s.id, !el.open));
+    return el;
   }
 
   function pointEl(i, rep, page) {

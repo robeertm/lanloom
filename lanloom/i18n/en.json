@@ -4640,6 +4640,7 @@
  "report.zm.summary_bad": "{n, plural, =0 {No zone pair opened} one {# zone pair opened} other {# zone pairs opened}}, {bad, plural, one {# zone open to the internet} other {# zones open to the internet}}.",
  "reports.item.open": "Open",
  "reports.all_done": "All ticked off",
+ "reports.top": "Most important findings",
  "reports.archive": "Archive",
  "reports.archive.keep": "Kept for {n, plural, one {# day} other {# days}}",
  "reports.badge": "{n} unread",

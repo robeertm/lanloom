@@ -4640,6 +4640,7 @@
  "report.zm.summary_bad": "{n, plural, =0 {Aucune paire de zones ouverte} one {# paire de zones ouverte} other {# paires de zones ouvertes}}, {bad, plural, one {# zone ouverte sur internet} other {# zones ouvertes sur internet}}.",
  "reports.item.open": "Ouvrir",
  "reports.all_done": "Tout est coché",
+ "reports.top": "Constats les plus importants",
  "reports.archive": "Archives",
  "reports.archive.keep": "Conservés {n, plural, one {# jour} other {# jours}}",
  "reports.badge": "{n} non lus",
