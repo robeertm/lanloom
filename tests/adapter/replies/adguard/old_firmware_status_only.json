@@ -1,0 +1,24 @@
+{
+  "adapter": "adguard",
+  "expect": {
+    "paths": {
+      "hours": [],
+      "running": true,
+      "totals.blocked": 0,
+      "totals.queries": 5,
+      "version": "v0.106.3"
+    }
+  },
+  "fn": "to_neutral",
+  "input": {
+    "stats": {
+      "num_dns_queries": 5
+    },
+    "status": {
+      "running": true,
+      "version": "v0.106.3"
+    }
+  },
+  "note": "old version: no protection flag, no series, no lists",
+  "now": 1700000000.0
+}

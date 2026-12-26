@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Adapter regression suite with fixed reply files (`tests/adapter/`): empty answers, wrong shapes, error replies and older-firmware replies for the DNS filter and mobile-router adapters, each checked against the neutral model, plus a coverage table (adapter x case).
+
 ## [1.82.5] – 2026-12-25
 
 1.82.4 below was not released on its own; it is part of this release.

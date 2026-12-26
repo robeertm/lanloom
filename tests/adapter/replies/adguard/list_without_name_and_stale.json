@@ -1,0 +1,41 @@
+{
+  "adapter": "adguard",
+  "expect": {
+    "paths": {
+      "blocking": false,
+      "lists[0].enabled": false,
+      "lists[0].name": "list",
+      "lists[1].entries": 7,
+      "totals.blocked": 40,
+      "totals.list_entries": 7
+    }
+  },
+  "fn": "to_neutral",
+  "input": {
+    "filtering": {
+      "filters": [
+        "junk",
+        {
+          "enabled": false,
+          "rules_count": 9
+        },
+        {
+          "last_updated": "2023-11-14T10:00:00Z",
+          "name": "A",
+          "rules_count": 7
+        }
+      ]
+    },
+    "stats": {
+      "num_blocked_filtering": 40,
+      "num_dns_queries": 100
+    },
+    "status": {
+      "protection_enabled": false,
+      "running": true,
+      "version": "v0.107.50"
+    }
+  },
+  "note": "non-object list entry skipped, missing name, disabled list not counted",
+  "now": 1700000000.0
+}

@@ -1,0 +1,18 @@
+{
+  "adapter": "adguard",
+  "expect": {
+    "paths": {
+      "lists": [],
+      "totals.queries": 0,
+      "version": ""
+    }
+  },
+  "fn": "to_neutral",
+  "input": {
+    "filtering": null,
+    "stats": [],
+    "status": "x"
+  },
+  "note": "parts are not objects (proxy error page, odd firmware)",
+  "now": 1700000000.0
+}

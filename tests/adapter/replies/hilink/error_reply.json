@@ -1,0 +1,13 @@
+{
+  "adapter": "hilink",
+  "expect": {
+    "paths": {
+      "[0]": "125002"
+    }
+  },
+  "fn": "parse_reply",
+  "input": {
+    "bytes": "<error><code>125002</code></error>"
+  },
+  "note": "session-ended code reaches the reader"
+}

@@ -1,0 +1,21 @@
+{
+  "adapter": "pihole",
+  "expect": {
+    "paths": {
+      "blocking": null,
+      "totals.queries": 3
+    }
+  },
+  "fn": "to_neutral",
+  "input": {
+    "blocking": {
+      "blocking": "unknown"
+    },
+    "summary": {
+      "queries": {
+        "total": 3
+      }
+    }
+  },
+  "note": "state unknown is not a state"
+}

@@ -1,0 +1,16 @@
+{
+  "adapter": "teltonika",
+  "expect": {
+    "raises": "ValueError"
+  },
+  "fn": "to_raw_list",
+  "input": {
+    "args": [
+      [
+        1,
+        "x"
+      ]
+    ]
+  },
+  "note": "list of non-objects"
+}

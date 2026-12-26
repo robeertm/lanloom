@@ -1,0 +1,17 @@
+{
+  "adapter": "hilink",
+  "expect": {
+    "raises": "ValueError"
+  },
+  "fn": "to_raw",
+  "input": {
+    "args": [
+      {
+        "/api/device/signal": {
+          "rsrp": "-96dBm"
+        }
+      }
+    ]
+  },
+  "note": "no connection status page: not a record"
+}

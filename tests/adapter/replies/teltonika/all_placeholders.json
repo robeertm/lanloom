@@ -1,0 +1,33 @@
+{
+  "adapter": "teltonika",
+  "expect": {
+    "paths": {
+      "[0].cell.band": null,
+      "[0].cell.eci": null,
+      "[0].signal.rsrp": null,
+      "[0].signal.sinr": null
+    }
+  },
+  "fn": "to_raw_list",
+  "input": {
+    "args": [
+      {
+        "data": [
+          {
+            "band": "N/A",
+            "cellid": "N/A",
+            "conntype": "N/A",
+            "id": "3-1",
+            "operator": "N/A",
+            "rsrp": "N/A",
+            "rsrq": -9999,
+            "rssi": "-",
+            "sinr": "-",
+            "state": "Searching"
+          }
+        ]
+      }
+    ]
+  },
+  "note": "placeholders become unknown, never numbers"
+}

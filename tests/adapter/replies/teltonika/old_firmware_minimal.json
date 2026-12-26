@@ -1,0 +1,28 @@
+{
+  "adapter": "teltonika",
+  "expect": {
+    "paths": {
+      "[0].carriers": [],
+      "[0].key": "1-1",
+      "[0].operator.name": "x",
+      "[0].signal.rsrp": null,
+      "[0].signal.rssi": -70,
+      "[0].state": "unknown"
+    }
+  },
+  "fn": "to_raw_list",
+  "input": {
+    "args": [
+      {
+        "data": [
+          {
+            "id": "1-1",
+            "operator": "x",
+            "rssi": -70
+          }
+        ]
+      }
+    ]
+  },
+  "note": "only two figures reported"
+}

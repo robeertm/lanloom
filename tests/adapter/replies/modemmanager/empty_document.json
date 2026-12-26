@@ -1,0 +1,13 @@
+{
+  "adapter": "modemmanager",
+  "expect": {
+    "raises": "ValueError"
+  },
+  "fn": "to_raw",
+  "input": {
+    "args": [
+      {}
+    ]
+  },
+  "note": "script printed an empty document"
+}

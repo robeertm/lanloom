@@ -1,0 +1,21 @@
+{
+  "adapter": "adguard",
+  "expect": {
+    "paths": {
+      "blocking": null,
+      "lists": [],
+      "running": null,
+      "totals.blocked": 0,
+      "totals.queries": 0,
+      "upstream_ok": null
+    }
+  },
+  "fn": "to_neutral",
+  "input": {
+    "filtering": {},
+    "stats": {},
+    "status": {}
+  },
+  "note": "all three parts answer with empty objects",
+  "now": 1700000000.0
+}
