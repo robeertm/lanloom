@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- Backup round-trip test (`tests/test_backup_rundlauf.py`): a backup is sealed through the API, restored into a fresh instance through the set-up page and compared table by table (users, devices, manual links, sites, settings, integrations, secrets). Failure cases leave the target untouched: wrong passphrase, truncated file, flipped byte, newer version (refused with the version); a backup of an older version restores.
 - Adapter regression suite with fixed reply files (`tests/adapter/`): empty answers, wrong shapes, error replies and older-firmware replies for the DNS filter and mobile-router adapters, each checked against the neutral model, plus a coverage table (adapter x case).
 - Database check in the nightly clean-up: orphaned rows (cables, inventory and liveness of removed devices, sessions and passkeys of removed users), duplicate device identities (same MAC, or same IP without MAC) and fast-growing tables are counted and written to the log; the health query shows the result as `dbcheck` (counts only). It only reports and never deletes. Switch off with `LANLOOM_DBCHECK=0`.
 
