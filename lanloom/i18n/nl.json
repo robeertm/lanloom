@@ -4640,6 +4640,7 @@
  "report.zm.summary_bad": "{n, plural, =0 {Geen zonepaar geopend} one {# zonepaar geopend} other {# zoneparen geopend}}, {bad, plural, one {# zone open naar internet} other {# zones open naar internet}}.",
  "reports.item.open": "Openen",
  "reports.all_done": "Alles afgevinkt",
+ "reports.top": "Belangrijkste bevindingen",
  "reports.archive": "Archief",
  "reports.archive.keep": "Bewaard gedurende {n, plural, one {# dag} other {# dagen}}",
  "reports.badge": "{n} ongelezen",

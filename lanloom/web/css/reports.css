@@ -39,13 +39,19 @@
 .rp-sections { display: flex; flex-direction: column; }
 .rp-sec { padding: 14px 0; border-top: 1px solid var(--ll-border); display: flex; flex-direction: column; gap: 10px; }
 .rp-sec:first-child { border-top: 0; padding-top: 0; }
-.rp-sec__head { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: baseline; column-gap: 10px; row-gap: 2px; }
+.rp-sec__head { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: baseline; column-gap: 10px; row-gap: 2px; }
 .rp-sec__icon { display: inline-flex; align-self: center; width: 30px; height: 30px; border-radius: var(--ll-radius-sm); align-items: center; justify-content: center;
   background: var(--ll-surface-2); color: var(--ll-text-3); }
 .rp-sec[data-level="warn"] .rp-sec__icon { background: var(--ll-warn-soft); color: var(--ll-warn-text); }
 .rp-sec[data-level="danger"] .rp-sec__icon { background: var(--ll-danger-soft); color: var(--ll-danger-text); }
 /* a long source name ("Network controller · Sample wireless controller") wraps instead of running out of a phone screen */
-.rp-sec__title { font-size: var(--ll-fs-md); min-width: 0; overflow-wrap: anywhere; }
+.rp-sec__head { cursor: pointer; list-style: none; min-height: 44px; align-items: center; }
+.rp-sec__head::-webkit-details-marker { display: none; }
+.rp-sec__head::marker { content: ""; }
+.rp-sec__head:focus-visible { outline: 2px solid var(--ll-accent); outline-offset: 2px; border-radius: var(--ll-radius-sm); }
+.rp-sec__chev { width: 8px; height: 8px; border: solid var(--ll-text-3); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform var(--ll-dur-fast); margin: 0 6px; }
+.rp-sec[open] > .rp-sec__head .rp-sec__chev { transform: rotate(-135deg); }
+.rp-sec__title { font-weight: var(--ll-fw-semibold); font-size: var(--ll-fs-md); min-width: 0; overflow-wrap: anywhere; }
 .rp-sec__name { font-weight: var(--ll-fw-medium); color: var(--ll-text-3); }
 .rp-sec__sum { color: var(--ll-text-2); font-size: var(--ll-fs-sm); min-width: 0; overflow-wrap: anywhere; }
 
@@ -119,7 +125,8 @@
 @media (max-width: 700px) {
   .rp-report { padding: 16px 14px 14px; gap: 14px; }
   .rp-date { font-size: var(--ll-fs-lg); }
-  .rp-sec__head { grid-template-columns: auto minmax(0, 1fr); }
+  .rp-sec__head { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .rp-sec__chev { grid-column: 3; grid-row: 1; }
   .rp-sec__name { font-weight: var(--ll-fw-medium); color: var(--ll-text-3); }
   .rp-sec__sum { grid-column: 2; }
   .rp-items { padding-left: 0; }
@@ -135,3 +142,16 @@
 @media (max-width: 700px) {
   .tab__badge { top: 8px; margin: 0 0 0 4px; }
 }
+
+/* the three most important open findings at the top of a report (phone: read this first, fold the rest) */
+.rp-top { display: flex; flex-direction: column; gap: 6px; }
+.rp-top__title { font-size: var(--ll-fs-sm); color: var(--ll-text-2); margin: 0; }
+.rp-top__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rp-top__btn { display: flex; gap: 10px; align-items: flex-start; width: 100%; min-height: 44px; padding: 9px 12px; text-align: left; font: inherit; font-size: var(--ll-fs-sm);
+  color: var(--ll-text); background: var(--ll-surface-2); border: 1px solid var(--ll-border); border-radius: var(--ll-radius-sm); cursor: pointer; }
+.rp-top__item[data-level="warn"] .rp-top__btn { border-left: 3px solid var(--ll-warn); }
+.rp-top__item[data-level="danger"] .rp-top__btn { border-left: 3px solid var(--ll-danger); }
+.rp-top__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ll-text-3); flex: none; margin-top: 6px; }
+.rp-top__item[data-level="warn"] .rp-top__dot { background: var(--ll-warn); }
+.rp-top__item[data-level="danger"] .rp-top__dot { background: var(--ll-danger); }
+.rp-top__text { min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }

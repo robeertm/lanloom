@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Reports on a phone: every report section can be folded with a tap (the choice is remembered in this browser; clearing the browser data just opens everything again), and the three most important open findings stand at the top of the report; a tap on one opens its section and jumps to it. Long names in the sections already wrap instead of being cut. Available in all six languages.
+
 ## [1.83.0] – 2026-12-26
 
 1.82.6 and 1.82.7 below were not released on their own; they are part of this release.

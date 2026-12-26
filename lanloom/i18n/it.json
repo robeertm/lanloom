@@ -4640,6 +4640,7 @@
  "report.zm.summary_bad": "{n, plural, =0 {Nessuna coppia di zone aperta} one {# coppia di zone aperta} other {# coppie di zone aperte}}, {bad, plural, one {# zona aperta a internet} other {# zone aperte a internet}}.",
  "reports.item.open": "Apri",
  "reports.all_done": "Tutto spuntato",
+ "reports.top": "Rilievi più importanti",
  "reports.archive": "Archivio",
  "reports.archive.keep": "Conservati per {n, plural, one {# giorno} other {# giorni}}",
  "reports.badge": "{n} non letti",

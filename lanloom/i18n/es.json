@@ -4640,6 +4640,7 @@
  "report.zm.summary_bad": "{n, plural, =0 {Ningún par de zonas se abrió} one {# par de zonas se abrió} other {# pares de zonas se abrieron}}, {bad, plural, one {# zona abierta a internet} other {# zonas abiertas a internet}}.",
  "reports.item.open": "Abrir",
  "reports.all_done": "Todo marcado",
+ "reports.top": "Hallazgos más importantes",
  "reports.archive": "Archivo",
  "reports.archive.keep": "Se conservan {n, plural, one {# día} other {# días}}",
  "reports.badge": "{n} sin leer",
