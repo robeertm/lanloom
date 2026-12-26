@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Database check in the nightly clean-up: orphaned rows (cables, inventory and liveness of removed devices, sessions and passkeys of removed users), duplicate device identities (same MAC, or same IP without MAC) and fast-growing tables are counted and written to the log; the health query shows the result as `dbcheck` (counts only). It only reports and never deletes. Switch off with `LANLOOM_DBCHECK=0`.
+
 ## [1.82.5] – 2026-12-25
 
 1.82.4 below was not released on its own; it is part of this release.
