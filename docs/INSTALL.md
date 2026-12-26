@@ -110,6 +110,7 @@ Set environment variables in the compose file.
 | `LANLOOM_HOST` | `0.0.0.0` | listen address |
 | `LANLOOM_DATA` | `/data` | data directory |
 | `LANLOOM_UPDATE_CHECK` | `1` | `0` = never contact the release feed |
+| `LANLOOM_DBCHECK` | `1` | `0` = skip the nightly database check (it only reports) |
 | `LANLOOM_TRUSTED_ORIGINS` | empty | comma-separated public origins when behind a reverse proxy |
 | `LANLOOM_TRUSTED_PROXIES` | empty | comma-separated addresses or networks of your reverse proxies; only they may set `X-Forwarded-For`, `X-Real-IP` and `X-Forwarded-Proto` |
 | `LANLOOM_AUTH_HEADER` | empty | header with the user name set by your authentication proxy, for example `Remote-User`; empty = off. Believed only from `LANLOOM_TRUSTED_PROXIES`. See [ACCESS.md](ACCESS.md#sign-in-through-an-authentication-proxy) |

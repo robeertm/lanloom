@@ -1005,6 +1005,11 @@ Measured on one core of a current 4-core arm64 single-board computer (2.4 GHz cl
 - [docs/NIGHTLY-REPORT.md](docs/NIGHTLY-REPORT.md): the nightly report, its sections, the archive, optional delivery, adding a section
 - [docs/PALETTE.md](docs/PALETTE.md): search and commands: keys, what is searched, the value filter, actions, adding a command
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): supported integrations and AI services, what each can read and write
+- Adapter pages in [docs/integrations/](docs/integrations/): one page per device family (cellular and DNS-filter families, zone and gateway firewalls, access-point controllers, switching and home routers, hypervisor) with what is read, what can be changed and the checked firmware
+- [docs/MOBILE-WAN.md](docs/MOBILE-WAN.md): the mobile-WAN adapter classes and the shared `cellular/1` record
+- [docs/ENERGY.md](docs/ENERGY.md): the Energy page: data source, rules and settings (needs hub energy)
+- [docs/SITE-SEPARATION.md](docs/SITE-SEPARATION.md): how several sites stay apart, rules for the code
+- [docs/DEPENDENCY-SCAN.md](docs/DEPENDENCY-SCAN.md): the dependency and image scan, what turns it red
 - [docs/integrations/ai.md](docs/integrations/ai.md): AI, local or cloud: setup in three ways, privacy layer, hardware, troubleshooting
 - [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md): how device-family adapters are built (read and write halves, capabilities, plan steps, credentials)
 - [docs/FIREWALL-EDITOR.md](docs/FIREWALL-EDITOR.md): the firewall editor, the executor service and its safety checks

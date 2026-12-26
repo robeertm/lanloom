@@ -128,6 +128,8 @@ it (and 4 MB) is free. Compacting needs room for a copy of the file; without it 
 report says so. The report's *Storage* section names the night's clean-up, the size and growth of the database, and
 raises a point when the data volume would be full within 30 days at the current growth.
 
+The clean-up also runs a **database check** that only reports and never deletes: it counts orphaned rows (cables, inventory and liveness entries of removed devices, sessions and passkeys of removed users), duplicate device identities (the same hardware address, or the same address without one) and tables that grow fast. The result goes into the log (one line) and into the health query as the field `dbcheck` (counts only, no identifiers). Switch it off with `LANLOOM_DBCHECK=0` or the setting `dbcheck_off`.
+
 ## Counter check
 
 Every hour two meters that see the same traffic are compared:
