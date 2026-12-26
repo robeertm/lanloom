@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 - Reports on a phone: every report section can be folded with a tap (the choice is remembered in this browser; clearing the browser data just opens everything again), and the three most important open findings stand at the top of the report; a tap on one opens its section and jumps to it. Long names in the sections already wrap instead of being cut. Available in all six languages.
+- Backup round-trip test (`tests/test_backup_rundlauf.py`): a backup is sealed through the API, restored into a fresh instance through the set-up page and compared table by table (users, devices, manual links, sites, settings, integrations, secrets). Failure cases leave the target untouched: wrong passphrase, truncated file, flipped byte, newer version (refused with the version); a backup of an older version restores.
 
 ## [1.83.0] – 2026-12-26
 
