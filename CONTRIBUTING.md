@@ -8,7 +8,7 @@ Contributions are welcome **as issues**:
 
 - **Bug reports:** the version, what you did, what you expected and what happened. A diagnostic export or a screenshot helps; please remove addresses and names you do not want to share.
 - **Ideas and feature requests:** what you would like to see and why it would help you.
-- **Adapter requests:** which kind of device (firewall, switch, access point controller, hypervisor, ...), which local API it offers (link to its documentation), which firmware or software version you run, and what you would like Lanloom to read or, later, to change. If you can, attach recorded API replies with addresses, hardware addresses and names removed.
+- **Adapter requests:** which kind of device (firewall, switch, access point controller, hypervisor, ...), which local API it offers (link to its documentation), which firmware or software version you run, and what you would like Lanloom to read or, later, to change. If you can, attach recorded API replies with addresses, hardware addresses and names removed (they can become fixed reply files of the adapter regression suite in `tests/adapter/`).
 - **Security problems:** please do not open a public issue; see [SECURITY.md](SECURITY.md).
 
 ## Translations

@@ -111,7 +111,7 @@ Secrets travel wrapped (`credentials.Secret`): they never appear in `repr()`, lo
 
 ## Tests every adapter needs
 
-Static allow-list check (one send path, read halves only read), idempotent steps, rollback after a partial write, crash in the middle of a plan restores on the next start, lockout rules, at least the current and the previous major version of the device software, and secrets never in logs, exceptions or `repr()`. The in-memory `SimulatedController` accepts any neutral state, any capability list and faults on order (`fail_after_writes`, `fail_devices`, `fail_restore`).
+Static allow-list check (one send path, read halves only read), idempotent steps, rollback after a partial write, crash in the middle of a plan restores on the next start, lockout rules, at least the current and the previous major version of the device software, and secrets never in logs, exceptions or `repr()`. Besides, the DNS filter and mobile-router adapters have a regression suite with fixed reply files (`tests/adapter/`): empty answers, wrong shapes, error replies and replies of older firmware, each checked against the neutral model, with a coverage table (adapter by case). New adapters add their reply files there; recorded replies must have addresses, hardware addresses and names removed. The in-memory `SimulatedController` accepts any neutral state, any capability list and faults on order (`fail_after_writes`, `fail_devices`, `fail_restore`).
 
 ---
 
