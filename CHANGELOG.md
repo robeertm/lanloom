@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- Language gap report `scripts/i18n_gaps.py`: per language the missing and orphaned keys, texts equal to English and English leftover words in translations (all six languages are currently complete and clean); the same rules run as a fast test in the gate.
 - Reports on a phone: every report section can be folded with a tap (the choice is remembered in this browser; clearing the browser data just opens everything again), and the three most important open findings stand at the top of the report; a tap on one opens its section and jumps to it. Long names in the sections already wrap instead of being cut. Available in all six languages.
 
 ## [1.83.0] – 2026-12-26
