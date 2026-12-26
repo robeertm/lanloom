@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.82.7] – 2026-12-26
+
+1.82.6 below was not released on its own; it is part of this release.
+
+### Changed
+- Collects the changes on main since 1.82.5.
+
 ## [1.82.6] – 2026-12-26
 
 ### Fixed
