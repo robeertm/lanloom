@@ -1,0 +1,13 @@
+{
+  "adapter": "zyxel_fwa",
+  "expect": {
+    "raises": "ValueError"
+  },
+  "fn": "to_raw",
+  "input": {
+    "args": [
+      {}
+    ]
+  },
+  "note": "no page answered"
+}

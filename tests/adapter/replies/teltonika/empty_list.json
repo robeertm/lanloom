@@ -1,0 +1,15 @@
+{
+  "adapter": "teltonika",
+  "expect": {
+    "raises": "ValueError"
+  },
+  "fn": "to_raw_list",
+  "input": {
+    "args": [
+      {
+        "data": []
+      }
+    ]
+  },
+  "note": "device without a modem"
+}

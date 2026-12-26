@@ -1,0 +1,11 @@
+{
+  "adapter": "hilink",
+  "expect": {
+    "raises": "ReplyError"
+  },
+  "fn": "parse_reply",
+  "input": {
+    "bytes": ""
+  },
+  "note": "empty body"
+}

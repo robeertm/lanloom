@@ -1,0 +1,16 @@
+{
+  "adapter": "pihole",
+  "expect": {
+    "paths": {
+      "blocking": null,
+      "lists": [],
+      "running": true,
+      "totals.queries": 0,
+      "upstream_ok": null,
+      "upstreams": []
+    }
+  },
+  "fn": "to_neutral",
+  "input": {},
+  "note": "no part answered"
+}

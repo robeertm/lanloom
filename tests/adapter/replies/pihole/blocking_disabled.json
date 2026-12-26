@@ -1,0 +1,23 @@
+{
+  "adapter": "pihole",
+  "expect": {
+    "paths": {
+      "blocking": false,
+      "totals.blocked": 2
+    }
+  },
+  "fn": "to_neutral",
+  "input": {
+    "blocking": {
+      "blocking": "disabled",
+      "timer": 300
+    },
+    "summary": {
+      "queries": {
+        "blocked": 2,
+        "total": 10
+      }
+    }
+  },
+  "note": "paused by a timer"
+}

@@ -1,0 +1,21 @@
+{
+  "adapter": "pihole",
+  "expect": {
+    "paths": {
+      "upstream_ok": null
+    }
+  },
+  "fn": "to_neutral",
+  "input": {
+    "summary": {
+      "queries": {
+        "forwarded": 0,
+        "total": 10
+      }
+    },
+    "upstreams": {
+      "upstreams": []
+    }
+  },
+  "note": "nothing forwarded means no judgement"
+}

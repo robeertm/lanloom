@@ -1,0 +1,21 @@
+{
+  "adapter": "pihole",
+  "expect": {
+    "paths": {
+      "hours": [],
+      "lists": [],
+      "totals.queries": 0
+    }
+  },
+  "fn": "to_neutral",
+  "input": {
+    "history": "x",
+    "lists": {
+      "lists": [
+        1
+      ]
+    },
+    "summary": []
+  },
+  "note": "parts of the wrong type"
+}
