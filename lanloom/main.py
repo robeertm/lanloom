@@ -567,7 +567,8 @@ def create_app(cfg=None, store: Optional[Store] = None) -> FastAPI:
     # ------------------------------------------------------------------ public
     @app.get("/api/health")
     async def health():
-        return {"ok": True, "version": __version__, "loop": looplag.LAG.state()}
+        from . import dbcheck
+        return {"ok": True, "version": __version__, "loop": looplag.LAG.state(), "dbcheck": dbcheck.health(state.store)}
 
     @app.get("/api/state")
     async def get_state(request: Request):

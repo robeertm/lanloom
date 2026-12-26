@@ -358,6 +358,12 @@ class Storage:
                      "before": before, "after": after, "freed": max(0, before - after), "vacuum": compacted, "skipped": skipped}
             self.store.set_setting("storage_state", state)
             self.note_size(now)
+            from . import dbcheck
+            if dbcheck.enabled(self.store):
+                try:
+                    state["dbcheck"] = dbcheck.run(self.store, now)["ok"]
+                except Exception:
+                    log.exception("database check failed")
             return state
         finally:
             self._running = False
