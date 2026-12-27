@@ -62,9 +62,9 @@ def _devices(ctx: Ctx) -> list:
         seen.add(did)
         radio, where = _where(ctx, did, tags, links, names)
         detail = ", ".join(x for x in (_short(d.get("vendor") or "", 40), where) if x)
-        base = "report.news.wifi" if radio else "report.news.device"
+        base = "report.news.radio" if radio else "report.news.device"
         out.append(item("news:dev:%s" % did, base if detail else base + "_plain", "info", False,
-                        name=names.get(did) or _short(d.get("title")), ip=d.get("ip") or "", detail=detail, kind="wifi" if radio else "device"))
+                        name=names.get(did) or _short(d.get("title")), ip=d.get("ip") or "", detail=detail, kind="radio" if radio else "device"))
     return out
 
 
@@ -98,7 +98,7 @@ def _build(ctx: Ctx) -> dict:
     if not n:
         return section(ID, "report.sec.news", "report.news.none", [])
     parts = [{"key": "report.news.part." + k, "vars": {"n": c}} for k, c in
-             ((k, sum(1 for i in items if i["vars"]["kind"] == k)) for k in ("device", "wifi", "service")) if c]
+             ((k, sum(1 for i in items if i["vars"]["kind"] == k)) for k in ("device", "radio", "service")) if c]
     return section(ID, "report.sec.news", "report.news.summary", items, parts=parts, n=n)
 
 
