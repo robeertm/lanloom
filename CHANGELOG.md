@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Nightly report: a new first section "New since the last report" names new devices, new wireless clients (with wireless network, band and access point) and new open services, each with vendor and place in the network; empty gives one sentence "Nothing new". It folds like every section, is built from the existing events and the services list (no extra scanning) and exists in all six languages. The first report after the update takes the known services as the baseline.
+
 ## [1.84.0] – 2026-12-27
 
 ### Added
