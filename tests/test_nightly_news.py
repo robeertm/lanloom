@@ -40,7 +40,7 @@ def test_section_is_first_and_says_nothing_new(tmp_path):
     assert r["points"] == 0
 
 
-def test_new_devices_wifi_clients_and_services(tmp_path):
+def test_new_devices_radio_clients_and_services(tmp_path):
     c, rep = make_core(tmp_path)
     c.services = FakeServices([svc("d-nas", 22, "SSH")])
     r0 = night(rep, 0, None)
@@ -63,22 +63,22 @@ def test_new_devices_wifi_clients_and_services(tmp_path):
     assert news(r2)["items"] == []                       # told once
 
 
-def test_radio_link_makes_a_wifi_client(tmp_path):
+def test_radio_link_makes_a_radio_client(tmp_path):
     c, rep = make_core(tmp_path)
     rep.journal.add("dev_new", {"id": "d-w", "title": "Tablet", "ip": "192.0.2.40", "vendor": "Sample Vendor"}, NOW - 600)
     c.topo_obs = True
     c.topology = lambda: {"links": {"d-w": {"medium": "radio", "ssid": "Home", "band": "5 GHz", "parent": "d-ap"}}}
     sec = news(night(rep, 0, None))
     (it,) = sec["items"]
-    assert it["key"] == "report.news.wifi" and it["vars"]["kind"] == "wifi"
+    assert it["key"] == "report.news.radio" and it["vars"]["kind"] == "radio"
     assert "Home (5 GHz)" in it["vars"]["detail"] and "Sample Vendor" in it["vars"]["detail"]
 
 
 def test_all_six_languages_have_the_texts():
     import pathlib
     keys = [k for k in ("report.sec.news", "report.news.none", "report.news.summary", "report.news.device", "report.news.device_plain",
-                        "report.news.wifi", "report.news.wifi_plain", "report.news.service", "report.news.part.device",
-                        "report.news.part.wifi", "report.news.part.service")]
+                        "report.news.radio", "report.news.radio_plain", "report.news.service", "report.news.part.device",
+                        "report.news.part.radio", "report.news.part.service")]
     for lang in ("en", "de", "fr", "es", "it", "nl"):
         d = json.loads((pathlib.Path(newsection.__file__).parents[1] / "i18n" / ("%s.json" % lang)).read_text())
         assert all(k in d for k in keys), lang
