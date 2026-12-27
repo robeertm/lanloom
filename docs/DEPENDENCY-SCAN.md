@@ -96,6 +96,7 @@ The one entry of kind `must-wait` (CVE-2026-120664, an OpenSSL certificate-chain
 | CVE-2026-119586 | libsqlite3-0 | not-reachable | 2027-03-24 |
 | CVE-2026-154739 | libsqlite3-0 | not-reachable | 2027-03-24 |
 | CVE-2026-154740 | libsqlite3-0 | not-reachable | 2027-03-24 |
+| CVE-2026-159452 | libsqlite3-0 | not-reachable | 2027-03-27 |
 | CVE-2026-120664 | libssl3t64, openssl, openssl-provider-legacy | must-wait | 2027-03-24 |
 
 ## Running it yourself

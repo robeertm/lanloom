@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Security
+- Image scan: exception for CVE-2026-159452 (SQLite FTS5 heap overflow, no fixed package in the base distribution yet). Lanloom creates no FTS5 tables and runs no MATCH query, so the flaw is not reachable; review by 2027-03-27. The previous exceptions of the same kind (CVE-2026-154739, CVE-2026-154740) are unchanged.
+
 ## [1.84.1] – 2026-12-27
 
 1.84.0 below was not released on its own; it is part of this release.
