@@ -283,6 +283,17 @@ def demo(tmp_path_factory):
                 if r.get("counts", {}).get("automations"):
                     break
             time.sleep(0.5)
+        # the demo rounds keep moving single readings for a few seconds after the topology is there (two devices changed their risk by
+        # 2-5 points shortly after, measured on a fixed clock), so a test comparing two readings across its own change saw the score
+        # tip by one on a slow runner (60 vs 61): wait until the readings at one fixed instant stay the same for three rounds
+        t_fix, last, calm = time.time(), None, 0
+        deadline = time.time() + 60
+        while time.time() < deadline and calm < 3:
+            res = ll.core.resilience.result(now=t_fix, fresh=True)
+            cur = {k: v["risk"] for k, v in res["_rated"].items()}
+            calm = calm + 1 if cur == last else 0
+            last = cur
+            time.sleep(1.5)
         ll.core.resilience.invalidate()
         yield app, as_
     mp.undo()
