@@ -33,6 +33,8 @@ def news(report):
 
 def test_section_is_first_and_says_nothing_new(tmp_path):
     c, rep = make_core(tmp_path)
+    assert "news" not in [s["id"] for s in night(rep, 0, None)["sections"]]        # no source, no section
+    c.services = FakeServices([svc("d-nas", 22, "SSH")])
     r = night(rep, 0, None)
     assert r["sections"][0]["id"] == "news"
     sec = news(r)
