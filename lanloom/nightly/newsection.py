@@ -18,6 +18,19 @@ from .contrib import Contribution, Ctx, _short, item, register, section
 ID = "news"
 KEEP_ID = "news"
 MAX_SERVICE_KEYS = 2000
+NEWS_KEYS = {(False, True): "report.news.device", (False, False): "report.news.device_plain",
+             (True, True): "report.news.radio", (True, False): "report.news.radio_plain"}
+
+
+def _available(ctx: Ctx) -> bool:
+    """A source exists: the journal has seen new devices at some time, or services are known."""
+    if ctx.journal.any(("dev_new",)):
+        return True
+    svc = getattr(ctx.core, "services", None)
+    try:
+        return bool(svc is not None and svc.listing())
+    except Exception:
+        return False
 
 
 def _where(ctx: Ctx, did: str, tags: dict, links: dict, names: dict) -> tuple[bool, str]:
@@ -62,8 +75,8 @@ def _devices(ctx: Ctx) -> list:
         seen.add(did)
         radio, where = _where(ctx, did, tags, links, names)
         detail = ", ".join(x for x in (_short(d.get("vendor") or "", 40), where) if x)
-        base = "report.news.radio" if radio else "report.news.device"
-        out.append(item("news:dev:%s" % did, base if detail else base + "_plain", "info", False,
+        key = NEWS_KEYS[(radio, bool(detail))]
+        out.append(item("news:dev:%s" % did, key, "info", False,
                         name=names.get(did) or _short(d.get("title")), ip=d.get("ip") or "", detail=detail, kind="radio" if radio else "device"))
     return out
 
@@ -102,4 +115,4 @@ def _build(ctx: Ctx) -> dict:
     return section(ID, "report.sec.news", "report.news.summary", items, parts=parts, n=n)
 
 
-register(Contribution(ID, 5, "report.sec.news", lambda ctx: True, _build))
+register(Contribution(ID, 5, "report.sec.news", _available, _build))
