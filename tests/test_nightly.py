@@ -567,6 +567,107 @@ def test_certificates_thresholds(tmp_path):
     assert sec["level"] == "danger" and sec["summary"]["vars"] == {"n": 5, "ok": 1}
 
 
+CERT_END = int(at(2027, 1, 7, 12, 0))
+
+
+def _cert_night(rep, clock, day, days, end=CERT_END, cid="svc:d-1|443", name="Name server · https :443"):
+    """Build and save the report of one morning (06:30) with one certificate; returns the lines of its section."""
+    y, mo, d = (int(x) for x in day.split("-"))
+    clock.t = at(y, mo, d, 6, 30)
+    prev = rep.latest()
+    r = rep.assemble(prev["until"] if prev else clock.t - 86400, clock.t, prev, day,
+                     [{"id": cid, "name": name, "days": days, "not_after": end}])
+    rep.save(r)
+    rep.prune()
+    return section(r, "certificates")["items"]
+
+
+def _quiet(items):
+    return [(i["key"], i["point"], i["vars"].get("n")) for i in items] == [("report.cert.seen", False, 1)]
+
+
+def _point(items, key):
+    return [(i["key"], i["point"]) for i in items] == [(key, True)]
+
+
+def test_a_ticked_certificate_line_stays_quiet_until_something_changes(tmp_path):
+    """lanloom#54: fewer days alone is nothing new; the red level, the end and a renewed certificate are."""
+    clock = Clock(0)
+    c, rep = make(tmp_path, clock)
+    first = _cert_night(rep, clock, "2026-12-28", 10)
+    assert _point(first, "report.cert.soon")
+    rep.mark_item("2026-12-28", first[0]["id"], True)
+    assert _quiet(_cert_night(rep, clock, "2026-12-29", 9))
+    assert rep.latest()["points"] == 0
+    assert _quiet(_cert_night(rep, clock, "2027-01-01", 6))             # another week number: still the same certificate
+    red = _cert_night(rep, clock, "2027-01-05", 2)
+    assert _point(red, "report.cert.soon") and red[0]["vars"]["days"] == 2
+    rep.mark_item("2027-01-05", red[0]["id"], True)
+    assert _quiet(_cert_night(rep, clock, "2027-01-06", 1))
+    gone = _cert_night(rep, clock, "2027-01-08", -1)
+    assert _point(gone, "report.cert.expired") and gone[0]["vars"]["days"] == 1
+    rep.mark_item("2027-01-08", gone[0]["id"], True)
+    assert _quiet(_cert_night(rep, clock, "2027-01-09", -2))
+    renewed = CERT_END + 90 * 86400
+    assert _cert_night(rep, clock, "2027-01-10", 87, renewed) == []
+    assert _point(_cert_night(rep, clock, "2027-03-29", 9, renewed), "report.cert.soon")
+
+
+def test_a_certificate_line_nobody_ticked_stays_a_point(tmp_path):
+    clock = Clock(0)
+    c, rep = make(tmp_path, clock)
+    for day, days in (("2026-12-28", 10), ("2026-12-29", 9), ("2027-01-01", 6)):
+        assert _point(_cert_night(rep, clock, day, days), "report.cert.soon")
+
+
+def test_a_certificate_tick_outlives_its_report_and_can_be_taken_back(tmp_path):
+    """The archive may keep only 7 days: the tick still counts after its report is gone. Taken back while the report is
+    there, the line is a point again. A night in which the certificate cannot be read forgets nothing."""
+    clock = Clock(0)
+    c, rep = make(tmp_path, clock)
+    rep.store.set_setting("report_cfg", {"time": "06:30", "tz": TZ, "keep_days": 7})
+    first = _cert_night(rep, clock, "2026-12-25", 13)
+    rep.mark_item("2026-12-25", first[0]["id"], True)
+    assert _quiet(_cert_night(rep, clock, "2026-12-26", 12))
+    assert _cert_night(rep, clock, "2026-12-28", None, None)[0]["key"] == "report.cert.unread"
+    assert _quiet(_cert_night(rep, clock, "2027-01-02", 5))             # this night removes the report with the tick
+    assert rep.get("2026-12-25") is None and rep.store.one("SELECT COUNT(*) AS n FROM report_marks")["n"] == 0
+    assert _quiet(_cert_night(rep, clock, "2027-01-03", 4))
+    assert "keep" not in rep.get("2027-01-03")
+
+    other = _cert_night(rep, clock, "2027-01-04", 9, CERT_END + 5 * 86400)
+    assert _point(other, "report.cert.soon")
+    rep.mark_item("2027-01-04", other[0]["id"], True)
+    assert _quiet(_cert_night(rep, clock, "2027-01-05", 8, CERT_END + 5 * 86400))
+    rep.mark_item("2027-01-04", other[0]["id"], False)
+    assert _point(_cert_night(rep, clock, "2027-01-06", 7, CERT_END + 5 * 86400), "report.cert.soon")
+
+
+def test_certificate_check_hands_on_the_expiry_date(monkeypatch):
+    from lanloom import services
+    from lanloom.nightly import certs
+
+    def info(host, port):
+        if host == "192.168.50.9":
+            raise OSError("no answer")
+        return {"days": 6, "not_after": CERT_END, "issuer": "x", "subject": "x", "self_signed": True}
+    monkeypatch.setattr(certs, "cert_info", info)
+    eps = [{"id": "int:1", "name": "Hub", "host": "192.168.50.8", "port": 443}, {"id": "int:2", "name": "Broker", "host": "192.168.50.9", "port": 8883}]
+    assert certs.check_all(eps) == [{"id": "int:1", "name": "Hub", "days": 6, "not_after": CERT_END},
+                                    {"id": "int:2", "name": "Broker", "days": None, "not_after": None}]
+    assert contrib.CERT_RED_DAYS == services.RED_DAYS
+
+
+def test_ticked_certificate_text_in_every_language():
+    from lanloom import textfmt
+    for lang in textfmt.languages():
+        rr = render.Renderer(lang, Z, "2027-01-01")
+        for n, names in ((1, "Hub"), (2, "Hub, Broker")):
+            line = rr.line(contrib.item("cert-seen", "report.cert.seen", "info", False, n=n, names=names))
+            assert "{" not in line and "}" not in line and "report.cert." not in line, (lang, line)
+            assert names in line and str(n) in line
+
+
 def test_controller_changes_against_the_previous_report(tmp_path):
     clock = Clock(at(2026, 11, 16, 6, 30))
     c, rep = make(tmp_path, clock)

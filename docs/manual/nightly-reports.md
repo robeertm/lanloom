@@ -28,7 +28,8 @@ service is involved in making it.
   [Automations](automations.md) and [AUTOMATIONS.md](../AUTOMATIONS.md#nightly-report).
 - **Points to tick off.** Things that need a look can be ticked; the mark is stored with the report and shown with the
   time. A wobbly device you ticked off under *Availability* stays quiet in the next reports until it has a new gap
-  ([details](../AVAILABILITY.md#in-the-nightly-report)).
+  ([details](../AVAILABILITY.md#in-the-nightly-report)). A certificate you ticked off stays quiet until it has fewer than
+  3 days left, has expired, or a renewed one comes close to its end.
 - **Archive** of older reports (kept for 30 days by default; 7, 14, 30, 90 or 365 days), each with its own address
   (`#/reports/2026-11-16`).
 - **Badge** on the Reports tab, on the map and in the phone tab bar while a report is unread.

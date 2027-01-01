@@ -4408,6 +4408,7 @@
  "report.cert.calm": "{n, plural, one {Das Zertifikat gilt} other {Alle # Zertifikate gelten}} noch länger als 30 Tage.",
  "report.cert.expired": "{name}: Das Zertifikat ist seit {days} Tagen abgelaufen.",
  "report.cert.month": "{name}: Das Zertifikat läuft in {days} Tagen ab.",
+ "report.cert.seen": "Schon abgehakt, seitdem nichts Neues ({n, plural, one {# Zertifikat} other {# Zertifikate}}): {names}.",
  "report.cert.soon": "{name}: Das Zertifikat läuft in {days} Tagen ab.",
  "report.cert.summary": "{ok} von {n} gelten noch länger als 30 Tage.",
  "report.cert.unread": "{name}: Das Zertifikat ließ sich nicht lesen.",

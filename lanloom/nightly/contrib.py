@@ -23,6 +23,8 @@ MAX_ITEMS = 12           # per section; the rest is counted as "and N more"
 SHORT_BLIP_S = 60        # an uplink flap shorter than this is still listed, but not as a point
 CERT_WARN_DAYS = 30
 CERT_POINT_DAYS = 14
+CERT_RED_DAYS = 3        # the red level of the certificate clock (services.RED_DAYS)
+SEEN_NAMES = 3           # names in a quiet "ticked off earlier" line
 DISK_LOW_SHARE = 0.10
 DISK_LOW_BYTES = 1_000_000_000
 STALE_SOURCE_S = 1800
@@ -55,13 +57,15 @@ class Ctx:
     since: float
     until: float
     prev: Optional[dict]                 # the previous saved report (or None)
-    certs: list = field(default_factory=list)      # [{"id", "name", "days"|None, "key"?}] checked by the builder
+    certs: list = field(default_factory=list)      # [{"id", "name", "days"|None, "not_after"?}] checked by the builder
     update: dict = field(default_factory=dict)     # update state (current, latest, available)
     data_dir: object = None
     snapshot: dict = field(default_factory=dict)   # controller configuration seen now (filled by the controller section)
     families: dict = field(default_factory=dict)   # family states seen now (filled by the family sections)
     keep: dict = field(default_factory=dict)       # small state a section compares with next night ({section id: ...})
-    ticked: dict = field(default_factory=dict)     # {item id: end ("until") of the newest saved report it is ticked off in}
+    ticked: dict = field(default_factory=dict)     # {item id: end ("until") of the newest saved report it is ticked off in}, last 7 days
+    ticked_all: dict = field(default_factory=dict)  # the same over every report still in the archive
+    oldest: Optional[float] = None                 # end ("until") of the oldest report still in the archive
 
     def events(self, *kinds) -> list:
         return self.journal.between(self.since, self.until, kinds or None)
@@ -458,21 +462,51 @@ def _certs_available(ctx: Ctx) -> bool:
     return bool(ctx.certs)
 
 
+def _cert_ticked(ctx: Ctx, reg: dict, cid: str, iid: str) -> bool:
+    """Is this line (certificate, level and expiry date) ticked off already? The tick may have left the archive with its
+    report, so the last one of each certificate is kept in ``reg`` as [item id, "until" of the report it was ticked in].
+    When that report is still there but the tick is not, a person took it back."""
+    t, rec = ctx.ticked_all.get(iid), reg.get(cid)
+    if t is not None:
+        reg[cid] = [iid, t]
+        return True
+    if not rec or rec[0] != iid:
+        return False
+    if ctx.oldest is not None and rec[1] >= ctx.oldest:
+        del reg[cid]
+        return False
+    return True
+
+
 def _certs(ctx: Ctx) -> dict:
-    items, ok = [], 0
+    """A line under 14 days is a point until it is ticked off; then it stays quiet until the certificate gets red, has
+    expired, or a renewed one comes close to its end (lanloom#54). Level and expiry date are part of the item id, the
+    number of days is not."""
+    items, ok, seen = [], 0, []
+    before = ((ctx.prev or {}).get("keep") or {}).get("cert") or {}
+    reg = dict(before)
     for c in ctx.certs:
         days = c.get("days")
         if days is None:
             items.append(item("cert:%s:unread" % c["id"], "report.cert.unread", "info", False, name=_short(c["name"])))
-        elif days < 0:
-            items.append(item("cert:%s:expired" % c["id"], "report.cert.expired", "danger", True, name=_short(c["name"]),
-                              days=-days))
         elif days < CERT_POINT_DAYS:
-            items.append(item("cert:%s:%d" % (c["id"], days // 7), "report.cert.soon", "warn", True, name=_short(c["name"]), days=days))
+            stage = "expired" if days < 0 else "red" if days < CERT_RED_DAYS else "soon"
+            iid = "cert:%s:%s:%d" % (c["id"], stage, c.get("not_after") or 0)
+            if _cert_ticked(ctx, reg, c["id"], iid):
+                seen.append(_short(c["name"], 40))
+            elif stage == "expired":
+                items.append(item(iid, "report.cert.expired", "danger", True, name=_short(c["name"]), days=-days))
+            else:
+                items.append(item(iid, "report.cert.soon", "warn", True, name=_short(c["name"]), days=days))
         elif days < CERT_WARN_DAYS:
             items.append(item("cert:%s:30" % c["id"], "report.cert.month", "info", False, name=_short(c["name"]), days=days))
         else:
             ok += 1
+    if seen:
+        items.append(item("cert-seen", "report.cert.seen", "info", False, n=len(seen),
+                          names=", ".join(seen[:SEEN_NAMES]) + (" …" if len(seen) > SEEN_NAMES else "")))
+    if reg or before:
+        ctx.keep["cert"] = reg
     if not items:
         return section("certificates", "report.sec.certificates", "report.cert.calm", items, n=ok)
     return section("certificates", "report.sec.certificates", "report.cert.summary", items, n=len(ctx.certs), ok=ok)

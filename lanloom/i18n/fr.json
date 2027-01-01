@@ -4408,6 +4408,7 @@
  "report.cert.calm": "{n, plural, one {Le certificat est valide} other {Les # certificats sont valides}} pendant plus de 30 jours.",
  "report.cert.expired": "{name} : le certificat a expiré il y a {days} jours.",
  "report.cert.month": "{name} : le certificat expire dans {days} jours.",
+ "report.cert.seen": "Déjà cochés, rien de nouveau depuis ({n, plural, one {# certificat} other {# certificats}}) : {names}.",
  "report.cert.soon": "{name} : le certificat expire dans {days} jours.",
  "report.cert.summary": "{ok} sur {n} valides pendant plus de 30 jours.",
  "report.cert.unread": "{name} : le certificat n'a pas pu être lu.",

@@ -4408,6 +4408,7 @@
  "report.cert.calm": "{n, plural, one {Het certificaat is} other {Alle # certificaten zijn}} nog meer dan 30 dagen geldig.",
  "report.cert.expired": "{name}: het certificaat is {days} dagen geleden verlopen.",
  "report.cert.month": "{name}: het certificaat verloopt over {days} dagen.",
+ "report.cert.seen": "Al afgevinkt, sindsdien niets nieuws ({n, plural, one {# certificaat} other {# certificaten}}): {names}.",
  "report.cert.soon": "{name}: het certificaat verloopt over {days} dagen.",
  "report.cert.summary": "{ok} van {n} nog meer dan 30 dagen geldig.",
  "report.cert.unread": "{name}: het certificaat kon niet worden gelezen.",

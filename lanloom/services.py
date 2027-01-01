@@ -493,11 +493,12 @@ class Services:
                 "certs_red": sum(1 for c in certs if c["tier"] in ("danger", "expired"))}
 
     def cert_list(self) -> list:
-        """[{"id","name","days"}] for the nightly report and the notification rules (TLS services of the known devices)."""
+        """[{"id","name","days","not_after"}] for the nightly report and the notification rules (TLS services of the known devices)."""
         out = []
         for r in self.listing():
             if r["cert"] and r["cert"]["days"] is not None:
-                out.append({"id": CERT_ID_PREFIX + r["key"], "name": "%s · %s" % (r["title"], _label(r)), "days": r["cert"]["days"]})
+                out.append({"id": CERT_ID_PREFIX + r["key"], "name": "%s · %s" % (r["title"], _label(r)), "days": r["cert"]["days"],
+                            "not_after": r["cert"]["not_after"]})
         return sorted(out, key=lambda c: (c["days"], c["name"]))[:40]
 
     def book_certs(self, now: float) -> None:

@@ -64,16 +64,13 @@ def _is_ip(host: str) -> bool:
         return False
 
 
-def days_left(host: str, port: int, now: float = None) -> int:
-    return cert_info(host, port, now)["days"]
-
-
 def check_all(eps: list) -> list:
+    """[{"id", "name", "days", "not_after"}]; both None when the certificate could not be read."""
     out = []
     for ep in eps:
         try:
-            days = days_left(ep["host"], ep["port"])
+            info = cert_info(ep["host"], ep["port"])
         except Exception:
-            days = None
-        out.append({"id": ep["id"], "name": ep["name"], "days": days})
+            info = {}
+        out.append({"id": ep["id"], "name": ep["name"], "days": info.get("days"), "not_after": info.get("not_after")})
     return out

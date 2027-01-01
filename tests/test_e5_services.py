@@ -479,6 +479,7 @@ def test_nightly_certificate_section_reads_the_service_certificates(svc):
     sec = contrib._certs(ctx)
     assert sec["level"] == "warn" and any(i["point"] and i["key"] == "report.cert.soon" for i in sec["items"])
     assert sec["items"][0]["vars"]["name"].startswith("Camera")
+    assert s.cert_list()[0]["not_after"] == 1 and sec["items"][0]["id"].endswith(":soon:1")        # the date tells a renewed one apart
 
 
 # ------------------------------------------------------------------ routes (demo)

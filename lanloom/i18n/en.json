@@ -4408,6 +4408,7 @@
  "report.cert.calm": "{n, plural, one {The certificate is} other {All # certificates are}} valid for more than 30 days.",
  "report.cert.expired": "{name}: the certificate expired {days} days ago.",
  "report.cert.month": "{name}: the certificate expires in {days} days.",
+ "report.cert.seen": "{n, plural, one {# certificate} other {# certificates}} ticked off earlier, nothing new since: {names}.",
  "report.cert.soon": "{name}: the certificate expires in {days} days.",
  "report.cert.summary": "{ok} of {n} valid for more than 30 days.",
  "report.cert.unread": "{name}: the certificate could not be read.",

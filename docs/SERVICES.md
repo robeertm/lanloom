@@ -73,6 +73,8 @@ hours (one handshake without verification; nothing is sent).
 The tooltip of the chip tells the issuer or *Self-signed* and the date. The soonest-to-expire certificates are listed at
 the end of the Links view. They also appear in the [nightly report](NIGHTLY-REPORT.md) (section *Certificates*, a point
 to look at under 14 days) and in the [notification rules](NOTIFICATIONS.md) (*certificate expiring*, once a day each).
+A point you tick off in the nightly report stays quiet there until the certificate turns red, has expired, or was renewed
+and comes close to its end again; the notification rules do not depend on the ticks.
 
 ![The certificate clock](screenshots/links-certs-light.png)
 

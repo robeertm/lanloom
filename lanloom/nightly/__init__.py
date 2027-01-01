@@ -332,8 +332,10 @@ class Reports:
 
     def assemble(self, since: float, until: float, prev: Optional[dict], day: str, certs: list, catch_up: bool = False,
                  planned: Optional[float] = None, preview: bool = False) -> dict:
+        oldest = self.store.one("SELECT MIN(until) AS until FROM reports")
         ctx = Ctx(core=self.core, journal=self.journal, since=since, until=until, prev=prev, certs=certs,
-                  update=self._update(), data_dir=self.data_dir, ticked=self._ticked(until - TICK_MEMORY_S))
+                  update=self._update(), data_dir=self.data_dir, ticked=self._ticked(until - TICK_MEMORY_S),
+                  ticked_all=self._ticked(0), oldest=oldest["until"] if oldest else None)
         sections = []
         for c in list(REGISTRY):
             try:
@@ -410,7 +412,7 @@ class Reports:
         return {r["item"]: r["done"] for r in self.store.query("SELECT item, done FROM report_marks WHERE day=?", (day,))}
 
     def _ticked(self, after: float) -> dict:
-        """Ticks a section may carry into the next report (lanloom#46): {item id: the "until" of the newest saved report,
+        """Ticks a section may carry into the next report (lanloom#46, #54): {item id: the "until" of the newest saved report,
         ending after ``after``, in which the item is ticked off}. A tick belongs to one report; this only tells a section
         what a person has already looked at."""
         try:

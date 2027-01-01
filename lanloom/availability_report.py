@@ -6,10 +6,8 @@ the trend behind them. A device a person marked "often switched off" is left out
 outages, also the gaps from before the mark (lanloom#28, #47). A wobbly line a person ticked off stays quiet in the next reports until a new gap
 starts after the report it was ticked in; then it is a point again, with the gaps since the tick (lanloom#46). The 7-day
 window and the sums stay as they are. Texts are i18n keys."""
-from .nightly.contrib import Contribution, _short, item, register, section
+from .nightly.contrib import SEEN_NAMES, Contribution, _short, item, register, section
 from .web_history import subject_names
-
-SEEN_NAMES = 3          # names in the quiet "ticked off, nothing new" line
 
 
 def _subject_device(key: str) -> str:

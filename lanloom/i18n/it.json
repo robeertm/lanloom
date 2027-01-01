@@ -4408,6 +4408,7 @@
  "report.cert.calm": "{n, plural, one {Il certificato è valido} other {Tutti i # certificati sono validi}} per più di 30 giorni.",
  "report.cert.expired": "{name}: il certificato è scaduto {days} giorni fa.",
  "report.cert.month": "{name}: il certificato scade tra {days} giorni.",
+ "report.cert.seen": "Già spuntati, niente di nuovo da allora ({n, plural, one {# certificato} other {# certificati}}): {names}.",
  "report.cert.soon": "{name}: il certificato scade tra {days} giorni.",
  "report.cert.summary": "{ok} su {n} validi per più di 30 giorni.",
  "report.cert.unread": "{name}: non è stato possibile leggere il certificato.",
