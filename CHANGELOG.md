@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.85.1] – 2027-01-01
+
 ### Changed
 - Nightly report, *Certificates*: **a certificate line you ticked off no longer comes back in the next reports.** A tick counted for one report only, and the line was also told apart by the number of weeks left, so the same certificate was an open point again every morning. A ticked line is now only named in one quiet line *ticked off earlier, nothing new since*. It is a point again when something really changes: fewer than 3 days left (the red level), expired, or a renewed certificate that comes close to its end; each of these can be ticked off again. Taking the tick back makes it a point again. This also holds after the report with the tick has left the archive. Ticks set before this version do not count yet: tick the line once more. The notification rule *certificate expiring* is unchanged. All six languages.
 
