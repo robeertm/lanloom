@@ -8296,5 +8296,15 @@
  "map.empty.s2.text": "Collega nelle impostazioni il router, la rete wireless o l'hub di automazione domestica per avere nomi, intensità del segnale e automazioni.",
  "map.empty.s3.title": "3. Poi la mappa si riempie",
  "map.empty.s3.text": "Dispositivi e linee compaiono sulla mappa e il riepilogo mostra stato, interruzioni ed energia. Questa pagina poi scompare.",
- "map.empty.connect": "Apri le connessioni"
+ "map.empty.connect": "Apri le connessioni",
+ "sum.by_vendor": "{kind} di {vendor}",
+ "sum.in_guest": "{what} nella rete ospiti",
+ "sum.in_net": "{what} nella rete «{net}»",
+ "sum.since": "noto dal {date}",
+ "sum.only_router": "nelle ultime 24 ore visto comunicare solo con il router",
+ "sum.only_one": "nelle ultime 24 ore visto comunicare solo con {name}",
+ "sum.only_net": "nelle ultime 24 ore visto comunicare solo con internet",
+ "sum.devices": "nelle ultime 24 ore visto comunicare con {n, plural, one {# dispositivo} many {# di dispositivi} other {# dispositivi}}",
+ "sum.net_and_devices": "nelle ultime 24 ore visto comunicare con internet e {n, plural, one {# dispositivo} many {# di dispositivi} other {# dispositivi}}",
+ "sum.another": "un altro dispositivo"
 }

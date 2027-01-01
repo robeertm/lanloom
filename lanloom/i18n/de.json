@@ -8296,5 +8296,15 @@
  "map.empty.s2.text": "Verbinde in den Einstellungen deinen Router, dein Funknetz oder deine Hausautomation, um Namen, Signalstärke und Automationen zu bekommen.",
  "map.empty.s3.title": "3. Dann füllt sich die Karte",
  "map.empty.s3.text": "Geräte und Linien erscheinen auf der Karte, die Übersicht zeigt Zustand, Ausfälle und Energie. Diese Seite verschwindet dann.",
- "map.empty.connect": "Verbindungen öffnen"
+ "map.empty.connect": "Verbindungen öffnen",
+ "sum.by_vendor": "{kind} von {vendor}",
+ "sum.in_guest": "{what} im Gastnetz",
+ "sum.in_net": "{what} im Netz „{net}“",
+ "sum.since": "seit {date} bekannt",
+ "sum.only_router": "in den letzten 24 Stunden nur im Gespräch mit dem Router gesehen",
+ "sum.only_one": "in den letzten 24 Stunden nur im Gespräch mit {name} gesehen",
+ "sum.only_net": "in den letzten 24 Stunden nur im Gespräch mit dem Internet gesehen",
+ "sum.devices": "in den letzten 24 Stunden im Gespräch mit {n, plural, one {# Gerät} other {# Geräten}} gesehen",
+ "sum.net_and_devices": "in den letzten 24 Stunden im Gespräch mit dem Internet und {n, plural, one {# Gerät} other {# Geräten}} gesehen",
+ "sum.another": "einem anderen Gerät"
 }

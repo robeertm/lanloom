@@ -8296,5 +8296,15 @@
  "map.empty.s2.text": "Connect your router, wireless network or home-automation hub in the settings to get names, signal strength and automations.",
  "map.empty.s3.title": "3. Then the map fills itself",
  "map.empty.s3.text": "Devices and lines appear on the map, and the overview shows health, outages and energy. This page then disappears.",
- "map.empty.connect": "Open connections"
+ "map.empty.connect": "Open connections",
+ "sum.by_vendor": "{kind} by {vendor}",
+ "sum.in_guest": "{what} in the guest network",
+ "sum.in_net": "{what} in the network \"{net}\"",
+ "sum.since": "known since {date}",
+ "sum.only_router": "in the last 24 hours seen talking only to the router",
+ "sum.only_one": "in the last 24 hours seen talking only to {name}",
+ "sum.only_net": "in the last 24 hours seen talking only to the internet",
+ "sum.devices": "in the last 24 hours seen talking to {n, plural, one {# device} other {# devices}}",
+ "sum.net_and_devices": "in the last 24 hours seen talking to the internet and {n, plural, one {# device} other {# devices}}",
+ "sum.another": "another device"
 }

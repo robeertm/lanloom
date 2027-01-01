@@ -8296,5 +8296,15 @@
  "map.empty.s2.text": "Conecta en los ajustes tu router, tu red inalámbrica o tu central domótica para obtener nombres, intensidad de señal y automatizaciones.",
  "map.empty.s3.title": "3. Después el mapa se llena",
  "map.empty.s3.text": "Dispositivos y líneas aparecen en el mapa y el resumen muestra estado, cortes y energía. Esta página desaparece entonces.",
- "map.empty.connect": "Abrir conexiones"
+ "map.empty.connect": "Abrir conexiones",
+ "sum.by_vendor": "{kind} de {vendor}",
+ "sum.in_guest": "{what} en la red de invitados",
+ "sum.in_net": "{what} en la red «{net}»",
+ "sum.since": "conocido desde el {date}",
+ "sum.only_router": "en las últimas 24 horas solo se le ha visto hablar con el router",
+ "sum.only_one": "en las últimas 24 horas solo se le ha visto hablar con {name}",
+ "sum.only_net": "en las últimas 24 horas solo se le ha visto hablar con internet",
+ "sum.devices": "en las últimas 24 horas se le ha visto hablar con {n, plural, one {# dispositivo} many {# de dispositivos} other {# dispositivos}}",
+ "sum.net_and_devices": "en las últimas 24 horas se le ha visto hablar con internet y con {n, plural, one {# dispositivo} many {# de dispositivos} other {# dispositivos}}",
+ "sum.another": "otro dispositivo"
 }

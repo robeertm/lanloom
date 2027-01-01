@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Device card: one plain sentence on top says what the device is (with the maker when recognised), which network it is in (guest network or name, when a controller integration knows it), since when Lanloom knows it and whom it was seen talking to in the last 24 hours (only when data paths are measured). No new requests; all six languages.
+
 ## [1.85.3] – 2027-01-01
 
 1.85.1 and 1.85.2 below were not released on their own; they are part of this release.

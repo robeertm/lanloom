@@ -8296,5 +8296,15 @@
  "map.empty.s2.text": "Koppel in de instellingen je router, draadloos netwerk of domotica-hub om namen, signaalsterkte en automatiseringen te krijgen.",
  "map.empty.s3.title": "3. Daarna vult de kaart zich",
  "map.empty.s3.text": "Apparaten en lijnen verschijnen op de kaart en het overzicht toont status, storingen en energie. Deze pagina verdwijnt dan.",
- "map.empty.connect": "Verbindingen openen"
+ "map.empty.connect": "Verbindingen openen",
+ "sum.by_vendor": "{kind} van {vendor}",
+ "sum.in_guest": "{what} in het gastnetwerk",
+ "sum.in_net": "{what} in het netwerk ‘{net}’",
+ "sum.since": "bekend sinds {date}",
+ "sum.only_router": "de afgelopen 24 uur alleen met de router zien praten",
+ "sum.only_one": "de afgelopen 24 uur alleen met {name} zien praten",
+ "sum.only_net": "de afgelopen 24 uur alleen met het internet zien praten",
+ "sum.devices": "de afgelopen 24 uur zien praten met {n, plural, one {# apparaat} other {# apparaten}}",
+ "sum.net_and_devices": "de afgelopen 24 uur zien praten met het internet en {n, plural, one {# apparaat} other {# apparaten}}",
+ "sum.another": "een ander apparaat"
 }

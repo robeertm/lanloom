@@ -589,10 +589,11 @@
       LL.failure.loadOutages().then(() => { const x = LL.failure.cardHint(id); if (x) hintBox.replaceChildren(x); }).catch(() => {});
     }
     if (foot) sections.push(foot);
+    const summary = d.summary && LL.cardSummary ? LL.cardSummary(d.summary) : null;   // one plain sentence (js/steckbrief.js)
     panel.replaceChildren(h('div', { class: 'detail__head' }, LL.kindIcon(c.kind), h('div', { class: 'detail__titles' }, h('h2', {}, c.title || '—'), h('div', { class: 'muted mono' }, c.subtitle || t('kind.' + c.kind))), close),
       h('div', { class: 'detail__chips' }, h('span', { class: 'chip' }, t('kind.' + c.kind)), statusEl, gradeEl,
         d.device && LL.aiExplainButton ? LL.aiExplainButton('device', { id: d.device.id }, { title: c.title }) : null),
-      h('div', { class: 'detail__body' }, sections));
+      h('div', { class: 'detail__body' }, summary, sections));
     if (LL.foldSections) LL.foldSections(panel.querySelector('.detail__body'));     // sections fold; the choice survives live updates and other cards
     function drawChart() {
       if (!d.series || !d.series.length) return;

@@ -8,7 +8,7 @@ import threading
 import time
 from urllib.parse import urlparse
 
-from . import dnsfilter, hubmerge, live, topology, zones as zones_mod
+from . import dnsfilter, hubmerge, live, steckbrief, topology, zones as zones_mod
 from .core import FLOW_KEEP, PRESENCE_INTERVAL, flow_trace, lan_trace, topic_trace, uplink_trace
 
 ZONE_OF_KIND = {
@@ -776,6 +776,7 @@ def component_detail(core, comp_id: str) -> dict:
     if dev:
         out["device"] = core.device_view(dev)
         out["presence_age_s"] = round(now - core.presence[comp_id], 1) if comp_id in core.presence else None
+        out["summary"] = steckbrief.facts(core, out["device"], core.topology()["links"].get(comp_id))
         if out["device"].get("ip") and (comp.get("kind") in ("switch", "ap", "router")):
             front = next((f for f in core.port_fronts(now) if f.get("ip") == out["device"]["ip"]), None)
             if front:
