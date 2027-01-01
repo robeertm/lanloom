@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.85.2] – 2027-01-01
+
+1.85.1 below was not released on its own; it is part of this release.
+
+### Changed
+- Collects the changes on main since 1.85.0.
+
 ## [1.85.1] – 2027-01-01
 
 ### Changed
