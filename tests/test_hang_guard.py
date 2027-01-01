@@ -42,3 +42,24 @@ def test_a_long_test_that_reports_progress_is_not_a_hang(tmp_path):
     assert "test hangs for more than 1 s: test_long.py::test_progress_then_stuck" in proc.stderr
     assert "test_long_but_working" not in proc.stderr
     assert proc.stdout.startswith(".")                                  # the long test that reported progress passed
+
+
+def test_progress_is_announced_to_a_runner_plugin(tmp_path):
+    """A runner with a time limit of its own hears every step through the ``pytest_test_progress`` hook."""
+    shutil.copy(Path(__file__).with_name("conftest.py"), tmp_path / "conftest.py")
+    (tmp_path / "runner_plugin.py").write_text(
+        "import pytest\n"
+        "@pytest.hookimpl(optionalhook=True)\n"
+        "def pytest_test_progress(nodeid):\n"
+        "    with open('steps.txt', 'a') as fh:\n"
+        "        fh.write(nodeid + chr(10))\n")
+    (tmp_path / "test_steps.py").write_text(
+        "def test_two_steps(test_progress):\n"
+        "    test_progress()\n"
+        "    test_progress()\n")
+    env = {"PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(tmp_path)}
+    proc = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:randomly",
+                           "-p", "runner_plugin", str(tmp_path / "test_steps.py")], cwd=tmp_path, env=env,
+                          capture_output=True, text=True, timeout=120)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (tmp_path / "steps.txt").read_text().splitlines() == ["test_steps.py::test_two_steps"] * 2

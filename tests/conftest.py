@@ -7,12 +7,16 @@ until the job timeout without any hint where it hangs.
 The guard watches progress, not the clock: a long test that is still working (the performance budget measures one API
 after the other, several minutes on a busy test machine) reports each finished step through the ``test_progress``
 fixture, and the limit counts again from there. A stuck test reports nothing and still ends after the limit.
+
+A test runner around this suite may have a time limit of its own per test. Every reported step is therefore also announced
+through the ``pytest_test_progress`` hook, so that such a plugin can count from the last step, too.
 """
 import faulthandler
 import os
 import sys
 import threading
 
+import pluggy
 import pytest
 
 HANG_S = float(os.environ.get("LANLOOM_TEST_HANG_S", "300"))
@@ -40,6 +44,16 @@ def _hang_guard(config, nodeid: str, limit: float):
 _RUNNING: dict = {}       # the guard of the test that runs right now: config, nodeid, timer
 
 
+class _ProgressHooks:
+    @pluggy.HookspecMarker("pytest")
+    def pytest_test_progress(self, nodeid):
+        """The running test ``nodeid`` finished one step of a longer job (it is working, not hanging)."""
+
+
+def pytest_addhooks(pluginmanager):
+    pluginmanager.add_hookspecs(_ProgressHooks)
+
+
 def progress() -> None:
     """The running test made progress: its hang guard counts the limit from now on."""
     run = _RUNNING.get("run")
@@ -49,6 +63,7 @@ def progress() -> None:
     run["timer"] = _hang_guard(run["config"], run["nodeid"], HANG_S)
     run["timer"].start()
     old.cancel()
+    run["config"].hook.pytest_test_progress(nodeid=run["nodeid"])
 
 
 @pytest.fixture(scope="session")
