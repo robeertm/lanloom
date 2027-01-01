@@ -240,3 +240,12 @@ def test_the_documentation_lists_exactly_the_exceptions_of_the_policy():
     for name in ("SECURITY.md", "docs/SECURITY-MODEL.md"):
         text = (ROOT / name).read_text()
         assert "critical or high" in text and "DEPENDENCY-SCAN.md" in text, name
+
+
+def test_no_product_code_uses_a_ccm_cipher():
+    # The exception for CVE-2026-72896 says so; whoever adds a CCM cipher has to look at that entry again.
+    files = [p for d in ("lanloom", "updater") for p in (ROOT / d).rglob("*.py")]
+    assert files
+    hits = [str(p.relative_to(ROOT)) for p in files
+            if re.search(r"AESCCM|modes\.CCM|(?i:-ccm\b)|EVP_CIPHER", p.read_text(encoding="utf-8"))]
+    assert hits == []
