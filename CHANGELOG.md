@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.85.3] – 2027-01-01
+
+1.85.1 and 1.85.2 below were not released on their own; they are part of this release.
+
 ### Security
 - Image scan: exception for CVE-2026-72896 (OpenSSL, CCM nonce can be cut short when its parameters are set after the key, no fixed package in the base distribution yet). Lanloom uses no CCM cipher and TLS does not take that path, so the flaw is not reachable; review by 2027-04-01. A test now fails if product code starts using a CCM cipher.
 
