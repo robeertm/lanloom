@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.86.0] – 2027-01-02
+
 ### Added
 - Device card: one plain sentence on top says what the device is (with the maker when recognised), which network it is in (guest network or name, when a controller integration knows it), since when Lanloom knows it and whom it was seen talking to in the last 24 hours (only when data paths are measured). No new requests; all six languages.
 
